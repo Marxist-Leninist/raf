@@ -1,0 +1,10 @@
+   Compiling radix_slice v0.1.0 (<WORKSPACE>/pure-rattle-polynomial-20261229/radix-normalize-v7)
+    Finished `test` profile [unoptimized] target(s) in 0.81s
+note: tests ran, and nothing was proved. A test tries the inputs that it names; `cargo-rattle prove` proves the contracts for all of them.
+     Running unittests src/main.rt (runtime-test/debug/test/harness_bin_radix_slice)
+
+running 1 test
+test empty_and_trailing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

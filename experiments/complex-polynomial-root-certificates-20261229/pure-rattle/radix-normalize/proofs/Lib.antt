@@ -1,0 +1,33 @@
+pub mod LimbFacts
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.radix_slice.crate.needs use normalize-loop-count-preserved-goal, normalize-returns-clause-canonical-goal
+from Rattle.radix_slice.crate.proofs.LimbFacts use found, trim_zero
+from Rattle.core.specs.Numbers.Limbs use number
+from native.List use length, get_or, length-take_of_le
+from Prim.Native.Nat use ◌+◌, ◌-◌
+from std.Path use ◌≡◌, ◌∙◌
+from std.Logic use inl, inr
+pub normalize-loop-count-preserved {𝓁} : normalize-loop-count-preserved-goal {𝓁}
+normalize-loop-count-preserved it =
+ let now = it.loop-count in
+ let size : length now.v ≡ it.i.result + 1 = omega only (now.invariant.0,it.i.is,it.loop-count-test.is) in
+ let zero : get_or now.v it.i.result 0 ≡ 0 =
+   rw it.deref.ensures.value at (found it.deref.result.now it.i.result it.element-value.is ∙ it.if-deref-ne0.is) in
+ let i : length now.v - 1 ≡ it.i.result = omega only size in
+ rw (it.pop.ensures.rest,i)
+   (omega only (length-take_of_le it.i.result now.v (omega only size)),
+    trim_zero now.v it.i.result size zero ∙ now.invariant.1,
+    omega only (length-take_of_le it.i.result now.v (omega only size),now.invariant.2,size))
+pub normalize-returns-clause-canonical {𝓁} : normalize-returns-clause-canonical-goal {𝓁}
+normalize-returns-clause-canonical it =
+ let now = it.loop-count in
+ elim it.after-loop-count.branch [
+ | inl way ↦
+     let idx : length now.v - 1 ≡ way.i.result = omega only (now.invariant.0,way.i.is) in
+     let h : get_or now.v way.i.result 0 ≡ way.element-value.value =
+       rw way.deref.ensures.value at (found way.deref.result.now way.i.result way.element-value.is) in
+     inr (rw (idx,h) (omega only way.if-deref-ne0.is))
+ | inr way ↦ inl (omega only (now.invariant.0,way.loop-count-test.is))
+ ]

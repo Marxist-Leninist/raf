@@ -1,0 +1,22 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving radix_slice v0.1.0 (.)
+error: record `Rattle.radix_slice.crate.needs.normalize-known-8` has no field `if-deref-ne0` (did you mean `if-deref-eq0`?)
+  --> proofs/Lib.antt:17:96
+   |
+17 |    rw it.deref.ensures.value at (found it.deref.result.now it.i.result it.element-value.is ∙ it.if-deref-ne0.is) in
+   |                                                                                                ^^^^^^^^^^^^^
+      the fields that can be named here are `before`, `borrow-pop`, `pop`, `ranges-returned-v`, `if-deref-eq0`, `at-in_bounds-value`, `element-value`, `ranges-value`, `at-overflow_sub-i`, `i`, `deref`, `loop-count-test`, `ranges-loop-count`, `at-loop-count-init`, `loop-count`, `len-count`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: `record {loop-count-test : record {is : 0 < it.loop-count.count}; i : record {result : ℕ; is : Equal {𝓁} ℕ result (it.loop-count.count - 1); range : result < address_space it.target}; deref : record {result : slice-RefSlice-Value ℕ; ensures : record {value : vec-impl-DerefSlice-for-Vec-T-A-deref-ensures-as-written ℕ alloc-Global-Value (alloc-impl-Allocator-for-Global-members {𝓁}) record {} it.this-call record {now = it.loop-count.v} result}; range-length : 2 * length_in {𝓁} ℕ result.now < address_space it.target; range-items : EachItem {𝓁, 0} ℕ (λ item. item < 2 ^ 64) result.now}; element-value : record {value : ℕ; is : IsItem {𝓁} ℕ deref.result.now i.result value}; ranges-value : record {value : element-value.value < 2 ^ 64}; if-deref-eq0 : record {is : Equal {𝓁} (Natural {𝓁}) element-value.value 0}}`
+  --> proofs/Lib.antt:31:37
+   |
+31 |      inr (rw (idx,h) (omega only way.if-deref-ne0.is))
+   |                                     ^^^^^^^^^^^^^
+      has no field `if-deref-ne0` (did you mean `if-deref-eq0`?)
+      its fields are `loop-count-test`, `i`, `deref`, `element-value`, `ranges-value`, `if-deref-eq0`
+      (to paste this, add: from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌, ◌^◌; from Rattle.alloc.contracts use alloc-impl-Allocator-for-Global-members, vec-impl-DerefSlice-for-Vec-T-A-deref-ensures-as-written; from Rattle.alloc.crate.declarations use alloc-Global-Value; from Rattle.core.crate.declarations use slice-RefSlice-Value; from RattleChecker.Goals.EachItem use EachItem; from
+        RattleLanguage.Target use address_space; from RattleTyping.Proofs.Citations use Equal, Natural; from RattleTyping.Ranges use length_in; from RattleTyping.Rules.Elements use IsItem)
+
+found 2 errors
+error: the proof of `radix_slice` with its tests failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again

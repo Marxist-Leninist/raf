@@ -1,0 +1,30 @@
+#![targets("x86_64-linux")]
+#![dialect(Rattle)]
+ghost { from native.List use get_or };
+// Numeric-preserving dynamic Vec normalization, adapted from solver PR #1216.
+#[total]
+pub fn normalize(mut v:Vec<u64>)->Vec<u64>
+ ensures exact {specs.limbs.number result ≡ specs.limbs.number v}
+ ensures length_bound {length result ≤ length v}
+ ensures canonical {(length result ≡ 0) ⊎ (0 < get_or result (length result - 1) 0)}
+{
+ let mut count=v.len();
+ while count>0 {
+  let i=count-1;
+  if v[i]==0 {break;}
+  let _=v.pop();
+  count=i;
+ }
+ v
+}
+fn main()->u8 {
+ let v=vec![17u64,0,0];
+ let out=normalize(v);
+ if out==vec![17u64] {42}else{1}
+}
+#[test]
+fn empty_and_trailing() {
+ assert_eq!(normalize(vec![]),vec![]);
+ assert_eq!(normalize(vec![0,0,0]),vec![]);
+ assert_eq!(normalize(vec![0,7,0,0]),vec![0,7]);
+}

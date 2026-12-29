@@ -1,0 +1,11 @@
+{
+  "scope": "exact rational Python semantic reference and transcribed loops, not native Rattle or formal completeness",
+  "evaluation_cases": 56,
+  "shift_equalities": 306,
+  "enclosure_point_checks": 952,
+  "ray_checks": 681,
+  "constructed_known_root_certificates": 7,
+  "certified_segments": 52,
+  "rejected_mutated_certificates": 25,
+  "concrete_false_controls": 4
+}

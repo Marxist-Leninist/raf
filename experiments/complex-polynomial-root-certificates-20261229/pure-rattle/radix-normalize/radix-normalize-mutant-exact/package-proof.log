@@ -1,0 +1,54 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving radix_slice v0.1.0 (.)
+error: `normalize` has goals that its tactic doesn't prove
+ --> src/main.rt:6:1
+  |
+6 | pub fn normalize(mut v:Vec<u64>)->Vec<u64>
+  | ^
+    given loop-count : normalize-loop-count → Type κ
+    given loop-count-measure : normalize-loop-count-measure → ℕ
+      -- normalize-loop-count is { this-call : ThisCall; args : { v : vec-Vec-Value ℕ alloc-Global-Value; }; v : vec-Vec-Value ℕ alloc-Global-Value; v-initial : vec-Vec-Value ℕ alloc-Global-Value; count : ℕ; count-initial : ℕ; target : Target; }
+      -- normalize-loop-count-measure is { args : { v : vec-Vec-Value ℕ alloc-Global-Value; }; v : vec-Vec-Value ℕ alloc-Global-Value; count : ℕ; }
+      this-call : ThisCall
+      args : { v : vec-Vec-Value ℕ alloc-Global-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { v-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 64)) (λ item. NoFact) args.v; }
+      len-count : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = args.v; }, result = len-count.result; }; range : len-count.result < (address_space target); }
+      loop-count : { v : vec-Vec-Value ℕ alloc-Global-Value; count : ℕ; invariant : normalize.loop-count { this-call = this-call; args = args; v = loop-count.v; count = loop-count.count; v-initial = args.v; count-initial = len-count.result; target = target; }; }
+      ranges-loop-count : { v-facts; count : loop-count.count < (address_space target); }
+      loop-count-test : { is : 0 < loop-count.count; }
+      i : { result : ℕ; is : i.result ≡ loop-count.count - 1; range : i.result < (address_space target); }
+      deref : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = loop-count.v; }, result = deref.result; }; range-length : (2 * (length deref.result.now)) < (address_space target); range-items : EachItem ℕ (λ item. item < (2 ^ 64)) deref.result.now; }
+      element-value : { value : ℕ; is : get_elem? deref.result.now i.result ≡ Some element-value.value; }
+      ranges-value : { value : element-value.value < (2 ^ 64); }
+      if-deref-ne0 : { is : element-value.value ≡ 0; }
+      borrow-pop : { new : vec-Vec-Value ℕ alloc-Global-Value; }
+      pop : { result : option-Option-Value ℕ; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = loop-count.v; new = borrow-pop.new; }, result = pop.result; range-variants : { Some : (this-field-0 : ℕ) → (pop.result ≡ option-Option-make-Some ℕ this-field-0) → this-field-0 < (2 ^ 64); }; }
+      ranges-returned-v : { v-facts; }
+      -- no longer known: loop-count-test, i, deref, element-value, ranges-value, if-deref-ne0, borrow-pop, pop, ranges-returned-v
+      after-loop-count : { branch :
+      | inl way
+        loop-count-test : { is : 0 < loop-count.count; }
+        i : { result : ℕ; is : i.result ≡ loop-count.count - 1; range : i.result < (address_space target); }
+        deref : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = loop-count.v; }, result = deref.result; }; range-length; range-items; }
+        element-value : { value : ℕ; is : get_elem? deref.result.now i.result ≡ Some element-value.value; }
+        ranges-value : { value : element-value.value < (2 ^ 64); }
+        if-deref-ne0 : { is : ¬ (element-value.value ≡ 0); }
+      | inr way
+        loop-count-test : { is : loop-count.count ≤ 0; }
+      }
+    goal returns-clause-exact, line 18 : ⟦specs.limbs.number result + 1 ≡ specs.limbs.number v⟧ where v = args.v, result = loop-count.v
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.radix_slice.crate.needs use normalize-returns-clause-exact-goal
+      pub normalize-returns-clause-exact {𝓁} : normalize-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      normalize-returns-clause-exact known = grind_qf
+
+found 1 error
+error: the proof of `radix_slice` with its tests failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again
