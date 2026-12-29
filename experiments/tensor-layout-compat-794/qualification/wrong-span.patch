@@ -1,0 +1,11 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -28,7 +28,7 @@
+  if row >= rows {return 0;}
+  if col >= cols {return 0;}
+  let span = (rows - 1) * stride + row_width;
+- if capacity < span {return 0;}
++ if capacity < span {return 1;}
+  row * stride + 4 * col + 1
+ }
+ 

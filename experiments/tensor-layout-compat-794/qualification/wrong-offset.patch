@@ -1,0 +1,11 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -29,7 +29,7 @@
+  if col >= cols {return 0;}
+  let span = (rows - 1) * stride + row_width;
+  if capacity < span {return 0;}
+- row * stride + 4 * col + 1
++ row * stride + 4 * col
+ }
+ 
+ // black_box retains actual backend calculation rather than just returning a

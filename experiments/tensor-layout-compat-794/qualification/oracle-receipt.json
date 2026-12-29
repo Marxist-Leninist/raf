@@ -1,0 +1,5 @@
+{
+  "finite_small_geometry_cases": 56700,
+  "max_shape_checks": 3,
+  "scope": "Independent exact Python mathematical oracle, not native execution over all inputs. Actual source proved by official package and separate native fixtures/test harness."
+}

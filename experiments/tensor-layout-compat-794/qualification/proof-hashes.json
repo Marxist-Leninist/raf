@@ -1,0 +1,10 @@
+{
+  "source": "6041702af20cae2596eb5184480c6d5139c29bf7dcdebd2d53a69ca9ad7003d9",
+  "proof_theorem": "1bf832d34e6607fc9e3855b741338ab480e08e909f3c591f6330998c5094b115",
+  "test_theorem": "7b70d87e856676c504bfc969407bcd0b37502b8d48cda6219d698a9075bc5329",
+  "proof_elf": "1f0cadf8c5cae9e4230c447fe2c093bc903d6228f04cdbaca82d3531b2f2bd91",
+  "compiler": "92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570",
+  "official_archive": "28c8ecdd1abdf68c17d87b962b176458b3c00cf6e19b6eb7bab692b1baa77ef8",
+  "kit": "a908244b58acceca1c1e312c0c7c93977f1dba1d703f4dd2cccdb5d504247ce3",
+  "scope": "Actual official package proof, supplied standard kit trusted; no full independent library recheck. Native deterministic black_box fixture has real retained instructions. Normal package test and run unproved separately as regression evidence, not fallback. Prior direct partial compiler context MIR typing failures not full package failure."
+}

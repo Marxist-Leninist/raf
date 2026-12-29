@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rattle)]
+
+// Padded rank-two FP32 layout. Zero is the rejected sentinel; an admitted byte
+// address is encoded as offset+1, so even the first byte remains distinguishable.
+// Shape bounds cover 20-bit dimensions and a 32-bit byte stride; the capacity,
+// row and column inputs are arbitrary u64. No memory is dereferenced.
+#[total]
+pub fn locate(rows:u64,cols:u64,stride:u64,capacity:u64,row:u64,col:u64)->u64
+ requires {rows ≤ 1048576 × cols ≤ 1048576 × stride ≤ 4294967296}
+ ensures valid {
+   1 ≤ rows × 1 ≤ cols × 4 * cols ≤ stride × row < rows × col < cols
+   × (rows - 1) * stride + 4 * cols ≤ capacity
+   → result ≡ row * stride + 4 * col + 1
+ }
+ ensures bad_rows {rows ≡ 0 → result ≡ 0}
+ ensures bad_cols {cols ≡ 0 → result ≡ 0}
+ ensures bad_stride {stride < 4 * cols → result ≡ 0}
+ ensures bad_row {rows ≤ row → result ≡ 0}
+ ensures bad_col {cols ≤ col → result ≡ 0}
+ ensures short {capacity < (rows - 1) * stride + 4 * cols → result ≡ 0}
+ ensures admitted_bound {1 ≤ result → result + 3 ≤ capacity}
+{
+ if rows == 0 {return 0;}
+ if cols == 0 {return 0;}
+ let row_width = 4 * cols;
+ if stride < row_width {return 0;}
+ if row >= rows {return 0;}
+ if col >= cols {return 0;}
+ let span = (rows - 1) * stride + row_width;
+ if capacity < span {return 0;}
+ row * stride + 4 * col + 1
+}
+
+// black_box retains actual backend calculation rather than just returning a
+// compiler-folded constant. Its standard-library contract says result=value.
+fn case_position()->bool {
+ let r = core::hint::black_box(3u64);
+ let c = core::hint::black_box(4u64);
+ let s = core::hint::black_box(24u64);
+ locate(r,c,s,64,2,3)==61
+}
+fn case_first()->bool { locate(3,4,24,64,0,0)==1 }
+fn case_short()->bool { locate(3,4,24,63,0,0)==0 }
+fn case_stride()->bool { locate(3,4,15,64,0,0)==0 }
+fn case_row()->bool { locate(3,4,24,64,3,0)==0 }
+fn case_col()->bool { locate(3,4,24,64,0,4)==0 }
+fn case_zero_rows()->bool { locate(0,4,24,64,0,0)==0 }
+fn case_zero_cols()->bool { locate(3,0,24,64,0,0)==0 }
+fn case_boundary()->bool {
+ locate(1048576,1048576,4294967296,4503595336597504,1048575,1048575)!=0
+}
+fn main()->u8 {
+ if !case_position() {return 1;}
+ if !case_first() {return 2;}
+ if !case_short() {return 3;}
+ if !case_stride() {return 4;}
+ if !case_row() {return 5;}
+ if !case_col() {return 6;}
+ if !case_zero_rows() {return 7;}
+ if !case_zero_cols() {return 8;}
+ if !case_boundary() {return 9;}
+ 0
+}
+#[test]
+fn padded_last_cell() { assert_eq!(locate(3,4,24,64,2,3),61); }
+#[test]
+fn reject_short_shape() { assert_eq!(locate(3,4,24,63,0,0),0); }
+#[test]
+fn reject_huge_index() { assert_eq!(locate(3,4,24,64,u64::MAX,0),0); }
