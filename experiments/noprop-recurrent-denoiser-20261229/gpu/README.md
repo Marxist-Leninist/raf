@@ -1,0 +1,13 @@
+# Experimental RAF fused denoiser gradient
+
+**Source candidate + independent CPU numerical checks only. No native compile, no emitted PTX, no device launch, no training or speed claim.**
+
+The stable max-shift softmax and CE+MSE logit VJP use alpha=beta=1. For each row, accumulate raw exponential mass S, squared mass S2, and target mass et. With inv=1/S, p_i=e_i*inv, the softmax VJP dot is S2*inv^2-et*inv. Output is (p_i-y_i)+2*p_i*((p_i-y_i)-dot). This uses no onehot buffer, no scratch, three scans over the logit row (EX2 recomputed), one thread per row. No performance claim: sequential row execution is a conservative baseline, not a tuned warp algorithm.
+
+Scope: finite input FP32 logits [-32,32], full unmasked vocab 1..4096, rows 1..256, valid class indices. Distinct aligned contiguous allocations, immutability, exact target/row provenance, batch reduction scaling, model/optimizer state and causal clean context are host obligations. No masked-row, sigma/noise generation, arbitrary precision or aliasing claim. Status initialized to 255 (NOT_RUN); success1, invalid width2, invalid target3, invalid logits4, invalid mass/SFU5. Host launch shape and allocation guard are mandatory; on invalid launch shape no write. Validated row input/mass failures do not write gradient. Repeated EX2 must be deterministic for identical inputs, and actual device qualification is required. Consumers must wait for completion and use only success rows.
+
+Backend source inspected at RAF pin 9f06ee127cee3ecbe1ab33522fa532522c955623: rattle/compiler/backend/ptx/src/{builtins,values}.rt. The former maps rattle_gpu_ex2_approx_f32 to ex2.approx.f32; the latter maps FP32 operations to add.rn/sub.rn/mul.rn/div.rn. The source uses ordinary native arithmetic, not unpinned custom FTZ or approximate reciprocal. The actual module has not been compiled on this pin. Hardware SFU approximation/rounding, compiler correctness, synchronization and scheduling remain unqualified.
+
+Run node oracle.js to repeat host candidate-operation surrogate and independent FP64 reference, finite differences, malformed no-write controls and deliberately wrong formula comparisons. The host Math.pow then Math.fround is NOT NVIDIA EX2, and host numerical comparison does not prove whole device semantics. Receipt records actual deterministic V8 run. No private data or weights.
+
+Next: exact compatible compiler bodies -> PTX lowering -> ptxas/nvdisasm checks -> device rows vs independent FP64 and captured true FP32 topology, guard negatives and memory canaries; then matched end-to-end real NoProp/DiffusionBlocks trainer A/B on same data and optimizer. Only if physical safe lane qualified and owner-authorized.

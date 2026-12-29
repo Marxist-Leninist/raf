@@ -1,0 +1,21 @@
+{
+  "source": "10ee8b814611cbc706ad95fcd691c8a1cdbea2802d4a8f90ac74ebb5c0713bb6",
+  "actual_artifact_sha256": {
+    "policy.theorem": "ce819035458a4b11d1b043b93d7dd47c9693eb7918c9efefe08cebb792ca8e11",
+    "policy.typing": "3986850278cecd7d2a08e67e8ef4dda82b73c975e4471dafdb2b71664348d599",
+    "policy-final.elf": "0dac602ecd1b9d925c126aaf5e94a6bf4b135b2a1880b7aac252061d0324e33f",
+    "theorem.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "typing.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "resumed-verdict.log": "2a5a6d4c7e6e9475dd75e6b2cec8c65a18860583e823e98fb2f42337bde6e27a",
+    "wrong-anchor.log": "feabf3aab3f1e734bb1ebec4f3eefeb47c8756e504a859ff120e2fd155ed71b2",
+    "wrong-key.log": "5a5ba0fc196153551d2f675a5caf4ef6c39adbf4139bb438ea60fd13eb7cbd0f",
+    "wrong-passes.log": "42a5a461ea19a7cd3a67fe01e0ab3b93d15dc65ea85218159dc2f4626cffeb95",
+    "wrong-schedule.log": "4a0aa7020ebe4d62ff38c547eaa043a8f95aeffa6344b17dc4b4119a1eba16ae"
+  },
+  "release_archive": "28c8ecdd1abdf68c17d87b962b176458b3c00cf6e19b6eb7bab692b1baa77ef8",
+  "compiler": "92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570",
+  "kit": "a908244b58acceca1c1e312c0c7c93977f1dba1d703f4dd2cccdb5d504247ce3",
+  "kit_files": 10893,
+  "kit_bytes": 3263325678,
+  "scope": "Trusted prebuilt kit, no full recheck; actual bounded scalar proof, not full model/FP32/ABI/physical GPU. Raw log paths sanitized, original log hashes pinned. No unproved/fallback/extra axioms. First verdict interrupted transport, resumed distinct output from exact theorem. Exit42 constant-folded."
+}

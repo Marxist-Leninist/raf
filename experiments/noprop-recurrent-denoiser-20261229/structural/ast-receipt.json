@@ -1,0 +1,13 @@
+{
+  "source_sha256": "506240a24fd1bf18aa675fafcd474110364a96db63193416db7d20ef0b842063",
+  "static_rules": 15,
+  "actual_source_mutants_rejected": {
+    "noisy-key": "clean KV sources",
+    "mask-diagonal": "clean captured before noise",
+    "extra-train-pass": "denoiser gradient tape exactly one",
+    "anchor-leak": "anchor overwrites target term",
+    "inference-target": "target-free inference signature",
+    "wrong-next-index": "row-local target-free recurrence",
+    "future-query": "row-local target-free recurrence"
+  }
+}

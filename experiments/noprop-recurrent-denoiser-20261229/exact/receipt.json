@@ -1,0 +1,12 @@
+{
+  "rows": 73036,
+  "cells": 482344,
+  "zero_sum_rows": 73036,
+  "max_abs_numerator": "366034025230734",
+  "safe_limit": "1970234644037625",
+  "mutant_cell_disagreements": {
+    "omit_mse_dot": 258242,
+    "omit_ce": 298340,
+    "wrong_target": 146072
+  }
+}

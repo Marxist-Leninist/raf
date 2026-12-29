@@ -1,0 +1,20 @@
+error: `target_weight` has goals that its tactic doesn't prove
+  --> ./wrong-anchor.rt:29:1
+   |
+29 | pub fn target_weight(enabled:u64,take:u64)->u64
+   | ^
+      this-call : ThisCall
+      args : { enabled : ℕ; take : ℕ; }
+      requires : ⟦enabled ≤ 1 × take ≤ 1⟧ where enabled = args.enabled, take = args.take
+      ranges : { enabled : args.enabled < (2 ^ 64); take : args.take < (2 ^ 64); }
+    goal returns-clause-exact, line 33 : ⟦result + enabled * take ≡ 1⟧ where enabled = args.enabled, take = args.take, result = 1
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.noprop_policy.crate.needs use target_weight-returns-clause-exact-goal
+      pub target_weight-returns-clause-exact {𝓁} : target_weight-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      target_weight-returns-clause-exact known = grind_qf
+
+found 1 error

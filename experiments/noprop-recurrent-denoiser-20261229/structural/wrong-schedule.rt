@@ -1,0 +1,59 @@
+#![dialect(Rattle)]
+// Experimental bounded structural arithmetic for clean-context NoProp/DB.
+// No neural graph, floating point, gradient, FFI or model quality theorem.
+#[total]
+pub fn prefix_count(t:u64,i:u64)->u64
+ requires {1 ≤ t × t ≤ 21 × i < t}
+ ensures exact {result ≡ i + 1}
+ ensures bound {1 ≤ result × result ≤ t}
+{ i + 1 }
+#[total]
+pub fn target_index(t:u64,i:u64)->u64
+ requires {1 ≤ t × t ≤ 21 × i < t}
+ ensures exact {result ≡ i + 1}
+ ensures strict {i < result × result ≤ t}
+{ i + 1 }
+#[total]
+pub fn clean_key_index(t:u64,i:u64,j:u64)->u64
+ requires {1 ≤ t × t ≤ 21 × i < t × j ≤ i}
+ ensures exact {result ≡ j}
+ ensures no_future {result ≤ i × result < t × result < i + 1}
+{ j }
+#[total]
+pub fn target_free_anchor(enabled:u64,take:u64)->u64
+ requires {enabled ≤ 1 × take ≤ 1}
+ ensures exact {result ≡ enabled * take}
+ ensures bound {result ≤ 1}
+{ enabled * take }
+#[total]
+pub fn target_weight(enabled:u64,take:u64)->u64
+ requires {enabled ≤ 1 × take ≤ 1}
+ ensures exact {result + enabled * take ≡ 1}
+ ensures bound {result ≤ 1}
+{ 1 - enabled * take }
+#[total]
+pub fn anchor_sigma_max(enabled:u64,take:u64,high:u64)->u64
+ requires {enabled ≤ 1 × take ≤ 1 × high ≤ 1}
+ ensures exact {result ≡ enabled * take * high}
+ ensures only_pure {result ≤ enabled * take × result ≤ 1}
+{ enabled * take * high }
+#[total]
+pub fn denoiser_grad_passes(mode:u64)->u64
+ requires {1 ≤ mode × mode ≤ 4}
+ ensures one_pass {result ≡ 1}
+{ 1 }
+#[total]
+pub fn inference_remaining(k:u64,step:u64)->u64
+ requires {1 ≤ k × k ≤ 8 × step < k}
+ ensures exact {result + step + 1 ≡ k}
+ ensures bounded {result < k}
+{ k - step }
+#[total]
+pub fn inference_next_step(k:u64,step:u64)->u64
+ requires {2 ≤ k × k ≤ 8 × step + 1 < k}
+ ensures exact {result ≡ step + 1}
+ ensures increasing {step < result × result < k}
+{ step + 1 }
+fn main()->u8 {
+ if prefix_count(13,12)==13 && target_index(13,12)==13 && clean_key_index(13,12,11)==11 && target_weight(1,1)==0 && anchor_sigma_max(1,1,1)==1 && denoiser_grad_passes(4)==1 && inference_remaining(8,6)==1 && inference_next_step(8,6)==7 {42}else{1}
+}

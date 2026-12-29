@@ -1,0 +1,51 @@
+[
+  {
+    "name": "theorem",
+    "rc": 0,
+    "seconds": 5.919,
+    "sampled_peak_rss_kib": 460040,
+    "stop": null
+  },
+  {
+    "name": "typing",
+    "rc": 0,
+    "seconds": 2.152,
+    "sampled_peak_rss_kib": 220436,
+    "stop": null
+  },
+  {
+    "name": "resumed-verdict",
+    "rc": 0,
+    "seconds": 7.313,
+    "sampled_peak_rss_kib": 447748,
+    "stop": null
+  },
+  {
+    "name": "wrong-key",
+    "rc": 1,
+    "seconds": 10.268,
+    "sampled_peak_rss_kib": 448356,
+    "stop": null
+  },
+  {
+    "name": "wrong-anchor",
+    "rc": 1,
+    "seconds": 7.429,
+    "sampled_peak_rss_kib": 448760,
+    "stop": null
+  },
+  {
+    "name": "wrong-passes",
+    "rc": 1,
+    "seconds": 6.237,
+    "sampled_peak_rss_kib": 448484,
+    "stop": null
+  },
+  {
+    "name": "wrong-schedule",
+    "rc": 1,
+    "seconds": 4.873,
+    "sampled_peak_rss_kib": 448420,
+    "stop": null
+  }
+]

@@ -1,0 +1,23 @@
+error: `denoiser_grad_passes` has goals that its tactic doesn't prove
+  --> ./wrong-passes.rt:41:1
+   |
+41 | pub fn denoiser_grad_passes(mode:u64)->u64
+   | ^
+      this-call : ThisCall
+      args : { mode : ℕ; }
+      requires : ⟦1 ≤ mode × mode ≤ 4⟧ where mode = args.mode
+      ranges : { mode : args.mode < (2 ^ 64); }
+    goal returns-clause-one_pass, line 44 : ⟦result ≡ 1⟧ where result = 2
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.args.mode` = `1`: the hypotheses hold, and the goal fails, since `Rattle.noprop_policy.contracts.denoiser_grad_passes-ensures-one_pass {𝓁} record {} known.this-call known.args.mode 2`
+      -- does not hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.noprop_policy.crate.needs use denoiser_grad_passes-returns-clause-one_pass-goal
+      pub denoiser_grad_passes-returns-clause-one_pass {𝓁} : denoiser_grad_passes-returns-clause-one_pass-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      denoiser_grad_passes-returns-clause-one_pass known = grind_qf
+
+found 1 error

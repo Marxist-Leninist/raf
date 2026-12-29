@@ -1,0 +1,22 @@
+{
+  "rattle_source_sha256": "10ee8b814611cbc706ad95fcd691c8a1cdbea2802d4a8f90ac74ebb5c0713bb6",
+  "counts": {
+    "causal_pairs": 644,
+    "anchor": 272,
+    "train_dependency_rows": 272,
+    "mode_pass_counts": 8,
+    "infer_dependency_rows": 510,
+    "schedule_steps": 30
+  },
+  "logical_false_controls": [
+    "future-key",
+    "wrong-target-offset",
+    "anchor-leak",
+    "high-without-anchor",
+    "extra-grad-pass",
+    "extra-inference-step",
+    "future-recurrence",
+    "noisy-other-KV"
+  ],
+  "scope": "Exact finite mathematical indices/dependency label sets, decimal approximate schedule endpoint check only, independent scoped AST audit separate; actual Rattle theorem/MIR/native verdict not run. No actual floating/numerical gradient or model code theorem."
+}

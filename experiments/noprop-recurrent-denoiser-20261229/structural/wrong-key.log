@@ -1,0 +1,27 @@
+error: `clean_key_index` has goals that its tactic doesn't prove
+  --> ./wrong-key.rt:17:1
+   |
+17 | pub fn clean_key_index(t:u64,i:u64,j:u64)->u64
+   | ^
+      this-call : ThisCall
+      args : { t : ℕ; i : ℕ; j : ℕ; }
+      requires : ⟦1 ≤ t × t ≤ 21 × i < t × j ≤ i⟧ where t = args.t, i = args.i, j = args.j
+      ranges : { t : args.t < (2 ^ 64); i : args.i < (2 ^ 64); j : args.j < (2 ^ 64); }
+    goal returns-clause-exact, line 21 : ⟦result ≡ j⟧ where j = args.j, result = args.i + 1
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.args.i` = `0`, `known.args.j` = `0`, `known.args.t` = `1`: the hypotheses hold, and the goal fails, since `Rattle.noprop_policy.contracts.clean_key_index-ensures-exact {𝓁} record {} known.this-call known.args.t known.args.i known.args.j (Prim.Native.Nat.◌+◌ known.args.i 1)`
+      -- does not hold
+    goal returns-clause-no_future, line 21 : ⟦result ≤ i × result < t × result < i + 1⟧ where t = args.t, i = args.i, result = args.i + 1
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.args.i` = `0`, `known.args.t` = `1`, `known.args.j` = `0`: the hypotheses hold, and the goal fails, since `Prim.Native.Nat.◌≤◌ (Prim.Native.Nat.◌+◌ known.args.i 1) known.args.i`
+      -- does not hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.noprop_policy.crate.needs use clean_key_index-returns-clause-exact-goal
+      pub clean_key_index-returns-clause-exact {𝓁} : clean_key_index-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      clean_key_index-returns-clause-exact known = grind_qf
+
+found 1 error

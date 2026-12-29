@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+// RAF experimental no-onehot stable CE+MSE logit gradient, alpha=beta=1.
+// Reference backend pin: 9f06ee127cee3ecbe1ab33522fa532522c955623.
+// Launch grid=(rows,1,1), block=(1,1,1). Each thread owns one complete row.
+// No dynamic shared memory; no onehot buffer; no scratch.
+// Host requires distinct aligned contiguous allocations:
+//   logits, gradient: rows*width f32, targets: rows u32, status: rows u32.
+//   rows=[1,256], width=[1,4096], logits finite within [-32,32].
+//   No concurrent writes to logits, targets or output; same stream completion.
+//   Status initialized to 255 (NOT_RUN). Host discards non-success rows.
+//   Clean causal context, noisy query, teacher/target alignment and loss mean
+//   scaling are external responsibilities; this kernel does not see context.
+// Assumes stable deterministic SFU for repeated identical arguments. EX2
+// approximate hardware behavior is not proven or measured by this source.
+#![targets("x86_64-linux")]
+unsafe extern "C" {
+    safe fn rattle_gpu_thread_index_x() -> u32;
+    safe fn rattle_gpu_block_index_x() -> u32;
+    safe fn rattle_gpu_ex2_approx_f32(x: f32) -> f32;
+}
+#[inline]
+fn stable_exp(z:f32,m:f32)->f32 {
+    // Float ops native backend add/sub/mul/div.rn.f32; ex2.approx.f32.
+    rattle_gpu_ex2_approx_f32((z-m)*1.4426950408889634f32)
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn raf_dblock_ce_mse_grad_f32(
+    logits:*const f32, targets:*const u32, gradient:*mut f32,
+    status:*mut u32, rows:u32, width:u32
+) {
+    let row=rattle_gpu_block_index_x();
+    if rattle_gpu_thread_index_x()!=0u32 || rows==0u32 || rows>256u32 || row>=rows {return;}
+    let r=row as usize;
+    if width==0u32 || width>4096u32 {unsafe {*status.add(r)=2u32;} return;}
+    let target=unsafe {*targets.add(r)};
+    if target>=width {unsafe {*status.add(r)=3u32;} return;}
+    let off=r*(width as usize);
+    let mut m=-32.0f32;
+    let mut j=0u32;
+    while j<width {
+        let z=unsafe {*logits.add(off+(j as usize))};
+        // Ordered comparisons explicitly reject NaN, infinity, out-of-range.
+        if !(z>=-32.0f32 && z<=32.0f32) {
+            unsafe {*status.add(r)=4u32;} return;
+        }
+        if z>m {m=z;}
+        j=j.wrapping_add(1u32);
+    }
+    let mut s=0.0f32;
+    let mut s2=0.0f32;
+    let mut et=0.0f32;
+    j=0u32;
+    while j<width {
+        let z=unsafe {*logits.add(off+(j as usize))};
+        let e=stable_exp(z,m);
+        // For supported range, ideal e in (0,1]; tolerate small approximation
+        // excursions above 1, but reject impossible/nonfinite/zero output.
+        if !(e>0.0f32 && e<=1.00001f32) {unsafe {*status.add(r)=5u32;} return;}
+        s=s+e;
+        s2=s2+e*e;
+        if j==target {et=e;}
+        j=j.wrapping_add(1u32);
+    }
+    // At least one exp(0) anchor exists; bound mass and check denominator.
+    if !(s>=0.5f32 && s<=4097.0f32 && s2>=0.0f32 && s2<=4097.0f32 && et>0.0f32) {
+        unsafe {*status.add(r)=5u32;} return;
+    }
+    let inv=1.0f32/s;
+    let dot=(s2*inv)*inv-et*inv;
+    if !(dot>=-1.0001f32 && dot<=1.0001f32) {unsafe {*status.add(r)=5u32;} return;}
+    // Recompute exp with same argument, no scratch. Input validation and all
+    // mass guards finished before output writes. Status=1 only after full row.
+    j=0u32;
+    while j<width {
+        let z=unsafe {*logits.add(off+(j as usize))};
+        let p=stable_exp(z,m)*inv;
+        let residual=if j==target {p-1.0f32} else {p};
+        let g=residual+(2.0f32*p)*(residual-dot);
+        unsafe {*gradient.add(off+(j as usize))=g;}
+        j=j.wrapping_add(1u32);
+    }
+    unsafe {*status.add(r)=1u32;}
+}

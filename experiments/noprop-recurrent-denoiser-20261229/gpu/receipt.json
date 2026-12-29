@@ -1,0 +1,27 @@
+{
+  "rows": 530,
+  "cells": 171370,
+  "maxAbs": 3.3302451881486034e-7,
+  "maxScaled": 3.3098971253087e-7,
+  "maxSum": 0.000013887998647987843,
+  "fd": 983,
+  "fdMax": 8.415857455368325e-10,
+  "invalidNoWrite": 11,
+  "wrong": {
+    "omitDot": 27940,
+    "omitCe": 97667,
+    "wrongTarget": 28776
+  },
+  "worst": {
+    "n": 31,
+    "t": 10,
+    "i": 10,
+    "a": -0.006147975102066994,
+    "b": -0.006147642077548179
+  },
+  "scope": "JS CPU surrogate F32 RN + host Math.pow then Math.fround approximation, not NVIDIA EX2 observation, neither PTX compilation nor training speed",
+  "backendPin": "9f06ee127cee3ecbe1ab33522fa532522c955623",
+  "builtinSourceSHA256": "2968a2da0dd820e7a3cb559fe03ce148fce9ee1a7e7757a8afdffe129ac5ab1c",
+  "nativeQualification": "not run",
+  "actualRuns": "one deterministic V8 model run; scope wording corrected after run; no values changed"
+}

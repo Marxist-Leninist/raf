@@ -1,0 +1,27 @@
+error: `inference_remaining` has goals that its tactic doesn't prove
+  --> ./wrong-schedule.rt:46:1
+   |
+46 | pub fn inference_remaining(k:u64,step:u64)->u64
+   | ^
+      this-call : ThisCall
+      args : { k : ℕ; step : ℕ; }
+      requires : ⟦1 ≤ k × k ≤ 8 × step < k⟧ where k = args.k, step = args.step
+      ranges : { k : args.k < (2 ^ 64); step : args.step < (2 ^ 64); }
+    goal returns-clause-exact, line 50 : ⟦result + step + 1 ≡ k⟧ where k = args.k, step = args.step, result = args.k - args.step
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `Prim.Native.Nat.◌-◌ known.args.k known.args.step` = `1`, `known.args.k` = `1`, `known.args.step` = `0`: the hypotheses hold, and the goal fails, since `Rattle.noprop_policy.contracts.inference_remaining-ensures-exact {𝓁} record {} known.this-call known.args.k known.args.step (Prim.Native.Nat.◌-◌ known.args.k known.args.step)`
+      -- does not hold
+    goal returns-clause-bounded, line 50 : ⟦result < k⟧ where k = args.k, result = args.k - args.step
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `Prim.Native.Nat.◌-◌ known.args.k known.args.step` = `1`, `known.args.k` = `1`, `known.args.step` = `0`: the hypotheses hold, and the goal fails, since `Rattle.noprop_policy.contracts.inference_remaining-ensures-bounded {𝓁} record {} known.this-call known.args.k known.args.step (Prim.Native.Nat.◌-◌ known.args.k known.args.step)`
+      -- does not hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.noprop_policy.crate.needs use inference_remaining-returns-clause-exact-goal
+      pub inference_remaining-returns-clause-exact {𝓁} : inference_remaining-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      inference_remaining-returns-clause-exact known = grind_qf
+
+found 1 error
