@@ -1,0 +1,213 @@
+#![dialect(Rattle)]
+
+// Machine-Checked, Foreign-Caller-Safe (ZERO unchecked `requires` on `extern "C"` exports!)
+// Dory 2.0 4B Pure-Rattle v5 GPU Acceleration Contracts & Dispatch Verification Module.
+// Covers BF16 128-bit v4 addressing, Q8_0 16-lane 4-block (136B) 64-bit aligned shuffle-permute,
+// Q6_K odd-superblock (+208/+336) aligned shuffle-permute + nb=1 1blk_2row, and SM-aware dispatch.
+
+// 1. BF16 v5 128-bit weight & activation byte offsets
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_bf16_w_lane_offset(lane: u64) -> u64
+    ensures inbounds { result + 16 ≤ 512 }
+    ensures aligned16 { result % 16 ≡ 0 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 0 }
+{
+    if lane >= 32 { 0 } else { lane * 16 }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_bf16_x_lane_offset(lane: u64) -> u64
+    ensures inbounds { result + 32 ≤ 1024 }
+    ensures aligned16 { result % 16 ≡ 0 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 0 }
+{
+    if lane >= 32 { 0 } else { lane * 32 }
+}
+
+// 2. Q8_0 v5 16-lane 4-block (136 B) half-tile primary & tail offsets + exact byte mapping
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q8_w_lane_offset(lane: u64) -> u64
+    ensures inbounds { result + 8 ≤ 264 }
+    ensures aligned8 { result % 8 ≡ 0 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 0 }
+{
+    if lane >= 32 {
+        0
+    } else {
+        let half = lane / 16;
+        let g = lane % 16;
+        half * 136 + g * 8
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q8_w_tail_offset(lane: u64) -> u64
+    ensures inbounds { result + 8 ≤ 272 }
+    ensures aligned8 { result % 8 ≡ 0 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 128 }
+{
+    if lane >= 32 {
+        128
+    } else {
+        let half = lane / 16;
+        half * 136 + 128
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q8_x_q_offset(lane: u64) -> u64
+    ensures inbounds { result + 8 ≤ 288 }
+    ensures aligned4 { result % 4 ≡ 0 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 4 }
+{
+    if lane >= 32 {
+        4
+    } else {
+        let half = lane / 16;
+        let g = lane % 16;
+        let blk = g / 4;
+        let t = g % 4;
+        let b_local = half * 4 + blk;
+        b_local * 36 + 4 + t * 8
+    }
+}
+
+/// Proves the exact start byte of the 8-byte `qs` slice extracted by lane `g` in [0, 16)
+/// matches `34 * (g / 4) + 2 + 8 * (g % 4)` and lies strictly in `[2, 136)`!
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q8_extracted_qs_byte(g: u64) -> u64
+    ensures inbounds { result + 8 ≤ 136 }
+    ensures exact_bijection { g < 16 → result ≡ (g / 4) * 34 + 2 + (g % 4) * 8 }
+    ensures reject_oob { 16 ≤ g → result ≡ 2 }
+{
+    if g >= 16 {
+        2
+    } else {
+        let blk = g / 4;
+        let t = g % 4;
+        if blk == 0 {
+            t * 8 + 2
+        } else if blk == 1 {
+            (4 + t) * 8 + 4
+        } else if blk == 2 {
+            (8 + t) * 8 + 6
+        } else if g == 15 {
+            128
+        } else {
+            (13 + t) * 8
+        }
+    }
+}
+
+/// Proves the exact scale byte offset extracted by `shfl_idx(d_src, lane & ~3)` for `g` in [0, 16).
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q8_extracted_d_byte(g: u64) -> u64
+    ensures inbounds { result + 2 ≤ 136 }
+    ensures exact_scale { g < 16 → result ≡ (g / 4) * 34 }
+    ensures reject_oob { 16 ≤ g → result ≡ 0 }
+{
+    if g >= 16 {
+        0
+    } else {
+        let blk = g / 4;
+        let base_word = blk * 4 * 8;
+        let half_word = (blk / 2) * 4;
+        let shift_bytes = (blk % 2) * 2;
+        base_word + half_word + shift_bytes
+    }
+}
+
+// 3. Q6_K v5 odd-superblock (+208/+336/+400) aligned u32 + shfl + prmt exact byte offsets
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q6k_odd_ql_load_offset(lane: u64) -> u64
+    ensures lo_bound { 208 ≤ result }
+    ensures hi_bound { result + 4 ≤ 336 }
+    ensures aligned4 { result % 4 ≡ 0 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 208 }
+{
+    if lane >= 32 { 208 } else { 208 + lane * 4 }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q6k_odd_ql_prmt_byte(lane: u64) -> u64
+    ensures lo_bound { 210 ≤ result }
+    ensures hi_bound { result + 4 ≤ 338 }
+    ensures exact { lane < 32 → result ≡ 210 + lane * 4 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 210 }
+{
+    if lane >= 32 { 210 } else { (208 + lane * 4) + 2 }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q6k_odd_qh_load_offset(lane: u64) -> u64
+    ensures lo_bound { 336 ≤ result }
+    ensures hi_bound { result + 4 ≤ 400 }
+    ensures aligned4 { result % 4 ≡ 0 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 336 }
+{
+    if lane >= 32 {
+        336
+    } else {
+        let h = lane / 16;
+        let w = lane % 8;
+        336 + h * 32 + w * 4
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_q6k_odd_qh_prmt_byte(lane: u64) -> u64
+    ensures lo_bound { 338 ≤ result }
+    ensures hi_bound { result + 4 ≤ 402 }
+    ensures reject_oob { 32 ≤ lane → result ≡ 338 }
+{
+    if lane >= 32 {
+        338
+    } else {
+        let h = lane / 16;
+        let w = lane % 8;
+        (336 + h * 32 + w * 4) + 2
+    }
+}
+
+// 4. CTA grid sizing for all v5 variants (1=1row_4w, 2=2row/1blk_2row, 4=4row, 44=4row_4w)
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn v5_grid_x(n_rows: u64, variant: u64) -> u64
+    ensures zero_rows { n_rows ≡ 0 → result ≡ 0 }
+    ensures covers_1r { 1 ≤ n_rows → n_rows ≤ 1000000 → variant ≡ 1 → result ≡ n_rows }
+    ensures covers_4r4w { 1 ≤ n_rows → n_rows ≤ 1000000 → variant ≡ 44 → n_rows ≤ result * 4 }
+    ensures covers_2r { 1 ≤ n_rows → n_rows ≤ 1000000 → variant ≡ 2 → n_rows ≤ result * 8 }
+    ensures covers_4r { 1 ≤ n_rows → n_rows ≤ 1000000 → variant ≡ 4 → n_rows ≤ result * 16 }
+{
+    if n_rows == 0 || n_rows > 1000000 {
+        0
+    } else if variant == 1 {
+        n_rows
+    } else if variant == 44 {
+        (n_rows + 3) / 4
+    } else if variant == 2 {
+        (n_rows + 7) / 8
+    } else if variant == 4 {
+        (n_rows + 15) / 16
+    } else {
+        n_rows
+    }
+}
+
+#[total]
+pub fn main() -> u8
+    ensures ok { result ≡ 0 }
+{
+    0
+}

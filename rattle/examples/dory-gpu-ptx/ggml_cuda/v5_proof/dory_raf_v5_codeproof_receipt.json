@@ -1,0 +1,78 @@
+{
+  "unproved_flag_used": false,
+  "antt_theorems": 53,
+  "rattle_exports": 12,
+  "c11_parity_vectors": 858,
+  "mutants_rejected": 10,
+  "mutants_total": 10,
+  "mutants": [
+    {
+      "name": "mut_bf16_w_oob",
+      "rc": 1,
+      "rejected": true,
+      "s": 7.413
+    },
+    {
+      "name": "mut_bf16_x_misalign",
+      "rc": 1,
+      "rejected": true,
+      "s": 7.031
+    },
+    {
+      "name": "mut_q8_lane_oob",
+      "rc": 1,
+      "rejected": true,
+      "s": 7.404
+    },
+    {
+      "name": "mut_q8_tail_misalign",
+      "rc": 1,
+      "rejected": true,
+      "s": 9.236
+    },
+    {
+      "name": "mut_q8_qs_bijection_bug",
+      "rc": 1,
+      "rejected": true,
+      "s": 8.373
+    },
+    {
+      "name": "mut_q8_d_scale_bug",
+      "rc": 1,
+      "rejected": true,
+      "s": 8.607
+    },
+    {
+      "name": "mut_q6k_odd_ql_oob",
+      "rc": 1,
+      "rejected": true,
+      "s": 8.814
+    },
+    {
+      "name": "mut_q6k_odd_qh_misalign",
+      "rc": 1,
+      "rejected": true,
+      "s": 9.505
+    },
+    {
+      "name": "mut_grid_4r4w_undercover",
+      "rc": 1,
+      "rejected": true,
+      "s": 8.64
+    },
+    {
+      "name": "mut_grid_4r_undercover",
+      "rc": 1,
+      "rejected": true,
+      "s": 8.013
+    }
+  ],
+  "elf_sha256": "8f6066602bd117d7d03a5d335183d906c04440d0adcc91c6b33cdbcdb8915703",
+  "so_sha256": "a0eea867036c439648fc960c364f0511514f0bce0f895fa64c1b08e7d6ef9b04",
+  "timings_s": {
+    "theorem": 7.119,
+    "typing": 2.213,
+    "verdict_elf": 3.965,
+    "verdict_so": 3.568
+  }
+}

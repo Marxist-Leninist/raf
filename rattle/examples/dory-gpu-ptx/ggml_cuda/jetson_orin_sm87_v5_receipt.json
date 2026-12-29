@@ -1,0 +1,211 @@
+{
+  "BF16": {
+    "A0_pure_stock": {
+      "mode": "A0_pure_stock",
+      "tg_med": 8.423,
+      "tg_all": [
+        8.423,
+        8.421,
+        8.423
+      ],
+      "pp_med": 104.76,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "A1_sc_stock": {
+      "mode": "A1_sc_stock",
+      "tg_med": 8.425,
+      "tg_all": [
+        8.425,
+        8.422,
+        8.426
+      ],
+      "pp_med": 108.62,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "B1_sc_v4": {
+      "mode": "B1_sc_v4",
+      "tg_med": 9.295,
+      "tg_all": [
+        9.295,
+        9.294,
+        9.295
+      ],
+      "pp_med": 108.58,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "B2_sc_v5": {
+      "mode": "B2_sc_v5",
+      "tg_med": 9.65,
+      "tg_all": [
+        9.647,
+        9.656,
+        9.65
+      ],
+      "pp_med": 109.92,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "A2_sc_stock": {
+      "mode": "A2_sc_stock",
+      "tg_med": 8.419,
+      "tg_all": [
+        8.301,
+        8.419,
+        8.422
+      ],
+      "pp_med": 109.77,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "sc_stock_mid": 8.422,
+    "B1_sc_v4_vs_sc_stock_pct": 10.37,
+    "B2_sc_v5_vs_sc_stock_pct": 14.58,
+    "B2_vs_pure_stock_pct": 14.57
+  },
+  "Q8_0": {
+    "A0_pure_stock": {
+      "mode": "A0_pure_stock",
+      "tg_med": 16.63,
+      "tg_all": [
+        16.631,
+        16.63,
+        16.629
+      ],
+      "pp_med": 140.02,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "A1_sc_stock": {
+      "mode": "A1_sc_stock",
+      "tg_med": 16.622,
+      "tg_all": [
+        16.622,
+        16.616,
+        16.622
+      ],
+      "pp_med": 140.1,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "B1_sc_v4": {
+      "mode": "B1_sc_v4",
+      "tg_med": 14.705,
+      "tg_all": [
+        14.697,
+        14.705,
+        14.708
+      ],
+      "pp_med": 140.4,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "B2_sc_v5": {
+      "mode": "B2_sc_v5",
+      "tg_med": 14.343,
+      "tg_all": [
+        14.343,
+        14.347,
+        14.341
+      ],
+      "pp_med": 137.27,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "A2_sc_stock": {
+      "mode": "A2_sc_stock",
+      "tg_med": 16.6,
+      "tg_all": [
+        16.6,
+        16.605,
+        16.591
+      ],
+      "pp_med": 137.02,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "sc_stock_mid": 16.611,
+    "B1_sc_v4_vs_sc_stock_pct": -11.47,
+    "B2_sc_v5_vs_sc_stock_pct": -13.65,
+    "B2_vs_pure_stock_pct": -13.75
+  },
+  "Q6_K-Q8IO": {
+    "A0_pure_stock": {
+      "mode": "A0_pure_stock",
+      "tg_med": 18.589,
+      "tg_all": [
+        18.589,
+        18.594,
+        15.626
+      ],
+      "pp_med": 145.01,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "A1_sc_stock": {
+      "mode": "A1_sc_stock",
+      "tg_med": 18.155,
+      "tg_all": [
+        13.998,
+        18.155,
+        18.581
+      ],
+      "pp_med": 114.02,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "B1_sc_v4": {
+      "mode": "B1_sc_v4",
+      "tg_med": 17.631,
+      "tg_all": [
+        17.571,
+        17.631,
+        17.66
+      ],
+      "pp_med": 145.76,
+      "n_gen": 96,
+      "exact_parity": false,
+      "common_prefix_chars": 293
+    },
+    "B2_sc_v5": {
+      "mode": "B2_sc_v5",
+      "tg_med": 18.509,
+      "tg_all": [
+        18.501,
+        18.509,
+        18.512
+      ],
+      "pp_med": 146.77,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "A2_sc_stock": {
+      "mode": "A2_sc_stock",
+      "tg_med": 18.562,
+      "tg_all": [
+        18.559,
+        18.562,
+        18.563
+      ],
+      "pp_med": 147.85,
+      "n_gen": 96,
+      "exact_parity": true
+    },
+    "sc_stock_mid": 18.358,
+    "B1_sc_v4_vs_sc_stock_pct": -3.96,
+    "B2_sc_v5_vs_sc_stock_pct": 0.82,
+    "B2_vs_pure_stock_pct": -0.43
+  },
+  "Q6_K_only_q6k_fmts": {
+    "A1_stock": 18.565,
+    "B_v5_q6k": 18.657,
+    "A2_stock": 18.567,
+    "stock_mid": 18.566,
+    "vs_stock_mid_pct": 0.49,
+    "vs_v4_pct": 5.82,
+    "exact_parity": true,
+    "note": "With SM 87 default fmts=q6k,bf16 (Q8_0 stays on stock Ampere mmvq), Pure-Rattle v5.3 beats stock Ampere mmvq on Q6_K-Q8IO with 100% bit-exact parity."
+  }
+}

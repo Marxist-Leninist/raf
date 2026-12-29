@@ -1,0 +1,245 @@
+{
+  "Q6_K": {
+    "A1_stock": {
+      "mode": "A1_stock",
+      "tg_med": 23.473,
+      "tg_all": [
+        23.473,
+        23.454,
+        23.513
+      ],
+      "pp_med": 130.74,
+      "n_gen": 128,
+      "gpu": "69, 3490 MiB, 94 %",
+      "exact_parity": true
+    },
+    "B1_v5_ptx": {
+      "mode": "B1_v5_ptx",
+      "tg_med": 26.015,
+      "tg_all": [
+        26.259,
+        25.911,
+        26.015
+      ],
+      "pp_med": 155.03,
+      "n_gen": 128,
+      "gpu": "71, 3490 MiB, 95 %",
+      "exact_parity": false,
+      "common_prefix_chars": 97,
+      "len_got": 608,
+      "len_ref": 564
+    },
+    "B2_v5_full": {
+      "mode": "B2_v5_full",
+      "tg_med": 29.848,
+      "tg_all": [
+        29.808,
+        30.092,
+        29.848
+      ],
+      "pp_med": 168.05,
+      "n_gen": 128,
+      "gpu": "72, 3468 MiB, 94 %",
+      "exact_parity": false,
+      "common_prefix_chars": 97,
+      "len_got": 593,
+      "len_ref": 564
+    },
+    "A2_stock": {
+      "mode": "A2_stock",
+      "tg_med": 22.984,
+      "tg_all": [
+        23.168,
+        22.909,
+        22.984
+      ],
+      "pp_med": 139.02,
+      "n_gen": 128,
+      "gpu": "73, 3490 MiB, 98 %",
+      "exact_parity": true
+    },
+    "stock_mid": 23.229,
+    "B1_v5_ptx_vs_mid_pct": 12.0,
+    "B2_v5_full_vs_mid_pct": 28.5
+  },
+  "Q7_K_M": {
+    "A1_stock": {
+      "mode": "A1_stock",
+      "tg_med": 21.783,
+      "tg_all": [
+        10.356,
+        21.842,
+        21.783
+      ],
+      "pp_med": 127.67,
+      "n_gen": 128,
+      "gpu": "79, 3816 MiB, 97 %",
+      "exact_parity": true
+    },
+    "B1_v5_ptx": {
+      "mode": "B1_v5_ptx",
+      "tg_med": 23.203,
+      "tg_all": [
+        23.967,
+        22.957,
+        23.203
+      ],
+      "pp_med": 84.76,
+      "n_gen": 128,
+      "gpu": "78, 3816 MiB, 97 %",
+      "exact_parity": false,
+      "common_prefix_chars": 134,
+      "len_got": 630,
+      "len_ref": 564
+    },
+    "B2_v5_full": {
+      "mode": "B2_v5_full",
+      "tg_med": 27.607,
+      "tg_all": [
+        19.499,
+        27.607,
+        27.704
+      ],
+      "pp_med": 141.96,
+      "n_gen": 128,
+      "gpu": "79, 3794 MiB, 92 %",
+      "exact_parity": false,
+      "common_prefix_chars": 77,
+      "len_got": 560,
+      "len_ref": 564
+    },
+    "A2_stock": {
+      "mode": "A2_stock",
+      "tg_med": 21.842,
+      "tg_all": [
+        21.924,
+        21.842,
+        21.681
+      ],
+      "pp_med": 144.07,
+      "n_gen": 128,
+      "gpu": "78, 3816 MiB, 95 %",
+      "exact_parity": true
+    },
+    "stock_mid": 21.812,
+    "B1_v5_ptx_vs_mid_pct": 6.37,
+    "B2_v5_full_vs_mid_pct": 26.57
+  },
+  "Q8_0": {
+    "A1_stock": {
+      "mode": "A1_stock",
+      "tg_med": 21.919,
+      "tg_all": [
+        21.919,
+        22.0,
+        21.918
+      ],
+      "pp_med": 138.12,
+      "n_gen": 128,
+      "gpu": "80, 4491 MiB, 98 %",
+      "exact_parity": true
+    },
+    "B1_v5_ptx": {
+      "mode": "B1_v5_ptx",
+      "tg_med": 22.849,
+      "tg_all": [
+        22.849,
+        22.837,
+        22.867
+      ],
+      "pp_med": 135.0,
+      "n_gen": 128,
+      "gpu": "81, 4461 MiB, 98 %",
+      "exact_parity": true
+    },
+    "B2_v5_full": {
+      "mode": "B2_v5_full",
+      "tg_med": 26.016,
+      "tg_all": [
+        26.016,
+        26.076,
+        25.896
+      ],
+      "pp_med": 159.14,
+      "n_gen": 128,
+      "gpu": "79, 4441 MiB, 97 %",
+      "exact_parity": false,
+      "common_prefix_chars": 449,
+      "len_got": 495,
+      "len_ref": 489
+    },
+    "A2_stock": {
+      "mode": "A2_stock",
+      "tg_med": 22.034,
+      "tg_all": [
+        22.041,
+        22.034,
+        22.005
+      ],
+      "pp_med": 153.88,
+      "n_gen": 128,
+      "gpu": "79, 4463 MiB, 98 %",
+      "exact_parity": true
+    },
+    "stock_mid": 21.977,
+    "B1_v5_ptx_vs_mid_pct": 3.97,
+    "B2_v5_full_vs_mid_pct": 18.38
+  },
+  "BF16": {
+    "A1_stock": {
+      "mode": "A1_stock",
+      "tg_med": 1.568,
+      "tg_all": [
+        1.568,
+        1.139,
+        1.732
+      ],
+      "pp_med": 2.77,
+      "n_gen": 128,
+      "gpu": "59, 5668 MiB, 33 %",
+      "exact_parity": true
+    },
+    "B1_v5_ptx": {
+      "mode": "B1_v5_ptx",
+      "tg_med": 1.748,
+      "tg_all": [
+        1.748,
+        1.744,
+        1.775
+      ],
+      "pp_med": 6.26,
+      "n_gen": 128,
+      "gpu": "57, 5894 MiB, 33 %",
+      "exact_parity": true
+    },
+    "B2_v5_full": {
+      "mode": "B2_v5_full",
+      "tg_med": 1.816,
+      "tg_all": [
+        1.816,
+        1.744,
+        1.864
+      ],
+      "pp_med": 5.9,
+      "n_gen": 128,
+      "gpu": "56, 5890 MiB, 37 %",
+      "exact_parity": true
+    },
+    "A2_stock": {
+      "mode": "A2_stock",
+      "tg_med": 1.583,
+      "tg_all": [
+        1.56,
+        1.583,
+        1.675
+      ],
+      "pp_med": 4.84,
+      "n_gen": 128,
+      "gpu": "60, 5828 MiB, 23 %",
+      "exact_parity": true
+    },
+    "stock_mid": 1.575,
+    "B1_v5_ptx_vs_mid_pct": 10.95,
+    "B2_v5_full_vs_mid_pct": 15.26
+  }
+}

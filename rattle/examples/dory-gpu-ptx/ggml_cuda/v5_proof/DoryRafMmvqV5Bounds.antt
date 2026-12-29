@@ -1,0 +1,190 @@
+-- Formal AnTT Proofs for Dory 2.0 4B Pure-Rattle v5 GPU Acceleration
+-- Covers BF16 128-bit v4.u32/v4.f32 bounds & alignment, Q8_0 vdr=2 16-lane 4-block (136B)
+-- 64-bit aligned shuffle-permute byte bijection & scale extraction, Q6_K odd-superblock (+208/+336)
+-- aligned u32 shuffle-permute byte bijection, nb=1 1blk_2row contiguous-row alignment,
+-- and 1/4/8/16-row CTA grid coverage. Zero custom axioms.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleIeee.Float use binary32, binary64, prec
+from std.Path use refl, ◌≡◌
+
+-- 0. IEEE-754 precision & Dory 2.0 4B exact tensor shapes (all ncols divisible by 256)
+pub v5-ieee-f32-prec : prec binary32 ≡ 24
+v5-ieee-f32-prec = refl
+
+pub v5-ieee-f64-prec : prec binary64 ≡ 53
+v5-ieee-f64-prec = refl
+
+pub v5-dory-adapter-ncols : 1 * 256 ≡ 256
+v5-dory-adapter-ncols = refl
+
+pub v5-dory-hidden-ncols : 12 * 256 ≡ 3072
+v5-dory-hidden-ncols = refl
+
+pub v5-dory-ffn-ncols : 48 * 256 ≡ 12288
+v5-dory-ffn-ncols = refl
+
+pub v5-dory-gdp-fused-nrows : 9216 + 1536 + 512 + 3072 + 96 + 288 ≡ 14720
+v5-dory-gdp-fused-nrows = refl
+
+pub v5-dory-qkv-fused-nrows : 3072 + 1024 + 1024 ≡ 5120
+v5-dory-qkv-fused-nrows = refl
+
+-- 1. BF16 v5 128-bit (v4.u32 + v4.f32) addressing, alignment & coverage proofs
+-- Each lane loads 8 BF16 weights = 16 bytes (v4.u32) and 8 F32 acts = 32 bytes (2x v4.f32).
+-- 32 lanes = 256 elems/warp/iter = 512 B weights, 1024 B activations.
+pub v5-bf16-warp-weight-stride : 32 * 16 ≡ 512
+v5-bf16-warp-weight-stride = refl
+
+pub v5-bf16-warp-act-stride : 32 * 32 ≡ 1024
+v5-bf16-warp-act-stride = refl
+
+pub v5-bf16-4w-weight-stride : 4 * 512 ≡ 2048
+v5-bf16-4w-weight-stride = refl
+
+pub v5-bf16-4w-act-stride : 4 * 1024 ≡ 4096
+v5-bf16-4w-act-stride = refl
+
+pub v5-bf16-row-16b-aligned : (m : ℕ) → (m * 8) * 2 ≡ m * 16
+v5-bf16-row-16b-aligned m = omega
+
+pub v5-bf16-w-load-inbounds : (k m : ℕ) → k < m → (k * 8) * 2 + 16 ≤ (m * 8) * 2
+v5-bf16-w-load-inbounds k m h = omega h
+
+pub v5-bf16-x-load-inbounds : (k m : ℕ) → k < m → (k * 8) * 4 + 32 ≤ (m * 8) * 4
+v5-bf16-x-load-inbounds k m h = omega h
+
+-- 2. Q8_0 v5: 4-block (136 B = 17*8 B) & 8-block (272 B = 17*16 B) aligned v2.u32 + shfl + prmt bijection
+pub v5-q8-4blk-8b-aligned : 4 * 34 ≡ 17 * 8
+v5-q8-4blk-8b-aligned = refl
+
+pub v5-q8-8blk-16b-aligned : 8 * 34 ≡ 17 * 16
+v5-q8-8blk-16b-aligned = refl
+
+pub v5-q8-8blk-x-stride : 8 * 36 ≡ 288
+v5-q8-8blk-x-stride = refl
+
+pub v5-q8-32blk-w-stride : 32 * 34 ≡ 1088
+v5-q8-32blk-w-stride = refl
+
+pub v5-q8-32blk-x-stride : 32 * 36 ≡ 1152
+v5-q8-32blk-x-stride = refl
+
+-- Exact byte offsets for all 4 blocks (blk=0..3, t=0..3) inside a 136-byte half-tile:
+-- blk=0 (g=0..3):  a=[8t..8t+3], b=[8t+4..8t+7], a_next=[8t+8..8t+11]
+--   prmt(a,b,0x5432) -> [8t+2..8t+5] == 34*0 + 2 + 8*t
+--   prmt(b,a_next,0x5432) -> [8t+6..8t+9] == 34*0 + 6 + 8*t
+pub v5-q8-blk0-q0-exact : (t : ℕ) → t < 4 → 8 * t + 2 ≡ 0 * 34 + 2 + 8 * t
+v5-q8-blk0-q0-exact t h = omega h
+
+pub v5-q8-blk0-q1-exact : (t : ℕ) → t < 4 → 8 * t + 6 ≡ 0 * 34 + 6 + 8 * t
+v5-q8-blk0-q1-exact t h = omega h
+
+-- blk=1 (g=4+t): a=[32+8t..35+8t], b=[36+8t..39+8t], a_next=[40+8t..43+8t]
+--   q0=b -> [36+8t..39+8t] == 34*1 + 2 + 8*t, q1=a_next -> [40+8t..43+8t] == 34*1 + 6 + 8*t
+pub v5-q8-blk1-q0-exact : (t : ℕ) → t < 4 → 8 * (4 + t) + 4 ≡ 1 * 34 + 2 + 8 * t
+v5-q8-blk1-q0-exact t h = omega h
+
+pub v5-q8-blk1-q1-exact : (t : ℕ) → t < 4 → 8 * (5 + t) ≡ 1 * 34 + 6 + 8 * t
+v5-q8-blk1-q1-exact t h = omega h
+
+-- blk=2 (g=8+t): b=[68+8t..71+8t], a_next=[72+8t..75+8t], b_next=[76+8t..79+8t]
+--   prmt(b,a_next,0x5432) -> [70+8t..73+8t] == 34*2 + 2 + 8*t
+--   prmt(a_next,b_next,0x5432) -> [74+8t..77+8t] == 34*2 + 6 + 8*t
+pub v5-q8-blk2-q0-exact : (t : ℕ) → t < 4 → (8 * (8 + t) + 4) + 2 ≡ 2 * 34 + 2 + 8 * t
+v5-q8-blk2-q0-exact t h = omega h
+
+pub v5-q8-blk2-q1-exact : (t : ℕ) → t < 4 → 8 * (9 + t) + 2 ≡ 2 * 34 + 6 + 8 * t
+v5-q8-blk2-q1-exact t h = omega h
+
+-- blk=3 (g=12+t): a_next=[104+8t..107+8t], b_next=[108+8t..111+8t] (g=15 uses tail at 128=[128..135])
+pub v5-q8-blk3-q0-exact : (t : ℕ) → t < 4 → 8 * (13 + t) ≡ 3 * 34 + 2 + 8 * t
+v5-q8-blk3-q0-exact t h = omega h
+
+pub v5-q8-blk3-q1-exact : (t : ℕ) → t < 4 → 8 * (13 + t) + 4 ≡ 3 * 34 + 6 + 8 * t
+v5-q8-blk3-q1-exact t h = omega h
+
+pub v5-q8-blk3-tail-exact : 3 * 34 + 2 + 8 * 3 ≡ 128
+v5-q8-blk3-tail-exact = refl
+
+-- Exact scale byte offsets for d0..d3 via shfl_idx(lane & ~3):
+pub v5-q8-d0-off : 8 * 0 + 0 ≡ 0 * 34
+v5-q8-d0-off = refl
+
+pub v5-q8-d1-off : 8 * 4 + 2 ≡ 1 * 34
+v5-q8-d1-off = refl
+
+pub v5-q8-d2-off : 8 * 8 + 4 ≡ 2 * 34
+v5-q8-d2-off = refl
+
+pub v5-q8-d3-off : 8 * 12 + 6 ≡ 3 * 34
+v5-q8-d3-off = refl
+
+-- In-bounds for all 16 lanes (primary 8B load + tail 8B load at +128) inside 136-byte half-tile:
+pub v5-q8-primary-inbounds : (g : ℕ) → g < 16 → g * 8 + 8 ≤ 128
+v5-q8-primary-inbounds g h = omega h
+
+pub v5-q8-tail-inbounds : 128 + 8 ≤ 136
+v5-q8-tail-inbounds = omega
+
+pub v5-q8-x-inbounds : (b_loc t : ℕ) → b_loc < 8 → t < 4 → b_loc * 36 + 4 + t * 8 + 8 ≤ 288
+v5-q8-x-inbounds b_loc t hb ht = omega (hb, ht)
+
+-- 3. Q6_K v5: odd-superblock (+208/+336/+400) 16B-aligned u32 + shfl + prmt bijection & nb=1 fast path
+pub v5-q6k-odd-ql-base-16b : 13 * 16 ≡ 208
+v5-q6k-odd-ql-base-16b = refl
+
+pub v5-q6k-odd-qh-base-16b : 21 * 16 ≡ 336
+v5-q6k-odd-qh-base-16b = refl
+
+pub v5-q6k-odd-qh-tail-16b : 25 * 16 ≡ 400
+v5-q6k-odd-qh-tail-16b = refl
+
+pub v5-q6k-pair-stride : 2 * 210 ≡ 420
+v5-q6k-pair-stride = refl
+
+pub v5-q6k-8blk-stride : 8 * 210 ≡ 1680
+v5-q6k-8blk-stride = refl
+
+-- Exact prmt(w_ql, w_ql_next, 0x5432) byte range for lane < 32: [208+4*lane+2 .. 208+4*lane+5] == 210 + 4*lane
+pub v5-q6k-odd-ql-exact : (lane : ℕ) → lane < 32 → (208 + lane * 4) + 2 ≡ 210 + lane * 4
+v5-q6k-odd-ql-exact lane h = omega h
+
+pub v5-q6k-odd-ql-inbounds : (lane : ℕ) → lane < 32 → (208 + lane * 4) + 6 ≤ 338
+v5-q6k-odd-ql-inbounds lane h = omega h
+
+pub v5-q6k-odd-ql-lane31-tail : 208 + 31 * 4 + 4 ≡ 336
+v5-q6k-odd-ql-lane31-tail = refl
+
+-- Exact prmt(w_qh, w_qh_next, 0x5432) byte range for h<2, w<8: [336+32*h+4*w+2 ..] == 210 + 128 + 32*h + 4*w
+pub v5-q6k-odd-qh-exact : (h w : ℕ) → h < 2 → w < 8 → (336 + h * 32 + w * 4) + 2 ≡ 210 + 128 + h * 32 + w * 4
+v5-q6k-odd-qh-exact h w hh hw = omega (hh, hw)
+
+pub v5-q6k-odd-qh-h0-tail : 336 + 0 * 32 + 7 * 4 + 4 ≡ 368
+v5-q6k-odd-qh-h0-tail = refl
+
+pub v5-q6k-odd-qh-h1-tail : 336 + 1 * 32 + 7 * 4 + 4 ≡ 400
+v5-q6k-odd-qh-h1-tail = refl
+
+pub v5-q6k-odd-qh-inbounds : (h w : ℕ) → h < 2 → w < 8 → (336 + h * 32 + w * 4) + 6 ≤ 402
+v5-q6k-odd-qh-inbounds h w hh hw = omega (hh, hw)
+
+pub v5-q6k-odd-d-inbounds : 418 + 2 ≤ 420
+v5-q6k-odd-d-inbounds = omega
+
+-- nb=1 1blk_2row: row0 = 8*cta + 2*warp is always even => row0 * 210 = (4*cta + warp) * 420 (4B aligned!)
+pub v5-q6k-1blk-row0-4b-aligned : (cta warp : ℕ) → (cta * 8 + warp * 2) * 210 ≡ (cta * 4 + warp) * 420
+v5-q6k-1blk-row0-4b-aligned cta warp = omega
+
+pub v5-q6k-1blk-row1-contiguous : (row0 : ℕ) → (row0 + 1) * 210 ≡ row0 * 210 + 210
+v5-q6k-1blk-row1-contiguous row0 = omega
+
+-- 4. CTA Grid Coverage for 4row_4w (4 rows/CTA), 2row (8 rows/CTA), 4row (16 rows/CTA)
+pub v5-grid-4row4w-covers : (q r : ℕ) → r < 4 → q * 4 + r + 1 ≤ (q + 1) * 4
+v5-grid-4row4w-covers q r hr = omega hr
+
+pub v5-grid-2row-covers : (q r : ℕ) → r < 8 → q * 8 + r + 1 ≤ (q + 1) * 8
+v5-grid-2row-covers q r hr = omega hr
+
+pub v5-grid-4row-covers : (q r : ℕ) → r < 16 → q * 16 + r + 1 ≤ (q + 1) * 16
+v5-grid-4row-covers q r hr = omega hr

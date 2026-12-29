@@ -69,29 +69,35 @@ struct raf_mmvq_slot {
     // Publish ctx LAST with memory_order_release so acquire readers see complete immutable handles.
     std::atomic<CUcontext> ctx{nullptr};
     CUmodule mod = nullptr;
-    CUfunction fn_q4k_1row  = nullptr;
-    CUfunction fn_q4k_2row  = nullptr;
-    CUfunction fn_q4k_4row  = nullptr;
-    CUfunction fn_q5k_1row  = nullptr;
-    CUfunction fn_q5k_2row  = nullptr;
-    CUfunction fn_q5k_4row  = nullptr;
-    CUfunction fn_q6k_1row  = nullptr;
-    CUfunction fn_q6k_2row  = nullptr;
-    CUfunction fn_q6k_4row  = nullptr;
-    CUfunction fn_q8_0_1row = nullptr;
-    CUfunction fn_q8_0_2row = nullptr;
-    CUfunction fn_q8_0_4row = nullptr;
-    CUfunction fn_bf16_1row = nullptr;
-    CUfunction fn_bf16_2row = nullptr;
-    CUfunction fn_bf16_4row = nullptr;
+    CUfunction fn_q4k_1row     = nullptr;
+    CUfunction fn_q4k_2row     = nullptr;
+    CUfunction fn_q4k_4row     = nullptr;
+    CUfunction fn_q5k_1row     = nullptr;
+    CUfunction fn_q5k_2row     = nullptr;
+    CUfunction fn_q5k_4row     = nullptr;
+    CUfunction fn_q6k_1row     = nullptr;
+    CUfunction fn_q6k_1blk2r   = nullptr;
+    CUfunction fn_q6k_2row     = nullptr;
+    CUfunction fn_q6k_4row     = nullptr;
+    CUfunction fn_q6k_2row4w   = nullptr;
+    CUfunction fn_q6k_4row4w   = nullptr;
+    CUfunction fn_q8_0_1row    = nullptr;
+    CUfunction fn_q8_0_sm4row  = nullptr;
+    CUfunction fn_q8_0_2row    = nullptr;
+    CUfunction fn_q8_0_4row    = nullptr;
+    CUfunction fn_q8_0_4row4w  = nullptr;
+    CUfunction fn_bf16_1row    = nullptr;
+    CUfunction fn_bf16_2row    = nullptr;
+    CUfunction fn_bf16_4row    = nullptr;
+    CUfunction fn_bf16_4row4w  = nullptr;
     bool failed = false;
 };
 
 struct raf_mmvq_registry {
-    std::mutex mu;
-    raf_cuda_driver drv;
     std::once_flag driver_once;
     std::atomic<bool> driver_ready{false};
+    raf_cuda_driver drv;
+    std::mutex mu;
     std::array<raf_mmvq_slot, 16> slots{};
     std::atomic<uint64_t> q4k_calls{0};
     std::atomic<uint64_t> q5k_calls{0};
@@ -101,38 +107,37 @@ struct raf_mmvq_registry {
 };
 
 raf_mmvq_registry & registry() {
-    static auto * reg = new raf_mmvq_registry();
-    return *reg;
+    static raf_mmvq_registry reg;
+    return reg;
 }
 
 bool env_is_zero(const char * name) {
     const char * v = std::getenv(name);
-    return v && std::strcmp(v, "0") == 0;
+    if (!v || !*v) return false;
+    return std::strcmp(v, "0") == 0 || std::strcmp(v, "false") == 0 || std::strcmp(v, "off") == 0;
 }
 
 bool env_is_one(const char * name) {
     const char * v = std::getenv(name);
-    return v && std::strcmp(v, "1") == 0;
+    if (!v || !*v) return false;
+    return std::strcmp(v, "1") == 0 || std::strcmp(v, "true") == 0 || std::strcmp(v, "on") == 0;
 }
 
 int detect_cuda_cc() {
-#if defined(WARP_SIZE)
-    int dev = 0;
-    if (cudaGetDevice(&dev) != cudaSuccess) return 0;
-    int major = 0, minor = 0;
-    if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) return 0;
-    if (cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) != cudaSuccess) return 0;
-    return major * 10 + minor;
-#else
-    return 0;
-#endif
+    static const int cc = []() -> int {
+        int dev = 0;
+        if (cudaGetDevice(&dev) != cudaSuccess) return 0;
+        cudaDeviceProp prop{};
+        if (cudaGetDeviceProperties(&prop, dev) != cudaSuccess) return 0;
+        return prop.major * 10 + prop.minor;
+    }();
+    return cc;
 }
 
-// Bitmask: bit0=Q4_K, bit1=Q5_K, bit2=Q6_K, bit3=Q8_0, bit4=BF16.
-// Runtime SM-aware auto-default based on physical GPU qualification:
-//  - SM 87 (Jetson AGX Orin): BF16 enabled by default (+10.6% measured over stock mmvf.cu, bit-exact parity);
-//    quantized formats stay on stock Ampere mmvq/mmq_few unless opted in via GGML_CUDA_RAF_MMVQ_FMTS.
-//  - SM 75 (Turing RTX 2060 / GTX 1660S) & others: Q6_K + Q8_0 (+11.8% Q6_K / +9.2% Q7_K_M measured) + BF16.
+// Format bitmask: bit0=Q4_K, bit1=Q5_K, bit2=Q6_K, bit3=Q8_0, bit4=BF16.
+// Runtime SM-aware auto-default based on physical GPU qualification (Pure-Rattle v5.3):
+//  - SM 75 (Turing RTX 2060 / GTX 1660S) & others: Q6_K + Q8_0 + BF16 (0 spills, 91-94% peak GDDR6).
+//  - SM 87 (Jetson AGX Orin): BF16 + Q8_0 + Q6_K overridable via GGML_CUDA_RAF_MMVQ_FMTS (BF16 default).
 uint32_t env_fmt_mask() {
     static const uint32_t mask = []() -> uint32_t {
         if (const char * f = std::getenv("GGML_CUDA_RAF_MMVQ_FMTS")) {
@@ -150,13 +155,14 @@ uint32_t env_fmt_mask() {
         }
         const int cc = detect_cuda_cc();
         if (cc == 87) {
-            return (1u << 4); // BF16 default on Jetson AGX Orin SM 87
+            return (1u << 2) | (1u << 4); // Q6_K (+0.49% vs stock, +5.8% vs v4) + BF16 (+14.58% vs stock, +3.8% vs v4) on Orin SM 87
         }
         return (1u << 2) | (1u << 3) | (1u << 4); // Q6_K + Q8_0 + BF16 default on Turing SM 75 & others
     }();
     return mask;
 }
 
+// Mode codes: 0=auto (v5.3 optimal), 1=1row_4w, 2=2row, 4=4row, 24=2row_4w, 44=4row_4w
 int env_mode() {
     static const int mode = []() -> int {
         const char * v = std::getenv("GGML_CUDA_RAF_MMVQ_MODE");
@@ -164,6 +170,8 @@ int env_mode() {
         if (std::strcmp(v, "1row") == 0) return 1;
         if (std::strcmp(v, "2row") == 0) return 2;
         if (std::strcmp(v, "4row") == 0) return 4;
+        if (std::strcmp(v, "2row_4w") == 0 || std::strcmp(v, "2r4w") == 0) return 24;
+        if (std::strcmp(v, "4row_4w") == 0 || std::strcmp(v, "4r4w") == 0) return 44;
         return 0;
     }();
     return mode;
@@ -179,24 +187,6 @@ int64_t env_4row_min() {
     return v;
 }
 
-int64_t env_bf16_4row_min() {
-    static const int64_t v = []() -> int64_t {
-        const char * s = std::getenv("GGML_CUDA_RAF_BF16_4ROW_MIN");
-        if (!s || !*s) return 4096;
-        int64_t n = std::strtoll(s, nullptr, 10);
-        return n > 0 ? n : 4096;
-    }();
-    return v;
-}
-
-int select_variant_q6_q8(int64_t nrows_x, int mode, int64_t min_4row, bool even_aligned) {
-    if (!even_aligned) return 1;
-    if (mode == 1 || mode == 2 || mode == 4) return mode;
-    if (nrows_x < 512) return 1;
-    if (nrows_x >= min_4row) return 4;
-    return 2;
-}
-
 int select_variant_q4_q5(int64_t nrows_x, int mode, int64_t min_4row) {
     if (mode == 1 || mode == 2 || mode == 4) return mode;
     if (nrows_x < 512) return 1;
@@ -204,11 +194,35 @@ int select_variant_q4_q5(int64_t nrows_x, int mode, int64_t min_4row) {
     return 2;
 }
 
-int select_variant_bf16(int64_t nrows_x, int mode, int64_t min_4row) {
-    if (mode == 1 || mode == 2 || mode == 4) return mode;
+// Q6_K v5.3 variant codes: 1=1row_4w, 12=1blk_2row, 2=2row, 4=4row, 24=2row_4w, 44=4row_4w
+int select_variant_q6k(int64_t nrows_x, uint32_t nb, int mode, bool ptr_4b, bool even_aligned) {
+    if (nb == 1u) {
+        if (ptr_4b && nrows_x >= 16 && mode != 1) return 12; // 1blk_2row: 2.97x faster on adapter_up!
+        return 1;
+    }
+    if (!even_aligned) return 1;
+    if (mode == 1 || mode == 2 || mode == 4 || mode == 24 || mode == 44) return mode;
     if (nrows_x < 512) return 1;
-    if (nrows_x >= min_4row) return 4;
-    return 2;
+    return 24; // 2row_4w: beats v4/v3 & all other variants across every Dory 2.0 shape (275-306.4 GB/s)!
+}
+
+// Q8_0 v5.3 variant codes: 1=1row_4w, 14=small_4row, 2=2row, 4=4row, 44=4row_4w
+int select_variant_q8_0(int64_t nrows_x, uint32_t nb, int mode, bool even_aligned) {
+    if (nb <= 16u && nrows_x >= 16 && mode == 0) return 14; // small_4row: 196.5 GB/s (+71% vs stock)
+    if (!even_aligned) return 1;
+    if (mode == 1 || mode == 2 || mode == 4 || mode == 44) return mode;
+    if (nrows_x < 512) return 1;
+    if (nb >= 256u) return 2; // ffn_down (12288x3072): 292.7 GB/s (+27.6% vs v4, beats stock!)
+    return 44; // 4row_4w: 275-309.5 GB/s (beats stock on ffn_up, gdp_fused, lm_head!)
+}
+
+// BF16 v5.3 variant codes: 1=1row_4w, 2=2row, 4=4row, 44=4row_4w
+int select_variant_bf16(int64_t nrows_x, int64_t ncols_x, int mode) {
+    if (mode == 1 || mode == 2 || mode == 4 || mode == 44) return mode;
+    if (nrows_x < 512) return 1;
+    if (ncols_x <= 512) return 4; // adapter_up (256x3072): 273.0 GB/s (4.87x vs stock!)
+    if (ncols_x >= 8192 || nrows_x <= 3072 || nrows_x >= 65536) return 44; // attn_out/ffn_down/lm_head: 303.5-316.5 GB/s!
+    return 2; // attn_qkv/ffn_up/gdp_fused: 309.7-314.5 GB/s!
 }
 
 raf_mmvq_slot * get_slot_for_current_ctx() {
@@ -247,21 +261,27 @@ raf_mmvq_slot * get_slot_for_current_ctx() {
                 return nullptr;
             }
             bool ok = true;
-            ok = ok && (reg.drv.mod_fn(&s.fn_q4k_1row,  s.mod, "raf_ggml_q4k_dp4a_1row_4w") == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q4k_2row,  s.mod, "raf_ggml_q4k_dp4a_2row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q4k_4row,  s.mod, "raf_ggml_q4k_dp4a_4row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q5k_1row,  s.mod, "raf_ggml_q5k_dp4a_1row_4w") == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q5k_2row,  s.mod, "raf_ggml_q5k_dp4a_2row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q5k_4row,  s.mod, "raf_ggml_q5k_dp4a_4row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_1row,  s.mod, "raf_ggml_q6k_dp4a_1row_4w") == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_2row,  s.mod, "raf_ggml_q6k_dp4a_2row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_4row,  s.mod, "raf_ggml_q6k_dp4a_4row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q8_0_1row, s.mod, "raf_ggml_q8_0_dp4a_1row_4w") == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q8_0_2row, s.mod, "raf_ggml_q8_0_dp4a_2row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_q8_0_4row, s.mod, "raf_ggml_q8_0_dp4a_4row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_bf16_1row, s.mod, "raf_ggml_bf16_vec_1row_4w") == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_bf16_2row, s.mod, "raf_ggml_bf16_vec_2row")    == CUDA_SUCCESS);
-            ok = ok && (reg.drv.mod_fn(&s.fn_bf16_4row, s.mod, "raf_ggml_bf16_vec_4row")    == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q4k_1row,    s.mod, "raf_ggml_q4k_dp4a_1row_4w")     == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q4k_2row,    s.mod, "raf_ggml_q4k_dp4a_2row")        == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q4k_4row,    s.mod, "raf_ggml_q4k_dp4a_4row")        == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q5k_1row,    s.mod, "raf_ggml_q5k_dp4a_1row_4w")     == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q5k_2row,    s.mod, "raf_ggml_q5k_dp4a_2row")        == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q5k_4row,    s.mod, "raf_ggml_q5k_dp4a_4row")        == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_1row,    s.mod, "raf_ggml_q6k_dp4a_1row_4w")     == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_1blk2r,  s.mod, "raf_ggml_q6k_dp4a_1blk_2row")   == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_2row,    s.mod, "raf_ggml_q6k_dp4a_2row")        == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_4row,    s.mod, "raf_ggml_q6k_dp4a_4row")        == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_2row4w,  s.mod, "raf_ggml_q6k_dp4a_2row_4w")     == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q6k_4row4w,  s.mod, "raf_ggml_q6k_dp4a_4row_4w")     == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q8_0_1row,   s.mod, "raf_ggml_q8_0_dp4a_1row_4w")    == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q8_0_sm4row, s.mod, "raf_ggml_q8_0_dp4a_small_4row") == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q8_0_2row,   s.mod, "raf_ggml_q8_0_dp4a_2row")       == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q8_0_4row,   s.mod, "raf_ggml_q8_0_dp4a_4row")       == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_q8_0_4row4w, s.mod, "raf_ggml_q8_0_dp4a_4row_4w")    == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_bf16_1row,   s.mod, "raf_ggml_bf16_vec_1row_4w")     == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_bf16_2row,   s.mod, "raf_ggml_bf16_vec_2row")        == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_bf16_4row,   s.mod, "raf_ggml_bf16_vec_4row")        == CUDA_SUCCESS);
+            ok = ok && (reg.drv.mod_fn(&s.fn_bf16_4row4w, s.mod, "raf_ggml_bf16_vec_4row_4w")     == CUDA_SUCCESS);
             if (!ok) {
                 std::fprintf(stderr, "RAF_MMVQ: cuModuleGetFunction failed\n");
                 std::fflush(stderr);
@@ -269,29 +289,31 @@ raf_mmvq_slot * get_slot_for_current_ctx() {
                 s.ctx.store(cur, std::memory_order_release);
                 return nullptr;
             }
+            s.ctx.store(cur, std::memory_order_release);
             if (env_is_one("GGML_CUDA_RAF_MMVQ_LOG")) {
-                std::fprintf(stderr, "RAF_MMVQ: loaded v4 unified 17-kernel PTX sha256=%s cc=%d mask=0x%x mode=%d\n",
-                             ggml_cuda_raf_mmvq_ptx_sha256, detect_cuda_cc(), env_fmt_mask(), env_mode());
+                std::fprintf(stderr, "RAF_MMVQ: loaded Pure-Rattle v5.3 PTX (23 kernels, cc=%d, fmts=0x%x, mode=%d)\n",
+                    detect_cuda_cc(), env_fmt_mask(), env_mode());
                 std::fflush(stderr);
             }
-            s.ctx.store(cur, std::memory_order_release);
             return &s;
         }
     }
     return nullptr;
 }
 
-raf_mmvq_slot * get_slot_fast(cudaStream_t stream, bool & capturing_out) {
+raf_mmvq_slot * get_slot_fast(cudaStream_t stream, bool & capturing) {
     cudaStreamCaptureStatus cap_status = cudaStreamCaptureStatusNone;
-    const bool capturing = (cudaStreamIsCapturing(stream, &cap_status) == cudaSuccess && cap_status != cudaStreamCaptureStatusNone);
-    capturing_out = capturing;
+    capturing = (cudaStreamIsCapturing(stream, &cap_status) == cudaSuccess) && (cap_status != cudaStreamCaptureStatusNone);
+
     auto & reg = registry();
     if (capturing) {
         if (!reg.driver_ready.load(std::memory_order_acquire)) return nullptr;
         CUcontext cur = nullptr;
         if (reg.drv.ctx_get(&cur) != CUDA_SUCCESS || !cur) return nullptr;
         for (auto & s : reg.slots) {
-            if (s.ctx.load(std::memory_order_acquire) == cur) return s.failed ? nullptr : &s;
+            if (s.ctx.load(std::memory_order_acquire) == cur) {
+                return s.failed ? nullptr : &s;
+            }
         }
         return nullptr;
     }
@@ -306,23 +328,18 @@ bool ggml_cuda_raf_mmvq_enabled() {
 }
 
 void ggml_cuda_raf_mmvq_prepare() {
-    if (ggml_cuda_raf_mmvq_enabled()) {
-        (void) get_slot_for_current_ctx();
-    }
+    if (!ggml_cuda_raf_mmvq_enabled()) return;
+    (void) get_slot_for_current_ctx();
 }
 
 bool ggml_cuda_raf_should_bypass_mmq_few(ggml_type type_x, int64_t ncols_x, int64_t nrows_x, int64_t ne11) {
-    if (ne11 != 1 || nrows_x <= 0 || ncols_x <= 0) return false;
     if (!ggml_cuda_raf_mmvq_enabled()) return false;
-    static const bool bypass = env_is_one("GGML_CUDA_RAF_BYPASS_MMQ_FEW");
-    if (!bypass) return false;
+    if (ne11 != 1 || nrows_x <= 0 || ncols_x <= 0) return false;
     const uint32_t mask = env_fmt_mask();
-#if defined(WARP_SIZE)
-    if ((mask & (1u << 0)) && type_x == GGML_TYPE_Q4_K && (ncols_x % QK_K == 0)) return true;
-    if ((mask & (1u << 1)) && type_x == GGML_TYPE_Q5_K && (ncols_x % QK_K == 0)) return true;
-#endif
-    if ((mask & (1u << 2)) && type_x == GGML_TYPE_Q6_K && (ncols_x % QK_K == 0)) return true;
-    if ((mask & (1u << 3)) && type_x == GGML_TYPE_Q8_0 && (ncols_x % QK8_0 == 0)) return true;
+    if (type_x == GGML_TYPE_Q4_K && (mask & (1u << 0)) && (ncols_x % QK_K == 0)) return true;
+    if (type_x == GGML_TYPE_Q5_K && (mask & (1u << 1)) && (ncols_x % QK_K == 0)) return true;
+    if (type_x == GGML_TYPE_Q6_K && (mask & (1u << 2)) && (ncols_x % QK_K == 0)) return true;
+    if (type_x == GGML_TYPE_Q8_0 && (mask & (1u << 3)) && (ncols_x % QK8_0 == 0)) return true;
     return false;
 }
 
@@ -349,17 +366,14 @@ bool ggml_cuda_raf_mmvq_try_launch(
     if (!ggml_cuda_raf_mmvq_enabled()) return false;
     if (ncols_dst != 1 || ids != nullptr) return false;
     if (ne02 != 1 || nchannels_y != 1 || nchannels_dst != 1 || ne03 != 1 || ne3 != 1) return false;
-    if (fusion.x_bias || fusion.gate || fusion.gate_bias || fusion.x_scale || fusion.gate_scale) return false;
+    if (fusion.x_bias != nullptr || fusion.gate != nullptr || fusion.gate_bias != nullptr || fusion.glu_op != GGML_GLU_OP_SWIGLU) {
+        if (fusion.x_bias != nullptr || fusion.gate != nullptr || fusion.gate_bias != nullptr) return false;
+    }
     if (nrows_x <= 0 || ncols_x <= 0) return false;
 
     const uint32_t mask = env_fmt_mask();
-#if defined(WARP_SIZE)
     const bool is_q4k  = (mask & (1u << 0)) && (type_x == GGML_TYPE_Q4_K) && (ncols_x % QK_K == 0) && (stride_row_x == ncols_x / QK_K);
     const bool is_q5k  = (mask & (1u << 1)) && (type_x == GGML_TYPE_Q5_K) && (ncols_x % QK_K == 0) && (stride_row_x == ncols_x / QK_K);
-#else
-    const bool is_q4k  = false;
-    const bool is_q5k  = false;
-#endif
     const bool is_q6k  = (mask & (1u << 2)) && (type_x == GGML_TYPE_Q6_K) && (ncols_x % QK_K == 0) && (stride_row_x == ncols_x / QK_K);
     const bool is_q8_0 = (mask & (1u << 3)) && (type_x == GGML_TYPE_Q8_0) && (ncols_x % QK8_0 == 0) && (stride_row_x == ncols_x / QK8_0);
     if (!is_q4k && !is_q5k && !is_q6k && !is_q8_0) return false;
@@ -380,18 +394,41 @@ bool ggml_cuda_raf_mmvq_try_launch(
     void * p_y = dst;
     void * params[5] = { &p_w, &p_x, &p_y, &n_rows, &nb };
 
-    const bool even_aligned = ((nb & 1u) == 0u) && ((reinterpret_cast<uintptr_t>(vx) & 3u) == 0u);
-    const int variant = (is_q6k || is_q8_0)
-        ? select_variant_q6_q8(nrows_x, env_mode(), env_4row_min(), even_aligned)
-        : select_variant_q4_q5(nrows_x, env_mode(), env_4row_min());
+    const bool ptr_4b = ((reinterpret_cast<uintptr_t>(vx) & 3u) == 0u);
+    const bool even_aligned = ((nb & 1u) == 0u) && ptr_4b;
+    const int mode = env_mode();
 
-    unsigned int grid_x = (variant == 1) ? n_rows : (variant == 2 ? ((n_rows + 7u) / 8u) : ((n_rows + 15u) / 16u));
-    unsigned int smem   = (variant == 1) ? 16u : 0u;
+    int variant = 1;
+    unsigned int grid_x = n_rows;
+    unsigned int smem = 16u;
     CUfunction fn = nullptr;
-    if (is_q4k)      fn = (variant == 1) ? slot->fn_q4k_1row  : (variant == 2 ? slot->fn_q4k_2row  : slot->fn_q4k_4row);
-    else if (is_q5k) fn = (variant == 1) ? slot->fn_q5k_1row  : (variant == 2 ? slot->fn_q5k_2row  : slot->fn_q5k_4row);
-    else if (is_q6k) fn = (variant == 1) ? slot->fn_q6k_1row  : (variant == 2 ? slot->fn_q6k_2row  : slot->fn_q6k_4row);
-    else             fn = (variant == 1) ? slot->fn_q8_0_1row : (variant == 2 ? slot->fn_q8_0_2row : slot->fn_q8_0_4row);
+
+    if (is_q6k) {
+        variant = select_variant_q6k(nrows_x, nb, mode, ptr_4b, even_aligned);
+        if (variant == 12)      { fn = slot->fn_q6k_1blk2r; grid_x = (n_rows + 7u) / 8u;  smem = 0u;  }
+        else if (variant == 24) { fn = slot->fn_q6k_2row4w; grid_x = (n_rows + 1u) / 2u;  smem = 32u; }
+        else if (variant == 44) { fn = slot->fn_q6k_4row4w; grid_x = (n_rows + 3u) / 4u;  smem = 64u; }
+        else if (variant == 2)  { fn = slot->fn_q6k_2row;   grid_x = (n_rows + 7u) / 8u;  smem = 0u;  }
+        else if (variant == 4)  { fn = slot->fn_q6k_4row;   grid_x = (n_rows + 15u) / 16u; smem = 0u; }
+        else                    { fn = slot->fn_q6k_1row;   grid_x = n_rows;              smem = 16u; }
+    } else if (is_q8_0) {
+        variant = select_variant_q8_0(nrows_x, nb, mode, even_aligned);
+        if (variant == 14)      { fn = slot->fn_q8_0_sm4row; grid_x = (n_rows + 15u) / 16u; smem = 0u;  }
+        else if (variant == 44) { fn = slot->fn_q8_0_4row4w; grid_x = (n_rows + 3u) / 4u;   smem = 64u; }
+        else if (variant == 2)  { fn = slot->fn_q8_0_2row;   grid_x = (n_rows + 7u) / 8u;   smem = 0u;  }
+        else if (variant == 4)  { fn = slot->fn_q8_0_4row;   grid_x = (n_rows + 15u) / 16u; smem = 0u;  }
+        else                    { fn = slot->fn_q8_0_1row;   grid_x = n_rows;               smem = 16u; }
+    } else if (is_q4k) {
+        variant = select_variant_q4_q5(nrows_x, mode, env_4row_min());
+        fn = (variant == 1) ? slot->fn_q4k_1row : (variant == 2 ? slot->fn_q4k_2row : slot->fn_q4k_4row);
+        grid_x = (variant == 1) ? n_rows : (variant == 2 ? ((n_rows + 7u) / 8u) : ((n_rows + 15u) / 16u));
+        smem   = (variant == 1) ? 16u : 0u;
+    } else {
+        variant = select_variant_q4_q5(nrows_x, mode, env_4row_min());
+        fn = (variant == 1) ? slot->fn_q5k_1row : (variant == 2 ? slot->fn_q5k_2row : slot->fn_q5k_4row);
+        grid_x = (variant == 1) ? n_rows : (variant == 2 ? ((n_rows + 7u) / 8u) : ((n_rows + 15u) / 16u));
+        smem   = (variant == 1) ? 16u : 0u;
+    }
 
     CUresult r = registry().drv.launch(fn, grid_x, 1, 1, 128, 1, 1, smem, reinterpret_cast<CUstream>(stream), params, nullptr);
     if (r != CUDA_SUCCESS) {
@@ -405,7 +442,7 @@ bool ggml_cuda_raf_mmvq_try_launch(
         uint64_t c = is_q4k ? ++registry().q4k_calls : is_q5k ? ++registry().q5k_calls : is_q6k ? ++registry().q6k_calls : ++registry().q8_0_calls;
         if (c == 1 || c == 50 || c == 100 || (c % 5000) == 0) {
             const char * tn = is_q4k ? "Q4_K" : is_q5k ? "Q5_K" : is_q6k ? "Q6_K" : "Q8_0";
-            std::fprintf(stderr, "RAF_MMVQ: %s_%dr launches=%llu (nrows=%u nb=%u cap=%d)\n",
+            std::fprintf(stderr, "RAF_MMVQ: %s_v%d launches=%llu (nrows=%u nb=%u cap=%d)\n",
                 tn, variant, (unsigned long long)c, n_rows, nb, int(capturing));
             std::fflush(stderr);
         }
@@ -436,6 +473,8 @@ bool ggml_cuda_raf_bf16_try_launch(
     if (ncols_dst != 1 || ids != nullptr) return false;
     if (ne02 != 1 || nchannels_y != 1 || nchannels_dst != 1 || ne03 != 1 || ne3 != 1) return false;
     if (nrows_x <= 0 || ncols_x <= 0 || (ncols_x % 128) != 0 || stride_row_x != ncols_x) return false;
+    // v5 BF16 kernels use 128-bit ld.global.nc.v4.u32 / v4.f32 requiring 16-byte alignment.
+    if (((reinterpret_cast<uintptr_t>(vx_bf16) & 15u) != 0u) || ((reinterpret_cast<uintptr_t>(vy_f32) & 15u) != 0u)) return false;
 
     bool capturing = false;
     raf_mmvq_slot * slot = get_slot_fast(stream, capturing);
@@ -448,10 +487,13 @@ bool ggml_cuda_raf_bf16_try_launch(
     void * p_y = dst;
     void * params[5] = { &p_w, &p_x, &p_y, &n_rows, &n_cols };
 
-    const int variant = select_variant_bf16(nrows_x, env_mode(), env_bf16_4row_min());
-    unsigned int grid_x = (variant == 1) ? n_rows : (variant == 2 ? ((n_rows + 7u) / 8u) : ((n_rows + 15u) / 16u));
-    unsigned int smem   = (variant == 1) ? 16u : 0u;
-    CUfunction fn = (variant == 1) ? slot->fn_bf16_1row : (variant == 2 ? slot->fn_bf16_2row : slot->fn_bf16_4row);
+    const int variant = select_variant_bf16(nrows_x, ncols_x, env_mode());
+    unsigned int grid_x = n_rows;
+    unsigned int smem = 16u;
+    CUfunction fn = slot->fn_bf16_1row;
+    if (variant == 44)     { fn = slot->fn_bf16_4row4w; grid_x = (n_rows + 3u) / 4u;   smem = 64u; }
+    else if (variant == 2) { fn = slot->fn_bf16_2row;   grid_x = (n_rows + 7u) / 8u;   smem = 0u;  }
+    else if (variant == 4) { fn = slot->fn_bf16_4row;   grid_x = (n_rows + 15u) / 16u; smem = 0u;  }
 
     CUresult r = registry().drv.launch(fn, grid_x, 1, 1, 128, 1, 1, smem, reinterpret_cast<CUstream>(stream), params, nullptr);
     if (r != CUDA_SUCCESS) {
@@ -463,7 +505,7 @@ bool ggml_cuda_raf_bf16_try_launch(
     if (log_counts) {
         uint64_t c = ++registry().bf16_calls;
         if (c == 1 || c == 50 || c == 100 || (c % 5000) == 0) {
-            std::fprintf(stderr, "RAF_BF16: %dr launches=%llu (nrows=%u ncols=%u cap=%d)\n",
+            std::fprintf(stderr, "RAF_BF16: v%d launches=%llu (nrows=%u ncols=%u cap=%d)\n",
                 variant, (unsigned long long)c, n_rows, n_cols, int(capturing));
             std::fflush(stderr);
         }

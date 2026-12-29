@@ -72,6 +72,34 @@ pub enum Builtin {
     RsqrtApproxF32,
     /// `rattle_gpu_ex2_approx_f32(x: f32) -> f32` (`ex2.approx.f32`).
     Ex2ApproxF32,
+    /// `rattle_gpu_to_global(ptr: *const u8) -> u64` (hoisted `cvta.to.global.u64`).
+    ToGlobal,
+    /// `rattle_gpu_gldg_u8(addr: u64) -> u8` (`ld.global.nc.u8` from global address, zero `cvta`).
+    GLdgU8,
+    /// `rattle_gpu_gldg_u16(addr: u64) -> u16` (`ld.global.nc.u16` from global address, zero `cvta`).
+    GLdgU16,
+    /// `rattle_gpu_gldg_u32(addr: u64) -> u32` (`ld.global.nc.u32` from global address, zero `cvta`).
+    GLdgU32,
+    /// `rattle_gpu_gldg_u64(addr: u64) -> u64` (`ld.global.nc.u64` from global address, zero `cvta`).
+    GLdgU64,
+    /// `rattle_gpu_gldg_f32(addr: u64) -> f32` (`ld.global.nc.f32` from global address, zero `cvta`).
+    GLdgF32,
+    /// `rattle_gpu_gldg_v2_u32(addr: u64) -> U32x2` (`ld.global.nc.v2.u32`, 64-bit register-promoted).
+    GLdgV2U32,
+    /// `rattle_gpu_gldg_v4_u32(addr: u64) -> U32x4` (`ld.global.nc.v4.u32`, 128-bit register-promoted).
+    GLdgV4U32,
+    /// `rattle_gpu_gldg_v2_f32(addr: u64) -> F32x2` (`ld.global.nc.v2.f32`, 64-bit register-promoted).
+    GLdgV2F32,
+    /// `rattle_gpu_gldg_v4_f32(addr: u64) -> F32x4` (`ld.global.nc.v4.f32`, 128-bit register-promoted).
+    GLdgV4F32,
+    /// `rattle_gpu_shfl_down_u32(val: u32, delta: u32) -> u32` (`shfl.sync.down.b32`).
+    ShflDownU32,
+    /// `rattle_gpu_shfl_idx_u32(val: u32, src_lane: u32) -> u32` (`shfl.sync.idx.b32`).
+    ShflIdxU32,
+    /// `rattle_gpu_shfl_xor_u32(val: u32, mask: u32) -> u32` (`shfl.sync.bfly.b32`).
+    ShflXorU32,
+    /// `rattle_gpu_prefetch_l2(addr: u64)` (`prefetch.global.L2`).
+    PrefetchL2,
 }
 
 impl Builtin {
@@ -100,6 +128,20 @@ impl Builtin {
             "rattle_gpu_dp4a_u32_s32" => Some(Builtin::Dp4aU32S32),
             "rattle_gpu_rsqrt_approx_f32" => Some(Builtin::RsqrtApproxF32),
             "rattle_gpu_ex2_approx_f32" => Some(Builtin::Ex2ApproxF32),
+            "rattle_gpu_to_global" => Some(Builtin::ToGlobal),
+            "rattle_gpu_gldg_u8" => Some(Builtin::GLdgU8),
+            "rattle_gpu_gldg_u16" => Some(Builtin::GLdgU16),
+            "rattle_gpu_gldg_u32" => Some(Builtin::GLdgU32),
+            "rattle_gpu_gldg_u64" => Some(Builtin::GLdgU64),
+            "rattle_gpu_gldg_f32" => Some(Builtin::GLdgF32),
+            "rattle_gpu_gldg_v2_u32" => Some(Builtin::GLdgV2U32),
+            "rattle_gpu_gldg_v4_u32" => Some(Builtin::GLdgV4U32),
+            "rattle_gpu_gldg_v2_f32" => Some(Builtin::GLdgV2F32),
+            "rattle_gpu_gldg_v4_f32" => Some(Builtin::GLdgV4F32),
+            "rattle_gpu_shfl_down_u32" => Some(Builtin::ShflDownU32),
+            "rattle_gpu_shfl_idx_u32" => Some(Builtin::ShflIdxU32),
+            "rattle_gpu_shfl_xor_u32" => Some(Builtin::ShflXorU32),
+            "rattle_gpu_prefetch_l2" => Some(Builtin::PrefetchL2),
             _ => atomic(symbol.strip_prefix("rattle_gpu_atomic_")?),
         }
     }
@@ -164,8 +206,26 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         for argument in arguments {
             values.push(self.value(*argument)?);
         }
-        let result = self.register(local)?;
         let given: Vec<Class> = values.iter().map(|value| value.class).collect();
+        match builtin {
+            Builtin::GLdgV2U32 if given.len() == 1 && given[0] == Class::Int(IntTy::U64) => {
+                return self.emit_gldg_vec(local, &values[0].text, 2, Class::Int(IntTy::U32));
+            }
+            Builtin::GLdgV4U32 if given.len() == 1 && given[0] == Class::Int(IntTy::U64) => {
+                return self.emit_gldg_vec(local, &values[0].text, 4, Class::Int(IntTy::U32));
+            }
+            Builtin::GLdgV2F32 if given.len() == 1 && given[0] == Class::Int(IntTy::U64) => {
+                return self.emit_gldg_vec(local, &values[0].text, 2, Class::Float(Format::Binary32));
+            }
+            Builtin::GLdgV4F32 if given.len() == 1 && given[0] == Class::Int(IntTy::U64) => {
+                return self.emit_gldg_vec(local, &values[0].text, 4, Class::Float(Format::Binary32));
+            }
+            Builtin::GLdgV2U32 | Builtin::GLdgV4U32 | Builtin::GLdgV2F32 | Builtin::GLdgV4F32 => {
+                return Err(format!("it declares `{name}` with types other than its own"));
+            }
+            _ => {}
+        }
+        let result = self.register(local)?;
 
         match (builtin, result) {
             (Builtin::Register(register), Some((to, Class::Int(IntTy::U32)))) if given.is_empty() => {
@@ -280,6 +340,62 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
             {
                 self.instruction(&format!("ex2.approx.f32 {to}, {}", values[0].text));
+            }
+            (Builtin::ToGlobal, Some((to, Class::Int(IntTy::U64))))
+                if given.len() == 1 && given[0] == Class::Pointer =>
+            {
+                self.instruction(&format!("cvta.to.global.u64 {to}, {}", values[0].text));
+            }
+            (Builtin::GLdgU8, Some((to, Class::Int(IntTy::U8))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U64) =>
+            {
+                self.instruction(&format!("ld.global.nc.u8 {to}, [{}]", values[0].text));
+            }
+            (Builtin::GLdgU16, Some((to, Class::Int(IntTy::U16))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U64) =>
+            {
+                self.instruction(&format!("ld.global.nc.u16 {to}, [{}]", values[0].text));
+            }
+            (Builtin::GLdgU32, Some((to, Class::Int(IntTy::U32))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U64) =>
+            {
+                self.instruction(&format!("ld.global.nc.u32 {to}, [{}]", values[0].text));
+            }
+            (Builtin::GLdgU64, Some((to, Class::Int(IntTy::U64))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U64) =>
+            {
+                self.instruction(&format!("ld.global.nc.u64 {to}, [{}]", values[0].text));
+            }
+            (Builtin::GLdgF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U64) =>
+            {
+                self.instruction(&format!("ld.global.nc.f32 {to}, [{}]", values[0].text));
+            }
+            (Builtin::ShflDownU32, Some((to, Class::Int(IntTy::U32))))
+                if given.len() == 2
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32) =>
+            {
+                self.instruction(&format!("shfl.sync.down.b32 {to}, {}, {}, 31, 0xffffffff", values[0].text, values[1].text));
+            }
+            (Builtin::ShflIdxU32, Some((to, Class::Int(IntTy::U32))))
+                if given.len() == 2
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32) =>
+            {
+                self.instruction(&format!("shfl.sync.idx.b32 {to}, {}, {}, 31, 0xffffffff", values[0].text, values[1].text));
+            }
+            (Builtin::ShflXorU32, Some((to, Class::Int(IntTy::U32))))
+                if given.len() == 2
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32) =>
+            {
+                self.instruction(&format!("shfl.sync.bfly.b32 {to}, {}, {}, 31, 0xffffffff", values[0].text, values[1].text));
+            }
+            (Builtin::PrefetchL2, None)
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U64) =>
+            {
+                self.instruction(&format!("prefetch.global.L2 [{}]", values[0].text));
             }
             (Builtin::Atomic { instruction, class, values: count }, Some((to, result)))
                 if result == class
