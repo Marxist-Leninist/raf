@@ -2,11 +2,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Registers, values and instructions of the small PTX subset.
--- AnTT abstraction of ptx-model/PTXModel/Syntax.lean.
+-- AnTT abstraction of ptx-model/PTXModel/Syntax.lean, extended with
+-- mulF32, fmaF32, dp4aNat, and extra registers for Dory 2.0 fused kernels.
 -- Float is represented as a natural number (the integer value);
--- `fadd` rounds to binary32 precision (24-bit mantissa).
+-- `fadd`, `fmul`, and `ffma` round to binary32 precision (24-bit mantissa).
 
-from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use log2, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond
 from std.List use List, [], ◌∷◌
@@ -29,7 +30,19 @@ fround n =
 pub fadd : ℕ → ℕ → ℕ
 fadd a b = fround (a + b)
 
--- Registers used by the small vector-add kernel.
+-- binary32 multiplication of two integer-valued floats (`mul.rn.f32`).
+pub fmul : ℕ → ℕ → ℕ
+fmul a b = fround (a * b)
+
+-- binary32 single-rounding fused multiply-add (`fma.rn.f32`).
+pub ffma : ℕ → ℕ → ℕ → ℕ
+ffma a b c = fround (a * b + c)
+
+-- 4-lane packed dot-product-accumulate abstraction (`dp4a.u32.s32` / `dp4a.s32.s32` on non-negative lanes).
+pub dp4aNat : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+dp4aNat a0 a1 a2 a3 b0 b1 b2 b3 c = c + a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3
+
+-- Registers used by the vector-add and Dory 2.0 fused PTX kernels.
 pub data Reg : Type 0 where
   aPtr : Reg
   bPtr : Reg
@@ -44,28 +57,36 @@ pub data Reg : Type 0 where
   bValue : Reg
   sum : Reg
   p : Reg
+  cPtr : Reg
+  cAddr : Reg
+  cValue : Reg
+  acc : Reg
 
 -- Numeric code for a register, for equality testing.
 regCode : Reg → ℕ
-regCode aPtr = zero
-regCode bPtr = suc zero
-regCode outPtr = suc (suc zero)
-regCode index = suc (suc (suc zero))
-regCode count = suc (suc (suc (suc zero)))
-regCode offset = suc (suc (suc (suc (suc zero))))
-regCode aAddr = suc (suc (suc (suc (suc (suc zero)))))
-regCode bAddr = suc (suc (suc (suc (suc (suc (suc zero))))))
-regCode outAddr = suc (suc (suc (suc (suc (suc (suc (suc zero)))))))
-regCode aValue = suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))
-regCode bValue = suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))
-regCode sum = suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))
-regCode p = suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))
+regCode aPtr = 0
+regCode bPtr = 1
+regCode outPtr = 2
+regCode index = 3
+regCode count = 4
+regCode offset = 5
+regCode aAddr = 6
+regCode bAddr = 7
+regCode outAddr = 8
+regCode aValue = 9
+regCode bValue = 10
+regCode sum = 11
+regCode p = 12
+regCode cPtr = 13
+regCode cAddr = 14
+regCode cValue = 15
+regCode acc = 16
 
 regEq : Reg → Reg → Bool
 regEq r s = eqb (regCode r) (regCode s)
 
 -- Values stored in the minimal register file.
--- f32 values are represented as ℕ (integer value), rounded by fadd.
+-- f32 values are represented as ℕ (integer value), rounded by fadd/fmul/ffma.
 pub data Value : Type 0 where
   u32 : ℕ → Value
   f32 : ℕ → Value
@@ -92,11 +113,13 @@ getF32 regs r = elim (getReg regs r) [ u32 n ↦ none | f32 x ↦ some x | boole
 pub getBool : Regs → Reg → Option Bool
 getBool regs r = elim (getReg regs r) [ u32 n ↦ none | f32 x ↦ none | boolean b ↦ some b ]
 
--- Instructions in the deliberately small PTX subset.
+-- Instructions in the PTX subset (vector-add + FMA/mul extensions).
 pub data Instr : Type 0 where
   ldGlobalF32 : Reg → Reg → Instr
   stGlobalF32 : Reg → Reg → Instr
   addF32 : Reg → Reg → Reg → Instr
+  mulF32 : Reg → Reg → Reg → Instr
+  fmaF32 : Reg → Reg → Reg → Reg → Instr
   addU32 : Reg → Reg → Reg → Instr
   mulU32Imm : Reg → Reg → ℕ → Instr
   setpGeU32 : Reg → Reg → Reg → Instr
@@ -105,4 +128,4 @@ pub data Instr : Type 0 where
 
 -- The computational definitions exposed for checked examples.
 pub unfolding SyntaxComputes =
-    (fround, fadd, regCode, regEq, getReg, setReg, getU32, getF32, getBool)
+    (fround, fadd, fmul, ffma, dp4aNat, regCode, regEq, getReg, setReg, getU32, getF32, getBool)
