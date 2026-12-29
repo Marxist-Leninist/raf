@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.radix_slice.crate.given use multiply-given
+from Rattle.radix_slice.crate.proofs.LimbFacts use IsMultiplying
+from Prim.Native.Nat use ◌-◌
+from native.List use length
+abbrev pub multiply {𝓁} : multiply-given {𝓁, _}
+multiply = record {
+  loop-index = λ now. IsMultiplying now.args.limbs.old now.limbs.old now.index now.carry now.args.factor;
+  loop-index-measure = λ now. length now.args.limbs - now.index;
+}
+

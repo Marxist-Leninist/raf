@@ -1,0 +1,17 @@
+pub mod LimbFacts
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.radix_slice.crate.needs use multiply-loop-index-init-goal, multiply-loop-index-preserved-goal
+from Rattle.radix_slice.crate.proofs.LimbFacts use found, multiplies_on, value_below-zero, limb_weight-zero
+from std.Path use refl
+pub multiply-loop-index-init {𝓁} : multiply-loop-index-init-goal {𝓁}
+multiply-loop-index-init it =
+  ((it.requires, refl), omega only, rw (value_below-zero, limb_weight-zero) (omega only))
+pub multiply-loop-index-preserved {𝓁} : multiply-loop-index-preserved-goal {𝓁}
+multiply-loop-index-preserved it =
+  let now = it.loop-index in
+  rw it.index.is (
+    multiplies_on _ now.limbs now.index now.carry _ it.wide.result omega
+      (rw (found _ _ it.element-limbs.is) it.wide.is) now.invariant)

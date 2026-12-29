@@ -1,0 +1,32 @@
+#![targets("x86_64-linux")]
+#![dialect(Rattle)]
+// Arbitrary-length mutable slice: exact multiplication by a single 64-bit word.
+// Reuses the released Rattle core limb-model invariant (Apache-2.0).
+#[total]
+pub fn multiply(limbs:&mut [u64],factor:u64)->u64
+ requires {specs.limbs.AreLimbs limbs.old}
+ ensures exact {specs.limbs.number limbs.new + result * specs.limbs.limb_weight (length limbs.old) ≡ specs.limbs.number limbs.old * factor}
+ ensures room {specs.limbs.Replaces limbs.old limbs.new}
+{
+ let (mut index,mut carry)=(0,0u64);
+ while index<limbs.len(){
+  let wide=limbs[index] as u128 * factor as u128 + carry as u128;
+  limbs[index]=(wide % 0x1_0000_0000_0000_0000u128) as u64;
+  carry=(wide / 0x1_0000_0000_0000_0000u128) as u64;
+  index+=1;
+ }
+ carry
+}
+fn main()->u8 {
+ let mut words=[u64::MAX,1u64];
+ let factor=core::hint::black_box(2u64);
+ let carry=multiply(&mut words,factor);
+ if words[0]==18446744073709551614 && words[1]==3 && carry==0 {42}else{1}
+}
+#[test]
+fn multiply_two_words() {
+ let mut words=[u64::MAX,1];
+ assert_eq!(multiply(&mut words,2),0);
+ assert_eq!(words,[18446744073709551614,3]);
+}
+

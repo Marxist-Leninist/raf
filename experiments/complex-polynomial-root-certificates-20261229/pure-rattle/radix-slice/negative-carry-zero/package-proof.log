@@ -1,0 +1,20 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving radix_slice v0.1.0 (.)
+error: expected type `Replaces it.args.limbs.old (set it.loop-index.limbs it.loop-index.index (it.wide.result % 18446744073709551616)) × it.loop-index.index + 1 ≤ length it.args.limbs.old × Path ℕ (value_below (set it.loop-index.limbs it.loop-index.index (it.wide.result % 18446744073709551616)) (it.loop-index.index + 1) + 0 * limb_weight (it.loop-index.index + 1) + number (set it.loop-index.limbs it.loop-index.index (it.wide.result % 18446744073709551616)) * it.args.factor) (number it.args.limbs.old * it.args.factor + value_below (set it.loop-index.limbs it.loop-index.index (it.wide.result % 18446744073709551616)) (it.loop-index.index + 1) * it.args.factor)`
+  --> proofs/Lib.antt:16:5
+   |
+16 |     multiplies_on _ now.limbs now.index now.carry _ it.wide.result omega
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      but this has type `IsMultiplying it.args.limbs.old (set it.loop-index.limbs it.loop-index.index (it.wide.result % 2 ^ 64)) (it.loop-index.index + 1) (it.wide.result / 2 ^ 64) (?0 this_target it)`
+      `omega` is an argument here, so it takes nothing after it: if `(rw (found _ _ it.element-limbs.is) it.wide.is)` was meant for it, write `(omega (rw (found _ _ it.element-limbs.is) it.wide.is))`
+      `◌%◌`, `◌*◌`, `◌+◌`, `◌/◌`, `◌^◌` (of `Prim.Native.Nat`) do not unfold here: write `simp unary_clauses at h` to rewrite the type of a term `h`, or `simp unary_clauses t` to rewrite the goal for `t` to prove, with `from native.Numerals use unary_clauses`. A native operation computes only at literals. That set serves `a + suc n`. For `0 + n` and `suc a + n` put `zero-add` and
+        `suc-add` of `native.Nat` beside it, `simp (unary_clauses, zero-add, suc-add) t`, or rewrite by an equation that `omega` proves
+      here `?0` is the `_` written at 16:51; the `_` at 16:19 was given its value when the text at 16:5–17:68 was checked
+      `set it.loop-index.limbs it.loop-index.index (it.wide.result % 18446744073709551616)` computes no further: `set` matches on `it.loop-index.limbs`; `length it.args.limbs.old`
+      computes no further: `length` matches on `it.args.limbs.old`
+      computed as far as it goes, the expected one begins `(((i : ℕ) → suc (get_or (set it.loop-index.limbs it.loop-index.index (it.wide.result % 18446744073709551616)) i 0) ≤ 18446744073709551616) × Path ℕ …`
+      (to paste this, add: from Prim.Native.Nat use suc; from Rattle.core.specs.Numbers.Limbs use Replaces, limb_weight, number, value_below; from Rattle.radix_slice.crate.proofs.LimbFacts use IsMultiplying; from RattleGenerated.Prelude use length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌, ◌≤◌; from native.List use get_or, set)
+
+found 1 error
+error: the proof of `radix_slice` with its tests failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again
