@@ -10004,7 +10004,7 @@ class Build:
 # crate's source: `mod-name`, `Trait-name`, `impl-Type-name`, `impl-Trait-for-Type-name`), and `status`
 # takes a function as proved only if its spelling is there, once, and nothing on it, its impl, trait,
 # module or file (`cfg`, `cfg_attr`, `path`, an attribute with a path) says that the compiler may have
-# read other text. With no list from the compiler, only the second rule is left.
+# read other text. With no list from the compiler, no function is taken as proved.
 
 STATUS_FORMAT = 1
 # The theorem step has one target, independent of the host and the build target.
@@ -10915,13 +10915,21 @@ def _named_functions(theorem, pieces=False):
         data = read_regular(_exports_of(theorem), _PROVE_CRATE_BYTES)
         line = next(ln for ln in data.split(b"\n") if ln.startswith(b"--@ interface "))
         module = json.loads(line[len(b"--@ interface "):].decode("utf-8"))
+        if type(module["exports"]) is not list:
+            return None
         names = [e["spelling"] for e in module["exports"]]
-        if pieces:  # a `use` of anything else is of another module, such as one of `core`, and says nothing
-            own = _exports_of(theorem).stem + ".piece'"
-            names += [u["spelling"] for u in module["uses"] if u["pub"] and u["of"].startswith(own)]
+        if pieces:
+            # The root interface is retained even by --proved when pieces are not.
+            # Only its public re-exports of this crate's own numbered pieces count.
+            own = re.escape(_exports_of(theorem).stem) + r"\.piece'(0|[1-9][0-9]*)\..+"
+            uses = module.get("uses", [])
+            if type(uses) is not list:
+                return None
+            names += [u["spelling"] for u in uses
+                      if u["pub"] is True and re.fullmatch(own, u["of"])]
         spellings = sorted(set(names))
         return spellings if all(type(x) is str for x in spellings) else None
-    except (OSError, StopIteration, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, StopIteration, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
 
 
@@ -11201,11 +11209,11 @@ def status_report(project, target, everything=False, compiler=None):
         functions = []
         # The functions that the proof names. `proved` comes only from them: what the scan finds and the
         # proof does not name was perhaps never compiled (a `cfg` that is off), and a verdict says
-        # nothing of it. With no list, only a function with no doubt on it is taken.
+        # nothing of it. With no list, no function is taken as proved.
         named = None
         if state == "proved":
             named = shared["record"][0]["programs"][sorted(covered[name])[0]]["named"]
-            named = None if named is None else set(named.get(name, ()))
+            named = set() if named is None else set(named.get(name, ()))
         for fn in sorted(scan.functions, key=lambda f: (f.file, f.line)):
             if fn.kind == "test":
                 counts["tests"] += 1
@@ -14305,12 +14313,12 @@ class Prove:
                     files[key] = _hash_file(path)
             manifests = {k: self.manifest_sums[k]
                          for k in _manifest_files(self.project, closure) if k in self.manifest_sums}
-            lists = {c: _named_functions(self.items[c]["pc"].theorem) for c in closure}
+            lists = {c: (_named_functions(self.items[c]["pc"].theorem, pieces=True) or []) for c in closure}
             entries[name] = {"verdict": _hash_file(verdict), "crates": closure, "files": files,
                              "manifests": manifests,
                              "features": {c: self.project.crate_features(c) for c in closure},
                              "axioms": _axioms_of_closure(self.project.crates, closure),
-                             "named": None if any(v is None for v in lists.values()) else lists}
+                             "named": lists}
         record = {"format": RECORD_FORMAT, "compiler_sha256": self.kit.data["compiler_sha256"],
                   "target": PROOF_TARGET,
                   "kit_sha256": self.kit.json_sha, "programs": entries}

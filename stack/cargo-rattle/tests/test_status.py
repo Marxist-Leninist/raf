@@ -1057,13 +1057,42 @@ class StatusTests(ProveBase):
         self.assertEqual(states["app::unseen"], "unproved")
         self.assertIn("the proof names no function `unseen`", self.status())
 
-    def test_with_no_list_from_the_compiler_only_a_function_with_no_doubt_is_proved(self):
+    def test_with_no_list_from_the_compiler_no_function_is_reported_proved(self):
         states = self.trap({"src/main.rt": self.GOOD + "mod m;\n#[unconfined]\nfn main() {}\n",
                             "src/m.rs": "#[cfg(any())]\npub fn off() {}\n"}, None)
-        self.assertEqual(states["app::good"], "proved")
-        self.assertEqual(states["app::m::off"], "no-contract")
+        self.assertEqual(states["app::good"], "unproved")
+        self.assertNotEqual(states["app::m::off"], "proved")
         record = self.stored_record()
-        self.assertIsNone(record["programs"]["app"]["named"])
+        self.assertEqual(record["programs"]["app"]["named"]["app"], [])
+
+    def test_legacy_null_names_are_not_function_proof_evidence(self):
+        states = self.trap({}, ["good", "main"])
+        self.assertEqual(states["app::good"], "proved")
+        record = self.stored_record()
+        record["programs"]["app"]["named"] = None
+        self.keep(record)
+        self.assertEqual(self.states()["app::good"], "unproved")
+
+    def test_split_root_names_reach_the_status_record(self):
+        def split(command, cwd, env, what):
+            result = self.exec(command, cwd, env, what)
+            if command[1] == "theorem" and "--tests" not in command and result[0] == 0:
+                crate = command[command.index("--crate-name") + 1]
+                if crate == "app":
+                    out = Path(command[command.index("--output") + 1])
+                    root = cargo_rattle._exports_of(out)
+                    own = root.stem + ".piece'4."
+                    uses = [{"spelling": n, "pub": True, "of": own + n} for n in ("good", "main", "good")]
+                    uses += [{"spelling": "unseen", "pub": True, "of": "Rattle-other-crate-src.piece'4.unseen"}]
+                    root.write_bytes(b"--@ interface " + json.dumps({"exports": [], "uses": uses}).encode() + b"\n")
+            return result
+
+        with mock.patch.object(cargo_rattle, "_prove_exec", split):
+            states = self.trap({"src/main.rt": self.GOOD + self.GOOD.replace("good", "unseen")
+                                + "#[unconfined]\nfn main() {}\n"}, ["good", "main"])
+        self.assertEqual(states["app::good"], "proved")
+        self.assertEqual(states["app::unseen"], "unproved")
+        self.assertEqual(self.stored_record()["programs"]["app"]["named"]["app"], ["good", "main"])
 
     def test_a_path_attribute_is_never_taken_even_when_the_name_is_listed(self):
         states = self.trap({"src/main.rt": self.GOOD + '#[path = "other.rt"]\nmod m;\n'
