@@ -1,0 +1,33 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving process_plan v0.1.0 (.)
+error: `terminator_start` has goals that its tactic doesn't prove
+  --> src/main.rt:30:1
+   |
+30 | pub fn terminator_start(count:u64)->u64
+   | ^
+    values at this goal: in `terminator_start` (src/main.rt:34), the `ensures clause-exact` does not follow. count = 0 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.
+    values at this goal: in `terminator_start` (src/main.rt:34), the `ensures clause-last_word` does not follow. count = 0 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.
+      this-call : ThisCall
+      args : { count : ℕ; }
+      requires : ⟦count ≤ 1048576⟧ where count = args.count
+      ranges : { count : args.count < (2 ^ 64); }
+    goal returns-clause-exact, line 34 : ⟦result ≡ 8 * count⟧ where count = args.count, result = 8 * (args.count + 1)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.args.count` = `0`: the hypotheses hold, and the goal fails, since `Rattle.process_plan.contracts.terminator_start-ensures-exact {𝓁} record {} known.this-call known.args.count (Prim.Native.Nat.◌*◌ 8 (Prim.Native.Nat.◌+◌ known.args.count 1))`
+      -- does not hold
+    goal returns-clause-last_word, line 34 : ⟦result + 8 ≡ 8 * (count + 1)⟧ where count = args.count, result = 8 * (args.count + 1)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.args.count` = `0`: the hypotheses hold, and the goal fails, since `Rattle.process_plan.contracts.terminator_start-ensures-last_word {𝓁} record {} known.this-call known.args.count (Prim.Native.Nat.◌*◌ 8 (Prim.Native.Nat.◌+◌ known.args.count 1))`
+      -- does not hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.process_plan.crate.needs use terminator_start-returns-clause-exact-goal
+      pub terminator_start-returns-clause-exact {𝓁} : terminator_start-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      terminator_start-returns-clause-exact known = grind_qf
+
+found 1 error
+error: the proof of `process_plan` failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again

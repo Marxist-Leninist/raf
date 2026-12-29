@@ -1,0 +1,54 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving process_plan v0.1.0 (.)
+error: `report_observation` has goals that its tactic doesn't prove
+  --> src/main.rt:55:1
+   |
+55 | pub fn report_observation(got:u64,transport_error:u64)->u64
+   | ^
+    values at this goal: in `report_observation` (src/main.rt:62), the `ensures clause-silence` does not follow. got = 0, transport_error = 0, then value = 1 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.
+      this-call : ThisCall
+      args : { got : ℕ; transport_error : ℕ; }
+      requires : ⟦got ≤ 4 × transport_error ≤ 1⟧ where got = args.got, transport_error = args.transport_error
+      ranges : { got : args.got < (2 ^ 64); transport_error : args.transport_error < (2 ^ 64); }
+      if-transport_error-eq1 : { value : ℕ; branch :
+      | inl way
+        if-transport_error-eq1 : { is : args.transport_error ≡ 1; }
+        value-is : if-transport_error-eq1.value ≡ 2
+      | inr way
+        if-transport_error-eq1 : { is : ¬ (args.transport_error ≡ 1); }
+        if-got-eq0 : { value : ℕ; branch :
+        | inl way
+          if-got-eq0 : { is : args.got ≡ 0; }
+          value-is : if-got-eq0.value ≡ 1
+        | inr way
+          if-got-eq0 : { is : ¬ (args.got ≡ 0); }
+          if-got-eq4 : { value : ℕ; branch :
+          | inl way
+            if-got-eq4 : { is : args.got ≡ 4; }
+            value-is : if-got-eq4.value ≡ 1
+          | inr way
+            if-got-eq4 : { is : ¬ (args.got ≡ 4); }
+            value-is : if-got-eq4.value ≡ 2
+          }
+          ranges-if-got-eq4 : { value : if-got-eq4.value < (2 ^ 64); }
+          value-is : if-got-eq0.value ≡ if-got-eq4.value
+        }
+        ranges-if-got-eq0 : { value : if-got-eq0.value < (2 ^ 64); }
+        value-is : if-transport_error-eq1.value ≡ if-got-eq0.value
+      }
+      ranges-if-transport_error-eq1 : { value : if-transport_error-eq1.value < (2 ^ 64); }
+    goal returns-clause-silence, line 62 : ⟦transport_error ≡ 0 × got ≡ 0 → result ≡ 0⟧ where got = args.got, transport_error = args.transport_error, result = if-transport_error-eq1.value
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.if-transport_error-eq1.value` = `1`, `known.args.transport_error` = `0`, `known.args.got` = `0`: the hypotheses hold, and the goal fails, since `std.Path.◌≡◌ known.if-transport_error-eq1.value 0` does not hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.process_plan.crate.needs use report_observation-returns-clause-silence-goal
+      pub report_observation-returns-clause-silence {𝓁} : report_observation-returns-clause-silence-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      report_observation-returns-clause-silence known = grind_qf
+
+found 1 error
+error: the proof of `process_plan` failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again

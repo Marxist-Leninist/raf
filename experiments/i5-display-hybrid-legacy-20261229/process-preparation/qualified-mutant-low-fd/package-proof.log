@@ -1,0 +1,31 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving process_plan v0.1.0 (.)
+error: `normalize_stream_fd` has goals that its tactic doesn't prove
+  --> src/main.rt:37:1
+   |
+37 | pub fn normalize_stream_fd(original:u64,new_fd:u64)->u64
+   | ^
+    values at this goal: in `normalize_stream_fd` (src/main.rt:42), the `ensures clause-high` does not follow. original = 0, new_fd = 3 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.
+    values at this goal: in `normalize_stream_fd` (src/main.rt:42), the `ensures clause-replaced` does not follow. original = 0, new_fd = 3 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.
+      this-call : ThisCall
+      args : { original : ℕ; new_fd : ℕ; }
+      requires : ⟦original < 2147483648 × 3 ≤ new_fd × new_fd < 2147483648⟧ where original = args.original, new_fd = args.new_fd
+      ranges : { original : args.original < (2 ^ 64); new_fd : args.new_fd < (2 ^ 64); }
+    goal returns-clause-high, line 42 : ⟦3 ≤ result × result < 2147483648⟧ where result = args.original
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.args.original` = `0`, `known.args.new_fd` = `3`: the hypotheses hold, and the goal fails, since `Prim.Native.Nat.◌≤◌ 3 known.args.original` does not hold
+    goal returns-clause-replaced, line 42 : ⟦original ≤ 2 → result ≡ new_fd⟧ where original = args.original, new_fd = args.new_fd, result = args.original
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.args.new_fd` = `3`, `known.args.original` = `0`: the hypotheses hold, and the goal fails, since `std.Path.◌≡◌ known.args.original known.args.new_fd` does not hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.process_plan.crate.needs use normalize_stream_fd-returns-clause-high-goal
+      pub normalize_stream_fd-returns-clause-high {𝓁} : normalize_stream_fd-returns-clause-high-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      normalize_stream_fd-returns-clause-high known = grind_qf
+
+found 1 error
+error: the proof of `process_plan` failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again

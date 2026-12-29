@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rattle)]
+// Source-only scalar preparation contracts for the Linux process Plan.
+// No pointer provenance, allocation, real FD ownership, kernel or process proof.
+#[total]
+pub fn append_extent(old_len:u64,text_len:u64,capacity:u64)->u64
+ requires {old_len + text_len + 1 ≤ capacity × capacity ≤ 1048576}
+ ensures exact {result ≡ old_len + text_len + 1}
+ ensures range {old_len < result × result ≤ capacity}
+{ old_len + text_len + 1 }
+#[total]
+pub fn string_address(base:u64,arena_len:u64,start:u64)->u64
+ requires {1 ≤ base × 1 ≤ arena_len × arena_len ≤ 1048576 × start < arena_len × base + arena_len ≤ 18446744073709551615}
+ ensures exact {result ≡ base + start}
+ ensures inside {base ≤ result × result < base + arena_len × 1 ≤ result}
+{ base + start }
+#[total]
+pub fn table_bytes(count:u64)->u64
+ requires {count ≤ 1048576}
+ ensures exact {result ≡ 8 * (count + 1)}
+ ensures bound {8 ≤ result × result ≤ 8388616}
+{ 8 * (count + 1) }
+#[total]
+pub fn table_byte(count:u64,index:u64,byte:u64)->u64
+ requires {count ≤ 1048576 × index ≤ count × byte < 8}
+ ensures exact {result ≡ 8 * index + byte}
+ ensures slot {8 * index ≤ result × result < 8 * (index + 1) × result < 8 * (count + 1)}
+{ 8 * index + byte }
+#[total]
+pub fn terminator_start(count:u64)->u64
+ requires {count ≤ 1048576}
+ ensures exact {result ≡ 8 * count}
+ ensures last_word {result + 8 ≡ 8 * (count + 1)}
+{ 8 * count }
+// Only conditional on a successful kernel F_DUPFD_CLOEXEC allocation with min3.
+#[total]
+pub fn normalize_stream_fd(original:u64,new_fd:u64)->u64
+ requires {original < 2147483648 × 3 ≤ new_fd × new_fd < 2147483648}
+ ensures high {3 ≤ result × result < 2147483648}
+ ensures kept {3 ≤ original → result ≡ original}
+ ensures replaced {original ≤ 2 → result ≡ new_fd}
+{ if original >= 3 {original}else{new_fd} }
+// Numeric/non-clobber part only: actual descriptor uniqueness, successful dup2
+// and same file-description relation must come from process-family world model.
+#[total]
+pub fn dup_destination(source:u64,report:u64,which:u64)->u64
+ requires {3 ≤ source × source < 2147483648 × 3 ≤ report × report < 2147483648 × which ≤ 2}
+ ensures exact {result ≡ which}
+ ensures nonclobber {result < source × result < report}
+{ which }
+// Proposed observation classifier, NOT a replacement for current read_failure.
+// 0 = no explicit report observed; 1=full error word; 2=short/transport error.
+// Never returns a code meaning independently confirmed successful exec.
+#[total]
+pub fn report_observation(got:u64,transport_error:u64)->u64
+ requires {got ≤ 4 × transport_error ≤ 1}
+ ensures no_claim {result ≤ 2}
+ ensures io_error {transport_error ≡ 1 → result ≡ 2}
+ ensures silence {transport_error ≡ 0 × got ≡ 0 → result ≡ 0}
+ ensures full {transport_error ≡ 0 × got ≡ 4 → result ≡ 1}
+ ensures short {transport_error ≡ 0 × 1 ≤ got × got < 4 → result ≡ 2}
+{ if transport_error == 1 {2}else if got == 0 {1}else if got == 4 {1}else{2} }
+// Proposed defensive wait-result classifier. Positive success needs exact pid;
+// actual wait4 wording/observation and the child ownership token remain external.
+#[total]
+pub fn wait_observation(requested:u64,observed:u64)->u64
+ requires {1 ≤ requested × requested < 2147483648 × observed < 2147483648}
+ ensures no_more {result ≤ 2}
+ ensures none {observed ≡ 0 → result ≡ 0}
+ ensures exact_child {observed ≡ requested → result ≡ 1}
+ ensures other {1 ≤ observed × ¬ (observed ≡ requested) → result ≡ 2}
+{ if observed == 0 {0}else if observed == requested {1}else{2} }
+fn main()->u8 {
+ if append_extent(0,3,64)==4 && string_address(4096,4,0)==4096 && table_bytes(2)==24 && table_byte(2,2,7)==23 && terminator_start(2)==16 && normalize_stream_fd(1,7)==7 && dup_destination(7,8,1)==1 && report_observation(0,0)==0 && wait_observation(9,9)==1 {42}else{1}
+}

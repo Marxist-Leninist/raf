@@ -1,0 +1,36 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving process_plan v0.1.0 (.)
+error: `wait_observation` has goals that its tactic doesn't prove
+  --> src/main.rt:66:1
+   |
+66 | pub fn wait_observation(requested:u64,observed:u64)->u64
+   | ^
+    values at this goal: in `wait_observation` (src/main.rt:72), the `ensures clause-other` does not follow. requested = 2, observed = 1, then value = 1 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.
+      this-call : ThisCall
+      args : { requested : ℕ; observed : ℕ; }
+      requires : ⟦1 ≤ requested × requested < 2147483648 × observed < 2147483648⟧ where requested = args.requested, observed = args.observed
+      ranges : { requested : args.requested < (2 ^ 64); observed : args.observed < (2 ^ 64); }
+      if-observed-eq0 : { value : ℕ; branch :
+      | inl way
+        if-observed-eq0 : { is : args.observed ≡ 0; }
+        value-is : if-observed-eq0.value ≡ 0
+      | inr way
+        if-observed-eq0 : { is : ¬ (args.observed ≡ 0); }
+        value-is : if-observed-eq0.value ≡ 1
+      }
+      ranges-if-observed-eq0 : { value : if-observed-eq0.value < (2 ^ 64); }
+    goal returns-clause-other, line 72 : ⟦1 ≤ observed × ¬ (observed ≡ requested) → result ≡ 2⟧ where requested = args.requested, observed = args.observed, result = if-observed-eq0.value
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.if-observed-eq0.value` = `1`, `known.args.observed` = `1`, `known.args.requested` = `2`: the hypotheses hold, and the goal fails, since `std.Path.◌≡◌ known.if-observed-eq0.value 2` does not hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.process_plan.crate.needs use wait_observation-returns-clause-other-goal
+      pub wait_observation-returns-clause-other {𝓁} : wait_observation-returns-clause-other-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      wait_observation-returns-clause-other known = grind_qf
+
+found 1 error
+error: the proof of `process_plan` failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again

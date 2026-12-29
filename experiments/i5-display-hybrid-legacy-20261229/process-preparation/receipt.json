@@ -1,0 +1,23 @@
+{
+  "counts": {
+    "append_extent": 1673,
+    "arena_addresses": 1673,
+    "table_byte": 15784,
+    "tables": 300,
+    "dup_nonclobber": 867,
+    "normalized_fds": 340,
+    "table_boundaries": 4,
+    "protocol_phases": 5,
+    "report_cases": 10,
+    "wait_cases": 992
+  },
+  "false_controls": {
+    "terminal_off_by_word": true,
+    "low_fd_passthrough": true,
+    "silence_is_report": true,
+    "different_wait_child": true,
+    "eof_proves_exec": true
+  },
+  "source_sha256": "4205c58b13d90cb9d9a66ccfcad2d20e3cdeb39c81ba62096105aa12aca5af77",
+  "scope": "Exact independent finite arithmetic/byte and conditional protocol model. No syscall, real descriptor, process, pointer, physical OS, unchecked compiler or Rattle theorem."
+}
