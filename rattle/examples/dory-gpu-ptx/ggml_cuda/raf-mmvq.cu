@@ -13,6 +13,12 @@
 #include <cuda.h>
 
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <dlfcn.h>
@@ -62,8 +68,10 @@ struct raf_cuda_driver {
 struct raf_mmvq_slot {
     CUcontext ctx = nullptr;
     CUmodule mod = nullptr;
-    CUfunction fn_q6k = nullptr;
-    CUfunction fn_q8_0 = nullptr;
+    CUfunction fn_q6k_1row = nullptr;
+    CUfunction fn_q6k_2row = nullptr;
+    CUfunction fn_q8_0_1row = nullptr;
+    CUfunction fn_q8_0_2row = nullptr;
     bool failed = false;
 };
 
@@ -90,6 +98,17 @@ bool env_is_one(const char * name) {
     return v && std::strcmp(v, "1") == 0;
 }
 
+int env_mode() {
+    static const int mode = []() -> int {
+        const char * v = std::getenv("GGML_CUDA_RAF_MMVQ_MODE");
+        if (!v) return 0; // auto
+        if (std::strcmp(v, "1row") == 0) return 1;
+        if (std::strcmp(v, "2row") == 0) return 2;
+        return 0;
+    }();
+    return mode;
+}
+
 raf_mmvq_slot * get_slot_for_current_ctx() {
     auto & reg = registry();
     if (!reg.drv.init()) return nullptr;
@@ -113,16 +132,22 @@ raf_mmvq_slot * get_slot_for_current_ctx() {
             CUresult r = reg.drv.mod_load(&s.mod, ggml_cuda_raf_mmvq_ptx(), 1, opts, vals);
             if (r != CUDA_SUCCESS) {
                 s.failed = true;
-                GGML_LOG_ERROR("RAF_MMVQ: cuModuleLoadDataEx failed (%d)\n", int(r));
+                std::fprintf(stderr, "RAF_MMVQ: cuModuleLoadDataEx failed (%d)\n", int(r));
+                std::fflush(stderr);
                 return nullptr;
             }
-            if (reg.drv.mod_fn(&s.fn_q6k, s.mod, "raf_ggml_q6k_dp4a_2row") != CUDA_SUCCESS ||
-                reg.drv.mod_fn(&s.fn_q8_0, s.mod, "raf_ggml_q8_0_dp4a_2row") != CUDA_SUCCESS) {
+            if (reg.drv.mod_fn(&s.fn_q6k_1row, s.mod, "raf_ggml_q6k_dp4a_1row_4w") != CUDA_SUCCESS ||
+                reg.drv.mod_fn(&s.fn_q6k_2row, s.mod, "raf_ggml_q6k_dp4a_2row") != CUDA_SUCCESS ||
+                reg.drv.mod_fn(&s.fn_q8_0_1row, s.mod, "raf_ggml_q8_0_dp4a_1row_4w") != CUDA_SUCCESS ||
+                reg.drv.mod_fn(&s.fn_q8_0_2row, s.mod, "raf_ggml_q8_0_dp4a_2row") != CUDA_SUCCESS) {
                 s.failed = true;
-                GGML_LOG_ERROR("RAF_MMVQ: cuModuleGetFunction failed\n");
+                std::fprintf(stderr, "RAF_MMVQ: cuModuleGetFunction failed\n");
+                std::fflush(stderr);
                 return nullptr;
             }
-            GGML_LOG_INFO("RAF_MMVQ: loaded pure-Rattle SM75+ Q6_K/Q8_0 PTX (sha256=%s)\n", ggml_cuda_raf_mmvq_ptx_sha256);
+            std::fprintf(stderr, "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=%s, mode=%d)\n",
+                         ggml_cuda_raf_mmvq_ptx_sha256, env_mode());
+            std::fflush(stderr);
             return &s;
         }
     }
@@ -202,20 +227,28 @@ bool ggml_cuda_raf_mmvq_try_launch(
     void * p_y = dst;
     void * params[5] = { &p_w, &p_x, &p_y, &n_rows, &nb };
 
-    unsigned int grid_x = (n_rows + 7u) / 8u;
-    CUfunction fn = is_q6k ? slot->fn_q6k : slot->fn_q8_0;
-    CUresult r = reg.drv.launch(fn, grid_x, 1, 1, 128, 1, 1, 0, reinterpret_cast<CUstream>(stream), params, nullptr);
+    const int mode = env_mode();
+    const bool use_1row = (mode == 1) || (mode == 0 && nrows_x <= 8192);
+    unsigned int grid_x = use_1row ? n_rows : ((n_rows + 7u) / 8u);
+    unsigned int smem   = use_1row ? 16u : 0u;
+    CUfunction fn = is_q6k ? (use_1row ? slot->fn_q6k_1row : slot->fn_q6k_2row)
+                           : (use_1row ? slot->fn_q8_0_1row : slot->fn_q8_0_2row);
+
+    CUresult r = reg.drv.launch(fn, grid_x, 1, 1, 128, 1, 1, smem, reinterpret_cast<CUstream>(stream), params, nullptr);
     if (r != CUDA_SUCCESS) {
-        GGML_LOG_ERROR("RAF_MMVQ: cuLaunchKernel failed (%d)\n", int(r));
+        std::fprintf(stderr, "RAF_MMVQ: cuLaunchKernel failed (%d)\n", int(r));
+        std::fflush(stderr);
         return false;
     }
 
     static const bool log_counts = env_is_one("GGML_CUDA_RAF_MMVQ_LOG");
     if (log_counts) {
         uint64_t c = is_q6k ? ++reg.q6k_calls : ++reg.q8_0_calls;
-        if (c == 1 || (c % 5000) == 0) {
-            GGML_LOG_INFO("RAF_MMVQ: %s launches=%llu (nrows=%u nb=%u cap=%d)\n",
-                is_q6k ? "Q6_K" : "Q8_0", (unsigned long long)c, n_rows, nb, int(capturing));
+        if (c == 1 || c == 100 || (c % 5000) == 0) {
+            std::fprintf(stderr, "RAF_MMVQ: %s_%s launches=%llu (nrows=%u nb=%u cap=%d)\n",
+                is_q6k ? "Q6_K" : "Q8_0", use_1row ? "1r" : "2r",
+                (unsigned long long)c, n_rows, nb, int(capturing));
+            std::fflush(stderr);
         }
     }
     return true;
