@@ -1,0 +1,12 @@
+{
+  "main_builtin_git_blob": "03a3863decdf8deeef1b4c3da3b43352fd9dd87a",
+  "feature_builtin_git_blob": "0172adf528c591e5c0a41c8288b53f4c62d40ebf",
+  "patched_git_blob": "50bb6fbf2e9e81d4b58c39030162ed14e0410a12",
+  "changed_lines_added": 8,
+  "changed_lines_removed": 0,
+  "patch_sha256": "1df8b07896eb551a68e499469a6949fc2e98adb3675c3e9d2819c0af61162aeb",
+  "signature_cases": 936,
+  "accepted_signature_count": 1,
+  "source_mutation_controls": 3,
+  "scope": "Exact patch application and source/type model checks. No emitter build, PTX machine execution, IEEE/SFU/hardware proof, or upstream/main mutation."
+}

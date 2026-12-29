@@ -35,6 +35,8 @@ pub enum Builtin {
     SyncThreads,
     /// `rattle_gpu_shared_memory() -> *mut u8`.
     SharedMemory,
+    /// `rattle_gpu_ex2_approx_f32(x: f32) -> f32` (`ex2.approx.f32`).
+    Ex2ApproxF32,
     /// `rattle_gpu_atomic_OP_TYPE(to: *mut TYPE, ...) -> TYPE`, which gives what was there before. It takes a value,
     /// or for `compare_exchange` the expected value and then the new one.
     Atomic { instruction: &'static str, class: Class, values: usize },
@@ -50,6 +52,7 @@ impl Builtin {
         match symbol {
             "rattle_gpu_sync_threads" => Some(Builtin::SyncThreads),
             "rattle_gpu_shared_memory" => Some(Builtin::SharedMemory),
+            "rattle_gpu_ex2_approx_f32" => Some(Builtin::Ex2ApproxF32),
             _ => atomic(symbol.strip_prefix("rattle_gpu_atomic_")?),
         }
     }
@@ -126,6 +129,11 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 self.module.uses_shared_memory = true;
                 self.instruction(&format!("mov.u64 {to}, {SHARED}"));
                 self.instruction(&format!("cvta.shared.u64 {to}, {to}"));
+            }
+            (Builtin::Ex2ApproxF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                self.instruction(&format!("ex2.approx.f32 {to}, {}", values[0].text));
             }
             (Builtin::Atomic { instruction, class, values: count }, Some((to, result)))
                 if result == class

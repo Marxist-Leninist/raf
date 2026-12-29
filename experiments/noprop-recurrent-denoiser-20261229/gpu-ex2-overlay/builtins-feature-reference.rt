@@ -1,0 +1,298 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The foreign functions that stand for what only a GPU has: a thread's place, the block's shared memory, its
+//! barrier, atomic operations, warp shuffles, hardware fp16/bf16 conversion, INT8 dp4a dot-product, fused FMA,
+//! byte permute, read-only cache global loads (`ld.global.nc`), and fast math.
+//! A crate declares those that it needs in an `unsafe extern "C"` block, and `emit_ptx` writes each call as
+//! the PTX instruction. A declaration with other types is refused.
+
+use crate::kernel::{Value, Writer};
+use crate::registers::Class;
+use mir::{Format, IntTy, Local, Operand};
+
+/// Each takes nothing and gives a `u32`. PTX sets these registers for each thread, and no kernel can write to them.
+const SPECIAL_REGISTERS: [(&str, &str); 12] = [
+    ("rattle_gpu_thread_index_x", "%tid.x"),
+    ("rattle_gpu_thread_index_y", "%tid.y"),
+    ("rattle_gpu_thread_index_z", "%tid.z"),
+    ("rattle_gpu_block_dim_x", "%ntid.x"),
+    ("rattle_gpu_block_dim_y", "%ntid.y"),
+    ("rattle_gpu_block_dim_z", "%ntid.z"),
+    ("rattle_gpu_block_index_x", "%ctaid.x"),
+    ("rattle_gpu_block_index_y", "%ctaid.y"),
+    ("rattle_gpu_block_index_z", "%ctaid.z"),
+    ("rattle_gpu_grid_dim_x", "%nctaid.x"),
+    ("rattle_gpu_grid_dim_y", "%nctaid.y"),
+    ("rattle_gpu_grid_dim_z", "%nctaid.z"),
+];
+
+/// The name in a module of the shared memory whose size a launch chooses.
+pub const SHARED: &str = "rattle_shared";
+
+#[derive(Clone, Copy)]
+pub enum Builtin {
+    Register(&'static str),
+    /// `rattle_gpu_sync_threads()`.
+    SyncThreads,
+    /// `rattle_gpu_shared_memory() -> *mut u8`.
+    SharedMemory,
+    /// `rattle_gpu_atomic_OP_TYPE(to: *mut TYPE, ...) -> TYPE`, which gives what was there before. It takes a value,
+    /// or for `compare_exchange` the expected value and then the new one.
+    Atomic { instruction: &'static str, class: Class, values: usize },
+    /// `rattle_gpu_shfl_down_f32(val: f32, delta: u32) -> f32` (warp shuffle down, full 32-lane mask).
+    ShflDownF32,
+    /// `rattle_gpu_shfl_xor_f32(val: f32, mask: u32) -> f32` (warp butterfly shuffle, full 32-lane mask).
+    ShflXorF32,
+    /// `rattle_gpu_cvt_f16_to_f32(bits: u16) -> f32` (hardware IEEE-754 half-to-single `cvt.f32.f16`).
+    CvtF16ToF32,
+    /// `rattle_gpu_bf16_to_f32(bits: u16) -> f32` (exact bfloat16-to-binary32 shift `shl.b32` + `mov.b32`).
+    Bf16ToF32,
+    /// `rattle_gpu_f32_from_bits(bits: u32) -> f32` (zero-cost register bitcast `mov.b32`).
+    F32FromBits,
+    /// `rattle_gpu_fma_f32(a: f32, b: f32, c: f32) -> f32` (hardware single-rounding `fma.rn.f32`).
+    FmaF32,
+    /// `rattle_gpu_prmt_b32(a: u32, b: u32, sel: u32) -> u32` (hardware byte permute `prmt.b32`).
+    PrmtB32,
+    /// `rattle_gpu_ldg_u8(ptr: *const u8) -> u8` (read-only cache load `ld.global.nc.u8`).
+    LdgU8,
+    /// `rattle_gpu_ldg_u16(ptr: *const u16) -> u16` (read-only cache load `ld.global.nc.u16`).
+    LdgU16,
+    /// `rattle_gpu_ldg_u32(ptr: *const u32) -> u32` (read-only cache load `ld.global.nc.u32`).
+    LdgU32,
+    /// `rattle_gpu_ldg_u64(ptr: *const u64) -> u64` (read-only cache load `ld.global.nc.u64`).
+    LdgU64,
+    /// `rattle_gpu_ldg_f32(ptr: *const f32) -> f32` (read-only cache load `ld.global.nc.f32`).
+    LdgF32,
+    /// `rattle_gpu_dp4a_s32(a: u32, b: u32, c: i32) -> i32` (`dp4a.s32.s32`, SM 61+ 4-way INT8 dot product).
+    Dp4aS32,
+    /// `rattle_gpu_dp4a_u32_s32(a: u32, b: u32, c: i32) -> i32` (`dp4a.u32.s32`, SM 61+ unsigned x signed dot product).
+    Dp4aU32S32,
+    /// `rattle_gpu_rsqrt_approx_f32(x: f32) -> f32` (`rsqrt.approx.f32`).
+    RsqrtApproxF32,
+    /// `rattle_gpu_ex2_approx_f32(x: f32) -> f32` (`ex2.approx.f32`).
+    Ex2ApproxF32,
+}
+
+impl Builtin {
+    pub fn of(symbol: &str) -> Option<Builtin> {
+        for (name, register) in SPECIAL_REGISTERS {
+            if name == symbol {
+                return Some(Builtin::Register(register));
+            }
+        }
+        match symbol {
+            "rattle_gpu_sync_threads" => Some(Builtin::SyncThreads),
+            "rattle_gpu_shared_memory" => Some(Builtin::SharedMemory),
+            "rattle_gpu_shfl_down_f32" => Some(Builtin::ShflDownF32),
+            "rattle_gpu_shfl_xor_f32" => Some(Builtin::ShflXorF32),
+            "rattle_gpu_cvt_f16_to_f32" => Some(Builtin::CvtF16ToF32),
+            "rattle_gpu_bf16_to_f32" => Some(Builtin::Bf16ToF32),
+            "rattle_gpu_f32_from_bits" => Some(Builtin::F32FromBits),
+            "rattle_gpu_fma_f32" => Some(Builtin::FmaF32),
+            "rattle_gpu_prmt_b32" => Some(Builtin::PrmtB32),
+            "rattle_gpu_ldg_u8" => Some(Builtin::LdgU8),
+            "rattle_gpu_ldg_u16" => Some(Builtin::LdgU16),
+            "rattle_gpu_ldg_u32" => Some(Builtin::LdgU32),
+            "rattle_gpu_ldg_u64" => Some(Builtin::LdgU64),
+            "rattle_gpu_ldg_f32" => Some(Builtin::LdgF32),
+            "rattle_gpu_dp4a_s32" => Some(Builtin::Dp4aS32),
+            "rattle_gpu_dp4a_u32_s32" => Some(Builtin::Dp4aU32S32),
+            "rattle_gpu_rsqrt_approx_f32" => Some(Builtin::RsqrtApproxF32),
+            "rattle_gpu_ex2_approx_f32" => Some(Builtin::Ex2ApproxF32),
+            _ => atomic(symbol.strip_prefix("rattle_gpu_atomic_")?),
+        }
+    }
+}
+
+/// PTX's atomic operations are relaxed, and reach every block of the launch.
+fn atomic(name: &str) -> Option<Builtin> {
+    let (operation, ty) = name.rsplit_once('_')?;
+    let class = match ty {
+        "u32" => Class::Int(IntTy::U32),
+        "i32" => Class::Int(IntTy::I32),
+        "u64" => Class::Int(IntTy::U64),
+        "i64" => Class::Int(IntTy::I64),
+        "f32" => Class::Float(Format::Binary32),
+        "f64" => Class::Float(Format::Binary64),
+        _ => return None,
+    };
+    let is_float = matches!(class, Class::Float(_));
+    let is_long = class.size() == 8;
+    let instruction = match operation {
+        // The same bits come out of a signed and an unsigned addition.
+        "add" => match class {
+            Class::Float(Format::Binary32) => "atom.add.f32",
+            Class::Float(Format::Binary64) => "atom.add.f64",
+            _ if is_long => "atom.add.u64",
+            _ => "atom.add.u32",
+        },
+        "min" | "max" if !is_float => {
+            let is_min = operation == "min";
+            match (class.number_type(), is_min) {
+                ("u32", true) => "atom.min.u32",
+                ("u32", false) => "atom.max.u32",
+                ("s32", true) => "atom.min.s32",
+                ("s32", false) => "atom.max.s32",
+                ("u64", true) => "atom.min.u64",
+                ("u64", false) => "atom.max.u64",
+                (_, true) => "atom.min.s64",
+                (_, false) => "atom.max.s64",
+            }
+        }
+        "and" if !is_float => if is_long { "atom.and.b64" } else { "atom.and.b32" },
+        "or" if !is_float => if is_long { "atom.or.b64" } else { "atom.or.b32" },
+        "xor" if !is_float => if is_long { "atom.xor.b64" } else { "atom.xor.b32" },
+        "exchange" => if is_long { "atom.exch.b64" } else { "atom.exch.b32" },
+        "compare_exchange" if !is_float => if is_long { "atom.cas.b64" } else { "atom.cas.b32" },
+        _ => return None,
+    };
+    let values = if operation == "compare_exchange" { 2 } else { 1 };
+    Some(Builtin::Atomic { instruction, class, values })
+}
+
+impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
+    /// Writes a call of one.
+    pub fn builtin(
+        &mut self,
+        local: Local,
+        builtin: Builtin,
+        name: &str,
+        arguments: &[Operand],
+    ) -> Result<(), String> {
+        let mut values = Vec::new();
+        for argument in arguments {
+            values.push(self.value(*argument)?);
+        }
+        let result = self.register(local)?;
+        let given: Vec<Class> = values.iter().map(|value| value.class).collect();
+
+        match (builtin, result) {
+            (Builtin::Register(register), Some((to, Class::Int(IntTy::U32)))) if given.is_empty() => {
+                self.instruction(&format!("mov.u32 {to}, {register}"));
+            }
+            (Builtin::SyncThreads, None) if given.is_empty() => self.instruction("bar.sync 0"),
+            (Builtin::SharedMemory, Some((to, Class::Pointer))) if given.is_empty() => {
+                self.module.uses_shared_memory = true;
+                self.instruction(&format!("mov.u64 {to}, {SHARED}"));
+                self.instruction(&format!("cvta.shared.u64 {to}, {to}"));
+            }
+            (Builtin::ShflDownF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 2
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Int(IntTy::U32) =>
+            {
+                let t_in = self.fresh(Class::Int(IntTy::U32));
+                let t_out = self.fresh(Class::Int(IntTy::U32));
+                self.instruction(&format!("mov.b32 {t_in}, {}", values[0].text));
+                self.instruction(&format!("shfl.sync.down.b32 {t_out}, {t_in}, {}, 31, 0xffffffff", values[1].text));
+                self.instruction(&format!("mov.b32 {to}, {t_out}"));
+            }
+            (Builtin::ShflXorF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 2
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Int(IntTy::U32) =>
+            {
+                let t_in = self.fresh(Class::Int(IntTy::U32));
+                let t_out = self.fresh(Class::Int(IntTy::U32));
+                self.instruction(&format!("mov.b32 {t_in}, {}", values[0].text));
+                self.instruction(&format!("shfl.sync.bfly.b32 {t_out}, {t_in}, {}, 31, 0xffffffff", values[1].text));
+                self.instruction(&format!("mov.b32 {to}, {t_out}"));
+            }
+            (Builtin::CvtF16ToF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U16) =>
+            {
+                self.raw_line(&format!("{{ .reg .b16 %rh; cvt.u16.u32 %rh, {}; cvt.f32.f16 {to}, %rh; }}", values[0].text));
+            }
+            (Builtin::Bf16ToF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U16) =>
+            {
+                self.raw_line(&format!("{{ .reg .b32 %rbf; shl.b32 %rbf, {}, 16; mov.b32 {to}, %rbf; }}", values[0].text));
+            }
+            (Builtin::F32FromBits, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U32) =>
+            {
+                self.instruction(&format!("mov.b32 {to}, {}", values[0].text));
+            }
+            (Builtin::FmaF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 3
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Float(Format::Binary32)
+                    && given[2] == Class::Float(Format::Binary32) =>
+            {
+                self.instruction(&format!("fma.rn.f32 {to}, {}, {}, {}", values[0].text, values[1].text, values[2].text));
+            }
+            (Builtin::PrmtB32, Some((to, Class::Int(IntTy::U32))))
+                if given.len() == 3
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32)
+                    && given[2] == Class::Int(IntTy::U32) =>
+            {
+                self.instruction(&format!("prmt.b32 {to}, {}, {}, {}", values[0].text, values[1].text, values[2].text));
+            }
+            (Builtin::LdgU8, Some((to, Class::Int(IntTy::U8))))
+                if given.len() == 1 && given[0] == Class::Pointer =>
+            {
+                self.raw_line(&format!("{{ .reg .u64 %rg; cvta.to.global.u64 %rg, {}; ld.global.nc.u8 {to}, [%rg]; }}", values[0].text));
+            }
+            (Builtin::LdgU16, Some((to, Class::Int(IntTy::U16))))
+                if given.len() == 1 && given[0] == Class::Pointer =>
+            {
+                self.raw_line(&format!("{{ .reg .u64 %rg; cvta.to.global.u64 %rg, {}; ld.global.nc.u16 {to}, [%rg]; }}", values[0].text));
+            }
+            (Builtin::LdgU32, Some((to, Class::Int(IntTy::U32))))
+                if given.len() == 1 && given[0] == Class::Pointer =>
+            {
+                self.raw_line(&format!("{{ .reg .u64 %rg; cvta.to.global.u64 %rg, {}; ld.global.nc.u32 {to}, [%rg]; }}", values[0].text));
+            }
+            (Builtin::LdgU64, Some((to, Class::Int(IntTy::U64))))
+                if given.len() == 1 && given[0] == Class::Pointer =>
+            {
+                self.raw_line(&format!("{{ .reg .u64 %rg; cvta.to.global.u64 %rg, {}; ld.global.nc.u64 {to}, [%rg]; }}", values[0].text));
+            }
+            (Builtin::LdgF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Pointer =>
+            {
+                self.raw_line(&format!("{{ .reg .u64 %rg; cvta.to.global.u64 %rg, {}; ld.global.nc.f32 {to}, [%rg]; }}", values[0].text));
+            }
+            (Builtin::Dp4aS32, Some((to, Class::Int(IntTy::I32))))
+                if given.len() == 3
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32)
+                    && given[2] == Class::Int(IntTy::I32) =>
+            {
+                self.instruction(&format!("dp4a.s32.s32 {to}, {}, {}, {}", values[0].text, values[1].text, values[2].text));
+            }
+            (Builtin::Dp4aU32S32, Some((to, Class::Int(IntTy::I32))))
+                if given.len() == 3
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32)
+                    && given[2] == Class::Int(IntTy::I32) =>
+            {
+                self.instruction(&format!("dp4a.u32.s32 {to}, {}, {}, {}", values[0].text, values[1].text, values[2].text));
+            }
+            (Builtin::RsqrtApproxF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                self.instruction(&format!("rsqrt.approx.f32 {to}, {}", values[0].text));
+            }
+            (Builtin::Ex2ApproxF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                self.instruction(&format!("ex2.approx.f32 {to}, {}", values[0].text));
+            }
+            (Builtin::Atomic { instruction, class, values: count }, Some((to, result)))
+                if result == class
+                    && given.first() == Some(&Class::Pointer)
+                    && given.len() == count + 1
+                    && given.iter().skip(1).all(|it| *it == class) =>
+            {
+                let operands: Vec<&str> = values.iter().skip(1).map(|value| value.text.as_str()).collect();
+                let address = values.first().map_or("", |value: &Value| value.text.as_str());
+                self.instruction(&format!("{instruction} {to}, [{address}], {}", operands.join(", ")));
+            }
+            _ => return Err(format!("it declares `{name}` with types other than its own")),
+        }
+        Ok(())
+    }
+}
