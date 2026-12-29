@@ -322,6 +322,38 @@ def compare(gpu: Gpu, cpu: str, kernel: str, pairs: list, failures: list) -> int
     return count * RESULTS
 
 
+def vec_aggregates(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
+    count = 4096
+    f4_vals = [
+        tuple(struct.unpack("<f", f32(random_numbers.uniform(-1000.0, 1000.0)))[0] for _ in range(4))
+        for _ in range(count)
+    ]
+    d2_vals = [(random_numbers.uniform(-1e6, 1e6), random_numbers.uniform(-1e6, 1e6)) for _ in range(count)]
+    f2_vals = [
+        tuple(struct.unpack("<f", f32(random_numbers.uniform(-1000.0, 1000.0)))[0] for _ in range(2))
+        for _ in range(count)
+    ]
+    f4_in = gpu.buffer(16 * count, b"".join(struct.pack("<4f", *row) for row in f4_vals))
+    d2_in = gpu.buffer(16 * count, b"".join(struct.pack("<2d", *row) for row in d2_vals))
+    f2_in = gpu.buffer(8 * count, b"".join(struct.pack("<2f", *row) for row in f2_vals))
+    f4_out, d2_out, f2_out = gpu.buffer(16 * count), gpu.buffer(16 * count), gpu.buffer(8 * count)
+    gpu.launch(
+        "vec_aggregates",
+        [f4_in, f4_out, d2_in, d2_out, f2_in, f2_out, C.c_uint32(count)],
+        (count + THREADS - 1) // THREADS,
+        THREADS,
+    )
+    exp_f4 = b"".join(
+        f32(a + 1.0) + f32(b * 2.0) + f32(c - 3.0) + f32(d + a) for a, b, c, d in f4_vals
+    )
+    exp_d2 = b"".join(struct.pack("<2d", a + b, a - b) for a, b in d2_vals)
+    exp_f2 = b"".join(f32(b) + f32(a + 0.5) for a, b in f2_vals)
+    check("vec_aggregates Float4", exp_f4, gpu.read(f4_out, 16 * count), failures)
+    check("vec_aggregates Double2", exp_d2, gpu.read(d2_out, 16 * count), failures)
+    check("vec_aggregates Float2", exp_f2, gpu.read(f2_out, 8 * count), failures)
+    return 8 * count
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -336,6 +368,7 @@ def main() -> int:
     compared += fields(gpu, random_numbers, failures)
     compared += block_sums(gpu, random_numbers, failures)
     compared += atomics(gpu, random_numbers, failures)
+    compared += vec_aggregates(gpu, random_numbers, failures)
     numbers = integers(random_numbers)
     for ty in ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64"]:
         compared += compare(gpu, cpu, f"of_{ty}", numbers, failures)
