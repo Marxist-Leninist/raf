@@ -1,0 +1,55 @@
+#![dialect(Rattle)]
+// Radix 2^64, little-endian arbitrary-length limbs. These scalar kernels
+// are the exact arithmetic foundation for the subsequent dynamic integers.
+#[total]
+pub fn add_carry(a:u64,b:u64,c:u64)->(u64,u64)
+ requires {c ≤ 1}
+ ensures exact {result.0 + result.1 * 2 ^ 64 ≡ a + b + c}
+ ensures carry {result.1 ≤ 1}
+{
+ let wide=a as u128+b as u128+c as u128;
+ ((wide % 0x1_0000_0000_0000_0000u128) as u64,(wide / 0x1_0000_0000_0000_0000u128) as u64)
+}
+#[total]
+pub fn sub_borrow(a:u64,b:u64,c:u64)->(u64,u64)
+ requires {c ≤ 1}
+ ensures exact {result.0 + b + c ≡ a + result.1 * 2 ^ 64}
+ ensures borrow {result.1 ≤ 1}
+{
+ let wide=(a as u128+0x1_0000_0000_0000_0000u128)-(b as u128+c as u128);
+ let lo=(wide % 0x1_0000_0000_0000_0000u128) as u64;
+ let borrow=if wide<0x1_0000_0000_0000_0000u128 {1}else{0};
+ (lo,borrow)
+}
+#[total]
+pub fn mul_add(a:u64,b:u64,c:u64,d:u64)->(u64,u64)
+ ensures exact {result.0 + result.1 * 2 ^ 64 ≡ a * b + c + d}
+{
+ let wide=a as u128*b as u128+c as u128+d as u128;
+ ((wide % 0x1_0000_0000_0000_0000u128) as u64,(wide / 0x1_0000_0000_0000_0000u128) as u64)
+}
+#[total]
+pub fn div_limb(hi:u64,lo:u64,d:u64)->(u64,u64)
+ requires {0 < d × hi < d}
+ ensures exact {result.0 * d + result.1 ≡ hi * 2 ^ 64 + lo}
+ ensures remainder {result.1 < d}
+{
+ let wide=(hi as u128)*0x1_0000_0000_0000_0000u128+lo as u128;
+ ((wide / d as u128) as u64,(wide % d as u128) as u64)
+}
+fn main()->u8 {
+ let a=core::hint::black_box(u64::MAX);
+ let c=core::hint::black_box(1u64);
+ let (l,h)=add_carry(a,a,c);
+ let (x,y)=sub_borrow(0,a,c);
+ let (m,n)=mul_add(a,a,a,a);
+ let (q,r)=div_limb(1,0,2);
+ if l==a && h==1 && x==0 && y==1 && m==a && n==a && q==9223372036854775808 && r==0 {42}else{1}
+}
+#[test]
+fn add_and_borrow_boundaries() {assert_eq!(add_carry(u64::MAX,0,1),(0,1));assert_eq!(sub_borrow(0,0,1),(u64::MAX,1));}
+#[test]
+fn multiply_maximum() {assert_eq!(mul_add(u64::MAX,u64::MAX,u64::MAX,u64::MAX),(u64::MAX,u64::MAX));}
+#[test]
+fn divide_high_word() {assert_eq!(div_limb(1,0,2),(9223372036854775808,0));assert_eq!(div_limb(0,17,5),(3,2));}
+

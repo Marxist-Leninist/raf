@@ -1,0 +1,274 @@
+#![dialect(Rattle)]
+// Radix 2^64, little-endian arbitrary-length limbs. These scalar kernels
+// are the exact arithmetic foundation for the subsequent dynamic integers.
+#[total]
+pub fn add_carry(a:u64,b:u64,c:u64)->(u64,u64)
+ requires {c ≤ 1}
+ ensures exact {result.0 + result.1 * 2 ^ 64 ≡ a + b + c}
+ ensures carry {result.1 ≤ 1}
+{
+ let wide=a as u128+b as u128+c as u128;
+ ((wide % 0x1_0000_0000_0000_0000u128) as u64,(wide / 0x1_0000_0000_0000_0000u128) as u64)
+}
+#[total]
+pub fn sub_borrow(a:u64,b:u64,c:u64)->(u64,u64)
+ requires {c ≤ 1}
+ ensures exact {result.0 + b + c ≡ a + result.1 * 2 ^ 64}
+ ensures borrow {result.1 ≤ 1}
+{
+ let wide=(a as u128+0x1_0000_0000_0000_0000u128)-(b as u128+c as u128);
+ let lo=(wide % 0x1_0000_0000_0000_0000u128) as u64;
+ let borrow=if wide<0x1_0000_0000_0000_0000u128 {1}else{0};
+ (lo,borrow)
+}
+#[total]
+pub fn mul_add(a:u64,b:u64,c:u64,d:u64)->(u64,u64)
+ ensures exact {result.0 + result.1 * 2 ^ 64 ≡ a * b + c + d}
+{
+ let wide=a as u128*b as u128+c as u128+d as u128;
+ ((wide % 0x1_0000_0000_0000_0000u128) as u64,(wide / 0x1_0000_0000_0000_0000u128) as u64)
+}
+#[total]
+pub fn div_limb(hi:u64,lo:u64,d:u64)->(u64,u64)
+ requires {0 < d × hi < d}
+ ensures exact {result.0 * d + result.1 ≡ hi * 2 ^ 64 + lo}
+ ensures remainder {result.1 < d}
+{
+ let wide=(hi as u128)*0x1_0000_0000_0000_0000u128+lo as u128;
+ ((wide / d as u128) as u64,(wide % d as u128) as u64)
+}
+// Dynamic natural numbers, radix 2^64. This pure-Rattle executable
+// uses the scalar kernels above for every carry/borrow/multiply/divide limb.
+// Whole dynamic number semantics are being qualified separately.
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+struct Nat { v: Vec<u64> }
+impl Nat {
+ fn normalized(mut v:Vec<u64>)->Nat {
+   while v.last().copied()==Some(0) {v.pop();}
+   Nat{v}
+ }
+ fn zero()->Nat {Nat{v:Vec::new()}}
+ fn word(a:u64)->Nat {if a==0 {Self::zero()}else{Nat{v:vec![a]}}}
+ fn is_zero(&self)->bool {self.v.is_empty()}
+ fn limb(&self,i:usize)->u64 {if i<self.v.len(){self.v[i]}else{0}}
+ fn cmp(&self,b:&Nat)->i32 {
+   if self.v.len()<b.v.len(){return -1;}
+   if self.v.len()>b.v.len(){return 1;}
+   let mut i=self.v.len();
+   while i>0 {
+     i-=1;
+     if self.v[i]<b.v[i]{return -1;}
+     if self.v[i]>b.v[i]{return 1;}
+   }
+   0
+ }
+ fn add(&self,b:&Nat)->Nat {
+   let n=if self.v.len()>b.v.len(){self.v.len()}else{b.v.len()};
+   let mut out=Vec::new();let mut carry=0u64;
+   let mut i=0usize;
+   while i<n {
+     let (lo,hi)=add_carry(self.limb(i),b.limb(i),carry);
+     out.push(lo);carry=hi;i+=1;
+   }
+   if carry>0 {out.push(carry);}
+   Self::normalized(out)
+ }
+ fn sub(&self,b:&Nat)->Option<Nat> {
+   if self.cmp(b)<0 {return None;}
+   let mut out=Vec::new();let mut borrow=0u64;
+   let mut i=0usize;
+   while i<self.v.len() {
+     let (lo,hi)=sub_borrow(self.v[i],b.limb(i),borrow);
+     out.push(lo);borrow=hi;i+=1;
+   }
+   if borrow!=0 {return None;}
+   Some(Self::normalized(out))
+ }
+ fn mul(&self,b:&Nat)->Nat {
+   if self.is_zero() || b.is_zero(){return Self::zero();}
+   let mut out=vec![0u64;self.v.len()+b.v.len()];
+   let mut i=0usize;
+   while i<self.v.len(){
+     let mut carry=0u64;let mut j=0usize;
+     while j<b.v.len(){
+       let (lo,hi)=mul_add(self.v[i],b.v[j],out[i+j],carry);
+       out[i+j]=lo;carry=hi;j+=1;
+     }
+     out[i+b.v.len()]=carry;i+=1;
+   }
+   Self::normalized(out)
+ }
+ fn mul_word(&self,b:u64)->Nat {
+   if b==0 {return Self::zero();}
+   let mut out=Vec::new();let mut carry=0u64;let mut i=0usize;
+   while i<self.v.len(){
+     let (lo,hi)=mul_add(self.v[i],b,0,carry);
+     out.push(lo);carry=hi;i+=1;
+   }
+   if carry>0 {out.push(carry);}
+   Self::normalized(out)
+ }
+ fn shift_add_bit(&mut self,bit:u64) {
+   let mut carry=bit;let mut i=0usize;
+   while i<self.v.len() {
+     let (lo,hi)=add_carry(self.v[i],self.v[i],carry);
+     self.v[i]=lo;carry=hi;i+=1;
+   }
+   if carry!=0 {self.v.push(carry);}
+ }
+ fn div_rem(&self,b:&Nat)->Option<(Nat,Nat)> {
+   if b.is_zero(){return None;}
+   let mut rem=Self::zero();
+   let mut quotient=vec![0u64;self.v.len()];
+   let mut i=self.v.len();
+   while i>0 {
+     i-=1;
+     let mut bit=64usize;
+     while bit>0 {
+       bit-=1;
+       rem.shift_add_bit((self.v[i]>>bit)&1);
+       if rem.cmp(b)>=0 {
+         rem=rem.sub(b)?;
+         quotient[i]|=1u64<<bit;
+       }
+     }
+   }
+   Some((Self::normalized(quotient),rem))
+ }
+ fn div_word(&self,d:u64)->Option<(Nat,u64)> {
+   if d==0 {return None;}
+   let mut rem=0;let mut out=self.v.clone();let mut i=self.v.len();
+   while i>0 {
+     i-=1;
+     let (q,r)=div_limb(rem,self.v[i],d);
+     out[i]=q;rem=r;
+   }
+   Some((Self::normalized(out),rem))
+ }
+ fn gcd(mut a:Nat,mut b:Nat)->Nat {
+   while !b.is_zero() {
+     let (_,r)=a.div_rem(&b).unwrap();
+     a=b;b=r;
+   }
+   a
+ }
+ fn parse(s:&str)->Option<Nat> {
+   if s.is_empty(){return None;}
+   let mut n=Self::zero();
+   for ch in s.as_bytes().iter() {
+     if *ch<b'0' || *ch>b'9' {return None;}
+     n=n.mul_word(10).add(&Self::word((*ch-b'0') as u64));
+   }
+   Some(n)
+ }
+ fn decimal(&self)->String {
+   if self.is_zero(){return String::from("0");}
+   let mut n=self.clone();let mut out:Vec<u8>=Vec::new();
+   while !n.is_zero() {
+     let (q,r)=n.div_word(10).unwrap();
+     out.push((r as u8)+b'0');n=q;
+   }
+   out.reverse();
+   String::from_utf8(out).unwrap()
+ }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+struct Int { neg:bool, mag:Nat }
+impl Int {
+ fn new(neg:bool,mag:Nat)->Int {Int{neg:neg && !mag.is_zero(),mag}}
+ fn zero()->Int {Self::new(false,Nat::zero())}
+ fn parse(s:&str)->Option<Int> {
+   if let Some(r)=s.strip_prefix("-"){Some(Self::new(true,Nat::parse(r)?))}
+   else if let Some(r)=s.strip_prefix("+"){Some(Self::new(false,Nat::parse(r)?))}
+   else{Some(Self::new(false,Nat::parse(s)?))}
+ }
+ fn negated(&self)->Int {Self::new(!self.neg,self.mag.clone())}
+ fn add(&self,b:&Int)->Int {
+   if self.neg==b.neg {return Self::new(self.neg,self.mag.add(&b.mag));}
+   if self.mag.cmp(&b.mag)>=0 {Self::new(self.neg,self.mag.sub(&b.mag).unwrap())}
+   else {Self::new(b.neg,b.mag.sub(&self.mag).unwrap())}
+ }
+ fn sub(&self,b:&Int)->Int {self.add(&b.negated())}
+ fn mul(&self,b:&Int)->Int {Self::new(self.neg!=b.neg,self.mag.mul(&b.mag))}
+ fn cmp(&self,b:&Int)->i32 {
+   if self.neg!=b.neg {if self.neg {-1}else{1}}
+   else if self.neg {-self.mag.cmp(&b.mag)} else {self.mag.cmp(&b.mag)}
+ }
+ fn decimal(&self)->String {if self.neg {format!("-{}",self.mag.decimal())}else{self.mag.decimal()}}
+}
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+struct Rat { n:Int, d:Nat }
+impl Rat {
+ fn new(n:Int,d:Nat)->Option<Rat> {
+   if d.is_zero(){return None;}
+   let g=Nat::gcd(n.mag.clone(),d.clone());
+   let (a,ar)=n.mag.div_rem(&g)?;
+   let (b,br)=d.div_rem(&g)?;
+   if !ar.is_zero() || !br.is_zero(){return None;}
+   Some(Rat{n:Int::new(n.neg,a),d:b})
+ }
+ fn parse(s:&str)->Option<Rat> {
+   let mut parts=s.split('/');
+   let n=Int::parse(parts.next()?)?;
+   let d=if let Some(x)=parts.next(){Int::parse(x)?}else{Int::new(false,Nat::word(1))};
+   if parts.next().is_some(){return None;}
+   Self::new(Int::new(n.neg!=d.neg,n.mag),d.mag)
+ }
+ fn add(&self,b:&Rat)->Rat {
+   let l=self.n.mul(&Int::new(false,b.d.clone()));
+   let r=b.n.mul(&Int::new(false,self.d.clone()));
+   Self::new(l.add(&r),self.d.mul(&b.d)).unwrap()
+ }
+ fn sub(&self,b:&Rat)->Rat {
+   self.add(&Rat{n:b.n.negated(),d:b.d.clone()})
+ }
+ fn mul(&self,b:&Rat)->Rat {
+   Self::new(self.n.mul(&b.n),self.d.mul(&b.d)).unwrap()
+ }
+ fn div(&self,b:&Rat)->Option<Rat> {
+   if b.n.mag.is_zero(){return None;}
+   Self::new(Int::new(self.n.neg!=b.n.neg,self.n.mag.mul(&b.d)),self.d.mul(&b.n.mag))
+ }
+ fn cmp(&self,b:&Rat)->i32 {
+   self.n.mul(&Int::new(false,b.d.clone())).cmp(&b.n.mul(&Int::new(false,self.d.clone())))
+ }
+ fn decimal(&self)->String {format!("{}/{}",self.n.decimal(),self.d.decimal())}
+}
+fn calculate(op:&str,x:&str,y:&str)->Option<String> {
+ if op=="nadd" || op=="nsub" || op=="nmul" || op=="ndiv" || op=="ngcd" {
+   let a=Nat::parse(x)?;let b=Nat::parse(y)?;
+   if op=="nadd"{Some(a.add(&b).decimal())}
+   else if op=="nsub"{Some(a.sub(&b)?.decimal())}
+   else if op=="nmul"{Some(a.mul(&b).decimal())}
+   else if op=="ngcd"{Some(Nat::gcd(a,b).decimal())}
+   else {let (q,r)=a.div_rem(&b)?;Some(format!("{} {}",q.decimal(),r.decimal()))}
+ }else if op=="iadd" || op=="imul" || op=="isub" || op=="icmp" {
+   let a=Int::parse(x)?;let b=Int::parse(y)?;
+   if op=="iadd"{Some(a.add(&b).decimal())}
+   else if op=="isub"{Some(a.sub(&b).decimal())}
+   else if op=="imul"{Some(a.mul(&b).decimal())}
+   else {Some(format!("{}",a.cmp(&b)))}
+ }else if op=="qadd" || op=="qsub" || op=="qmul" || op=="qdiv" || op=="qcmp"{
+   let a=Rat::parse(x)?;let b=Rat::parse(y)?;
+   if op=="qadd"{Some(a.add(&b).decimal())}
+   else if op=="qsub"{Some(a.sub(&b).decimal())}
+   else if op=="qmul"{Some(a.mul(&b).decimal())}
+   else if op=="qdiv"{Some(a.div(&b)?.decimal())}
+   else {Some(format!("{}",a.cmp(&b)))}
+ }else{None}
+}
+fn main()->u8 {
+ let mut a=std::env::args();a.next();
+ let Some(op)=a.next() else{return 2;};
+ let Some(x)=a.next() else{return 2;};
+ let Some(y)=a.next() else{return 2;};
+ if a.next().is_some(){return 2;}
+ if let Some(out)=calculate(op.as_str(),x.as_str(),y.as_str()) {println!("{}",out);0}
+ else{2}
+}
+#[test]
+fn multiword_add() {assert_eq!(calculate("nadd","18446744073709551615","1"),Some(String::from("18446744073709551616")));}
+#[test]
+fn multiword_multiply() {assert_eq!(calculate("nmul","18446744073709551616","18446744073709551616"),Some(String::from("340282366920938463463374607431768211456")));}
+#[test]
+fn rational_reduce() {assert_eq!(calculate("qadd","-1/6","1/2"),Some(String::from("1/3")));}

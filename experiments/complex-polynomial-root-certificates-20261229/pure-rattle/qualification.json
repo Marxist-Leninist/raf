@@ -1,0 +1,64 @@
+{
+  "limb_core_proof": {
+    "rc": 0,
+    "seconds": 35.166092114000094,
+    "sampled_group_rss_kib": 880692,
+    "stop": null
+  },
+  "limb_core_native_exit": 42,
+  "limb_core_tests": {
+    "rc": 0,
+    "seconds": 1.3298692910000227,
+    "sampled_group_rss_kib": 47660,
+    "stop": null
+  },
+  "limb_core_negative_theorems": [
+    {
+      "name": "wrong-add",
+      "rc": 1,
+      "seconds": 5.536,
+      "sampled_peak_rss_kib": 456364,
+      "stop": null
+    },
+    {
+      "name": "wrong-borrow",
+      "rc": 1,
+      "seconds": 5.789,
+      "sampled_peak_rss_kib": 451016,
+      "stop": null
+    },
+    {
+      "name": "wrong-mul",
+      "rc": 1,
+      "seconds": 6.208,
+      "sampled_peak_rss_kib": 456696,
+      "stop": null
+    },
+    {
+      "name": "wrong-div",
+      "rc": 1,
+      "seconds": 3.956,
+      "sampled_peak_rss_kib": 456720,
+      "stop": null
+    }
+  ],
+  "bigint_build": {
+    "rc": 0,
+    "seconds": 0.7107715489999009,
+    "sampled_group_rss_kib": 23704,
+    "stop": null
+  },
+  "bigint_tests": {
+    "rc": 0,
+    "seconds": 1.753643196999974,
+    "sampled_group_rss_kib": 49304,
+    "stop": null
+  },
+  "hashes": {
+    "limb-core/src/main.rt": "510a8b20fd0f5cd21cca95107589c31778eadc31f56e392a5bed0b15c1c3e466",
+    "limb-core/package-proof/prove/bin/radix_limb_core": "e9a491be0b52ce508d8050c9291786053d1079bac72864cc9e4eb780ce10541d",
+    "limb-core/package-proof/prove/crates/radix_limb_core/radix_limb_core.theorem": "ac50421a80e3f36cfc802bc7080476b56e84fe1bd4e9d29c040dfabfa43c4ad7",
+    "bigint-revised/src/main.rt": "26e25a947c91511b562d808784a77fa19735900edbcfe5bd33aa4be316bff7d9",
+    "bigint-revised/package-build/debug/bigint_runtime": "43e33199df0591ba9d4838744ee367736366671d6bb008d01f4d4228d16d9451"
+  }
+}

@@ -1,0 +1,39 @@
+#![dialect(Rattle)]
+// Radix 2^64, little-endian arbitrary-length limbs. These scalar kernels
+// are the exact arithmetic foundation for the subsequent dynamic integers.
+#[total]
+pub fn add_carry(a:u64,b:u64,c:u64)->(u64,u64)
+ requires {c ≤ 1}
+ ensures exact {result.0 + result.1 * 2 ^ 64 ≡ a + b + c}
+ ensures carry {result.1 ≤ 1}
+{
+ let wide=a as u128+b as u128+c as u128;
+ ((wide % 0x1_0000_0000_0000_0000u128) as u64,(wide / 0x1_0000_0000_0000_0000u128) as u64)
+}
+#[total]
+pub fn sub_borrow(a:u64,b:u64,c:u64)->(u64,u64)
+ requires {c ≤ 1}
+ ensures exact {result.0 + b + c ≡ a + result.1 * 2 ^ 64}
+ ensures borrow {result.1 ≤ 1}
+{
+ let wide=(a as u128+0x1_0000_0000_0000_0000u128)-(b as u128+c as u128);
+ let lo=(wide % 0x1_0000_0000_0000_0000u128) as u64;
+ let borrow=if wide<0x1_0000_0000_0000_0000u128 {1}else{0};
+ (lo,borrow)
+}
+#[total]
+pub fn mul_add(a:u64,b:u64,c:u64,d:u64)->(u64,u64)
+ ensures exact {result.0 + result.1 * 2 ^ 64 ≡ a * b + c + d}
+{
+ let wide=a as u128*b as u128+c as u128;
+ ((wide % 0x1_0000_0000_0000_0000u128) as u64,(wide / 0x1_0000_0000_0000_0000u128) as u64)
+}
+#[total]
+pub fn div_limb(hi:u64,lo:u64,d:u64)->(u64,u64)
+ requires {0 < d × hi < d}
+ ensures exact {result.0 * d + result.1 ≡ hi * 2 ^ 64 + lo}
+ ensures remainder {result.1 < d}
+{
+ let wide=(hi as u128)*0x1_0000_0000_0000_0000u128+lo as u128;
+ ((wide / d as u128) as u64,(wide % d as u128) as u64)
+}

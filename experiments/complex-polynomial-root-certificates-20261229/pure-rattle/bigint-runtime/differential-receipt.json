@@ -1,0 +1,7 @@
+{
+  "native_cli_cases": 750,
+  "max_integer_input_bits": 4096,
+  "rational_input_bits_up_to": 512,
+  "seconds": 2.292,
+  "scope": "actual dynamic pure Rattle runtime, differential Python oracle; whole dynamic arithmetic not yet proved"
+}
