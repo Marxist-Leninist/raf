@@ -70,8 +70,10 @@ struct raf_mmvq_slot {
     CUmodule mod = nullptr;
     CUfunction fn_q6k_1row = nullptr;
     CUfunction fn_q6k_2row = nullptr;
+    CUfunction fn_q6k_4row = nullptr;
     CUfunction fn_q8_0_1row = nullptr;
     CUfunction fn_q8_0_2row = nullptr;
+    CUfunction fn_q8_0_4row = nullptr;
     bool failed = false;
 };
 
@@ -101,12 +103,34 @@ bool env_is_one(const char * name) {
 int env_mode() {
     static const int mode = []() -> int {
         const char * v = std::getenv("GGML_CUDA_RAF_MMVQ_MODE");
-        if (!v) return 0; // auto
+        if (!v) return 0; // auto (proved dory_mmvq_select_variant)
         if (std::strcmp(v, "1row") == 0) return 1;
         if (std::strcmp(v, "2row") == 0) return 2;
+        if (std::strcmp(v, "4row") == 0) return 4;
         return 0;
     }();
     return mode;
+}
+
+int64_t env_4row_min() {
+    static const int64_t val = []() -> int64_t {
+        const char * v = std::getenv("GGML_CUDA_RAF_MMVQ_4ROW_MIN");
+        if (!v || !*v) return 12288; // proved default: 12288 (ffn_up + lm_head)
+        long long n = std::strtoll(v, nullptr, 10);
+        return n > 0 ? static_cast<int64_t>(n) : 12288;
+    }();
+    return val;
+}
+
+// Matches proved `dory_mmvq_select_variant` from `dory_raf_mmvq_proved.rt`
+inline int select_variant(int64_t nrows_x, int mode, int64_t four_row_min, bool even_aligned) {
+    if (!even_aligned) return 1;
+    if (mode == 1) return 1;
+    if (mode == 2) return (nrows_x < 512) ? 1 : 2;
+    if (mode == 4) return (nrows_x < 512) ? 1 : 4;
+    if (nrows_x < 512) return 1;
+    if (nrows_x < four_row_min) return 2;
+    return 4;
 }
 
 raf_mmvq_slot * get_slot_for_current_ctx() {
@@ -138,15 +162,17 @@ raf_mmvq_slot * get_slot_for_current_ctx() {
             }
             if (reg.drv.mod_fn(&s.fn_q6k_1row, s.mod, "raf_ggml_q6k_dp4a_1row_4w") != CUDA_SUCCESS ||
                 reg.drv.mod_fn(&s.fn_q6k_2row, s.mod, "raf_ggml_q6k_dp4a_2row") != CUDA_SUCCESS ||
+                reg.drv.mod_fn(&s.fn_q6k_4row, s.mod, "raf_ggml_q6k_dp4a_4row") != CUDA_SUCCESS ||
                 reg.drv.mod_fn(&s.fn_q8_0_1row, s.mod, "raf_ggml_q8_0_dp4a_1row_4w") != CUDA_SUCCESS ||
-                reg.drv.mod_fn(&s.fn_q8_0_2row, s.mod, "raf_ggml_q8_0_dp4a_2row") != CUDA_SUCCESS) {
+                reg.drv.mod_fn(&s.fn_q8_0_2row, s.mod, "raf_ggml_q8_0_dp4a_2row") != CUDA_SUCCESS ||
+                reg.drv.mod_fn(&s.fn_q8_0_4row, s.mod, "raf_ggml_q8_0_dp4a_4row") != CUDA_SUCCESS) {
                 s.failed = true;
                 std::fprintf(stderr, "RAF_MMVQ: cuModuleGetFunction failed\n");
                 std::fflush(stderr);
                 return nullptr;
             }
-            std::fprintf(stderr, "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=%s, mode=%d)\n",
-                         ggml_cuda_raf_mmvq_ptx_sha256, env_mode());
+            std::fprintf(stderr, "RAF_MMVQ: loaded pure-Rattle v3 SM75+ Q6_K/Q8_0 PTX (sha256=%s, mode=%d, 4row_min=%lld)\n",
+                         ggml_cuda_raf_mmvq_ptx_sha256, env_mode(), (long long)env_4row_min());
             std::fflush(stderr);
             return &s;
         }
@@ -227,12 +253,14 @@ bool ggml_cuda_raf_mmvq_try_launch(
     void * p_y = dst;
     void * params[5] = { &p_w, &p_x, &p_y, &n_rows, &nb };
 
-    const int mode = env_mode();
-    const bool use_1row = (mode == 1) || (mode == 0 && nrows_x <= 8192);
-    unsigned int grid_x = use_1row ? n_rows : ((n_rows + 7u) / 8u);
-    unsigned int smem   = use_1row ? 16u : 0u;
-    CUfunction fn = is_q6k ? (use_1row ? slot->fn_q6k_1row : slot->fn_q6k_2row)
-                           : (use_1row ? slot->fn_q8_0_1row : slot->fn_q8_0_2row);
+    const bool even_aligned = ((nb & 1u) == 0u) && ((reinterpret_cast<uintptr_t>(vx) & 3u) == 0u);
+    const int variant = select_variant(nrows_x, env_mode(), env_4row_min(), even_aligned);
+
+    unsigned int grid_x = (variant == 1) ? n_rows : (variant == 2 ? ((n_rows + 7u) / 8u) : ((n_rows + 15u) / 16u));
+    unsigned int smem   = (variant == 1) ? 16u : 0u;
+    CUfunction fn = is_q6k
+        ? (variant == 1 ? slot->fn_q6k_1row : (variant == 2 ? slot->fn_q6k_2row : slot->fn_q6k_4row))
+        : (variant == 1 ? slot->fn_q8_0_1row : (variant == 2 ? slot->fn_q8_0_2row : slot->fn_q8_0_4row));
 
     CUresult r = reg.drv.launch(fn, grid_x, 1, 1, 128, 1, 1, smem, reinterpret_cast<CUstream>(stream), params, nullptr);
     if (r != CUDA_SUCCESS) {
@@ -244,9 +272,9 @@ bool ggml_cuda_raf_mmvq_try_launch(
     static const bool log_counts = env_is_one("GGML_CUDA_RAF_MMVQ_LOG");
     if (log_counts) {
         uint64_t c = is_q6k ? ++reg.q6k_calls : ++reg.q8_0_calls;
-        if (c == 1 || c == 100 || (c % 5000) == 0) {
-            std::fprintf(stderr, "RAF_MMVQ: %s_%s launches=%llu (nrows=%u nb=%u cap=%d)\n",
-                is_q6k ? "Q6_K" : "Q8_0", use_1row ? "1r" : "2r",
+        if (c == 1 || c == 50 || c == 100 || (c % 5000) == 0) {
+            std::fprintf(stderr, "RAF_MMVQ: %s_%dr launches=%llu (nrows=%u nb=%u cap=%d)\n",
+                is_q6k ? "Q6_K" : "Q8_0", variant,
                 (unsigned long long)c, n_rows, nb, int(capturing));
             std::fflush(stderr);
         }

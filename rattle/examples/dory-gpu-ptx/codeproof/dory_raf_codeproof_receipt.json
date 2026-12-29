@@ -1,0 +1,87 @@
+{
+  "schema": "dory-raf-mmvq-rattle-codeproof-v1",
+  "unproved_flag_used": false,
+  "foreign_caller_safe_zero_unchecked_requires": true,
+  "antt_file": "DoryRafMmvqBounds.antt",
+  "rattle_file": "dory_raf_mmvq_proved.rt",
+  "exports_count": 10,
+  "antt_theorems_count": 31,
+  "parity_vectors_checked": 1180,
+  "theorem_sec": 7.317,
+  "typing_sec": 2.227,
+  "verdict_elf_sec": 1.097,
+  "verdict_elf_run_rc": 0,
+  "verdict_cdylib_sec": 1.447,
+  "mutants_rejected": "10/10",
+  "mutants": {
+    "mut_ql_oob_lane32": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.921
+    },
+    "mut_qh_oob_stride": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 6.342
+    },
+    "mut_scale_oob": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.984
+    },
+    "mut_x_hi_oob": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.193
+    },
+    "mut_u6_overflow": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.298
+    },
+    "mut_dp4a_bias_oob": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.993
+    },
+    "mut_q8_oob_qword": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.586
+    },
+    "mut_variant_wrong_large": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.56
+    },
+    "mut_grid_under_cover_4row": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.495
+    },
+    "mut_kv_bad_mode_accepted": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 5.72
+    }
+  },
+  "artifacts": {
+    "dory_raf_mmvq_proved.elf": {
+      "bytes": 63360,
+      "sha256": "9bcec95fe7cc30f57dd9289ed56c540610b61222adce7826abf63914e7645a95"
+    },
+    "libdory_raf_mmvq_proved.so": {
+      "bytes": 134048,
+      "sha256": "4ac16304a7552d5e5824484b9f25dd4b428f363c2165f58b4a556daeda3064c3"
+    },
+    "dory_raf_mmvq_proved.theorem": {
+      "bytes": 526253,
+      "sha256": "a682b8d56e20b13c466b310a80af2bd186b99249f7a78e5f41897fb8132b8052"
+    },
+    "dory_raf_mmvq_proved.typing": {
+      "bytes": 538576,
+      "sha256": "64e76ec1a4816799041ed9d29f13f639c6ea03f284eca971c8ebc9181fef1ff1"
+    }
+  },
+  "scope_note": "Machine-checked Rattle + AntT proof (vchk_fresh, zero --unproved, zero unchecked extern-C requires) covers all Q6_K/Q8_0 addressing/alignment/bounds, v3 dp4a.u32.s32 bias equivalence & no-overflow, 1/2/4-row grid coverage, dispatch contracts, and KV monotonicity; PTX lowering (emit_ptx -> ptxas -> NVIDIA GPU) remains assurance level A1 (emit_ptx proved=False)."
+}
