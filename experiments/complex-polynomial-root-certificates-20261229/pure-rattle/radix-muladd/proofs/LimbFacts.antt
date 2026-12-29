@@ -1,0 +1,132 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Adapted from the official Preview 4 core limb lemmas; local proof dependencies.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Limbs use AreLimbs, Replaces, limb_weight, number, value_below
+from native.Decide use le_ind
+from native.List use get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from native.Nat use div-add-mod, ne_of_gt, pow-add
+from native.Numerals use add-one
+from std.List use List
+from std.Option use some
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+pub found : (xs : List ℕ) (i : ℕ) {x : ℕ} → get_elem? xs i ≡ some x → get_or xs i 0 ≡ x
+found xs i there = grind only (there, get_elem?-eq-get_or, get_elem?-eq-none)
+
+-- ---- Weights
+
+pub limb_weight-zero : limb_weight 0 ≡ 1
+unfolding limb_weight
+limb_weight-zero = refl
+
+pub limb_weight-add : (i j : ℕ) → limb_weight (i + j) ≡ limb_weight i * limb_weight j
+unfolding limb_weight
+limb_weight-add i j = pow-add (2 ^ 64) i j
+
+pub limb_weight-suc : (i : ℕ) → limb_weight (i + 1) ≡ limb_weight i * 2 ^ 64
+unfolding limb_weight
+limb_weight-suc i = pow-add (2 ^ 64) i 1
+
+pub weight_in_bits : (i : ℕ) → limb_weight i ≡ 2 ^ (64 * i)
+unfolding limb_weight
+weight_in_bits zero = refl
+weight_in_bits (suc i) =
+    let bits : 64 * suc i ≡ 64 * i + 64 = omega only in
+    rw (bits, pow-add 2 (64 * i) 64, ← weight_in_bits i) (omega only)
+
+-- ---- Values
+
+pub value_below-zero : (xs : List ℕ) → value_below xs 0 ≡ 0
+unfolding value_below
+value_below-zero _ = refl
+
+pub value_below-suc : (xs : List ℕ) (i : ℕ)
+    → value_below xs (i + 1) ≡ value_below xs i + get_or xs i 0 * limb_weight i
+unfolding value_below
+value_below-suc _ i = rw (add-one i)
+
+-- Only the limbs below n count.
+pub value_below_same : (xs ys : List ℕ) (n : ℕ)
+    → ((i : ℕ) → i < n → get_or xs i 0 ≡ get_or ys i 0)
+    → value_below xs n ≡ value_below ys n
+unfolding value_below
+value_below_same _ _ zero _ = refl
+value_below_same xs ys (suc n) agree =
+    rw (agree n (omega only), value_below_same xs ys n λ i inside. agree i (omega only inside))
+
+pub value_below-set : (xs : List ℕ) (i v : ℕ)
+    → i < length xs
+    → value_below (set xs i v) (i + 1) ≡ value_below xs i + v * limb_weight i
+value_below-set xs i v inside =
+    let untouched =
+      value_below_same (set xs i v) xs i λ k lower. get_or-set-ne xs i k v 0 (ne_of_gt lower) in
+    rw (value_below-suc (set xs i v) i, untouched, get_or-set_same xs i v 0 inside)
+
+
+mod _ (old now : List ℕ) (i limb : ℕ) (inside : i < length now) where
+  pub replaced : Replaces old now → limb < 2 ^ 64 → Replaces old (set now i limb)
+  replaced (fit, same) small =
+      (λ j. grind only (fit j, small, inside, get_or-set-ne, get_or-set_same),
+        grind only (same, length-set))
+
+mod _ (now : List ℕ) (i limb : ℕ) (inside : i < length now) where
+  untouched : value_below (set now i limb) i ≡ value_below now i
+  untouched =
+      value_below_same (set now i limb) now i
+        λ k lower. get_or-set-ne now i k limb 0 (ne_of_gt lower)
+
+  pub changed :
+      number (set now i limb) + get_or now i 0 * limb_weight i ≡ number now + limb * limb_weight i
+  changed = rw length-set (up_to (length now) (omega only inside))
+    where
+      up_to : (n : ℕ)
+          → i + 1 ≤ n
+          → value_below (set now i limb) n + get_or now i 0 * limb_weight i
+            ≡ value_below now n + limb * limb_weight i
+      up_to =
+          le_ind {n = i + 1}
+            (λ n.
+              value_below (set now i limb) n + get_or now i 0 * limb_weight i
+              ≡ value_below now n + limb * limb_weight i)
+            (omega only (value_below-set now i limb inside, value_below-suc now i))
+            λ n past h.
+              unfold value_below in
+              rw (get_or-set-ne now i n limb 0 λ e. omega only (e, past)) (omega only h)
+
+abbrev pub IsMultiplying : (old now : List ℕ) (i carry factor : ℕ) → Type 0
+IsMultiplying old now i carry factor =
+    Replaces old now
+    × (i ≤ length old)
+    × (value_below now i + carry * limb_weight i + number now * factor
+        ≡ number old * factor + value_below now i * factor)
+
+pub multiplies_on : (old now : List ℕ) (i carry factor wide : ℕ)
+    → i < length now
+    → wide ≡ get_or now i 0 * factor + carry
+    → IsMultiplying old now i carry factor
+    → IsMultiplying old (set now i (wide % 2 ^ 64)) (i + 1) (wide / 2 ^ 64) factor
+multiplies_on old now i carry factor wide inside is (room, _, h) =
+    let limb = wide % 2 ^ 64 in
+    (replaced old now i limb inside room (omega only), omega only (inside, room.1),
+      rw (value_below-set now i limb inside, limb_weight-suc i)
+        (omega only (h, ap (λ it. it * factor) (changed now i limb inside),
+          ap (λ it. it * limb_weight i) (div-add-mod wide (2 ^ 64) ∙ is))))
+
+abbrev pub IsMulAdding : (old row now : List ℕ) (i carry factor : ℕ) → Type 0
+IsMulAdding old row now i carry factor =
+    Replaces old now
+    × (i ≤ length old)
+    × (number now + carry * limb_weight i ≡ number old + value_below row i * factor)
+
+pub muladds_on : (old row now : List ℕ) (i carry factor wide : ℕ)
+    → i < length now
+    → wide ≡ get_or row i 0 * factor + get_or now i 0 + carry
+    → IsMulAdding old row now i carry factor
+    → IsMulAdding old row (set now i (wide % 2 ^ 64)) (i + 1) (wide / 2 ^ 64) factor
+muladds_on old row now i carry factor wide inside is (room, _, h) =
+    let limb = wide % 2 ^ 64 in
+    (replaced old now i limb inside room (omega only), omega only (inside, room.1),
+      rw (limb_weight-suc i, value_below-suc row i)
+        (omega only (h, changed now i limb inside,
+          ap (λ it. it * limb_weight i) (div-add-mod wide (2 ^ 64) ∙ is))))

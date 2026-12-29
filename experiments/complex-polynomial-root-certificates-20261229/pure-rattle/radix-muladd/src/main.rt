@@ -1,0 +1,39 @@
+#![targets("x86_64-linux")]
+#![dialect(Rattle)]
+// Arbitrary-length exact row multiply-add; factor=1 gives full slice addition.
+#[total]
+pub fn muladd(sum:&mut [u64],row:&[u64],factor:u64)->u64
+ requires {specs.limbs.AreLimbs sum.old × specs.limbs.AreLimbs row.now × (length sum.old ≡ length row.now)}
+ ensures exact {specs.limbs.number sum.new + result * specs.limbs.limb_weight (length sum.old) ≡ specs.limbs.number sum.old + specs.limbs.number row.now * factor}
+ ensures room {specs.limbs.Replaces sum.old sum.new}
+{
+ let (mut index,mut carry)=(0,0u64);
+ while index<sum.len() {
+  let wide=row[index] as u128 * factor as u128 + sum[index] as u128 + carry as u128;
+  sum[index]=(wide % 0x1_0000_0000_0000_0000u128) as u64;
+  carry=(wide / 0x1_0000_0000_0000_0000u128) as u64;
+  index+=1;
+ }
+ carry
+}
+fn main()->u8 {
+ let mut words=[u64::MAX,1u64];
+ let row=[1u64,2u64];
+ let factor=core::hint::black_box(1u64);
+ let carry=muladd(&mut words,&row,factor);
+ if words[0]==0 && words[1]==4 && carry==0 {42}else{1}
+}
+#[test]
+fn add_two_words() {
+ let mut sum=[u64::MAX,1];
+ let row=[1,2];
+ assert_eq!(muladd(&mut sum,&row,1),0);
+ assert_eq!(sum,[0,4]);
+}
+#[test]
+fn full_carry() {
+ let mut sum=[u64::MAX];
+ let row=[u64::MAX];
+ assert_eq!(muladd(&mut sum,&row,u64::MAX),u64::MAX);
+ assert_eq!(sum,[0]);
+}

@@ -1,0 +1,16 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving radix_slice v0.1.0 (.)
+error: computed as far as they go, the two types differ only where one has `it.element-sum.value + it.loop-index.carry` (expected) and the other has `it.loop-index.carry` (found)
+  --> proofs/Lib.antt:16:69
+   |
+16 |      (rw (found _ _ it.element-row.is, found _ _ it.element-sum.is) it.wide.is) now.invariant)
+   |                                                                     ^^^^^^^^^^
+      `omega` may prove what is wanted; `omega h` also reads a term `h`
+      expected type `Path ℕ it.wide.result (it.element-row.value * it.args.factor + it.element-sum.value + it.loop-index.carry)`
+      but this has type `Equal {𝓁} ℕ it.wide.result (it.element-row.value * it.args.factor + it.loop-index.carry)`
+      the `_` at 15:47 was given its value when the text at 15:4–16:94 was checked
+      (to paste this, add: from RattleGenerated.Prelude use ℕ, ◌*◌, ◌+◌; from RattleTyping.Proofs.Citations use Equal)
+
+found 1 error
+error: the proof of `radix_slice` with its tests failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again

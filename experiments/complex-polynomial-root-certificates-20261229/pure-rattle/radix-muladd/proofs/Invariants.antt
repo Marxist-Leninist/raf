@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.radix_slice.crate.given use muladd-given
+from Rattle.radix_slice.crate.proofs.LimbFacts use IsMulAdding
+from Prim.Native.Nat use ◌-◌
+from native.List use length
+abbrev pub muladd {𝓁} : muladd-given {𝓁,_}
+muladd = record {
+ loop-index = λ now. IsMulAdding now.args.sum.old now.args.row.now now.sum.old now.index now.carry now.args.factor;
+ loop-index-measure = λ now. length now.args.sum - now.index;
+}
