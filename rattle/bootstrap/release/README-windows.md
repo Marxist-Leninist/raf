@@ -2,7 +2,7 @@
 
 **Nothing in this package is proved. In builds like these, even safe code can corrupt memory, and a program made here comes with no guarantee at all. It is for trying Rattle out and not for real use.**
 
-This is the Rattle compiler for Windows, from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle): `rattle.exe` compiles a Rattle source file and writes a Windows `.exe` with no help from other tools. `BUILD-INFO.md` names the commit it was built from, the commands, and the sha256 of every file. The Linux compiler is a separate package, and only on Linux can the compiler prove programs.
+This is the Rattle compiler for Windows, from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle): `rattle.exe` compiles a Rattle source file and writes a Windows `.exe` with no help from other tools. `BUILD-INFO.md` names the commit it was built from, the commands, and the sha256 of every file. With a Windows-replayed proof kit (`replay-prove-kit.py` + `rattle.exe @FILE`), `cargo rattle prove` can run natively on Windows to prove contracts and `x86_64-linux` verdicts; Windows `.exe` binaries from `build`/`run` remain unproved until Windows itself is modeled.
 
 ## Try it
 
@@ -25,7 +25,7 @@ After unpacking, `SHA256SUMS` in the folder lists the sha256 of every other file
 
 ## What does not work yet
 
-- **No proofs.** `prove`, `theorem` and `verdict` refuse the Windows target, since nothing models Windows yet. A program made here has no verdict.
+- **No Windows `.exe` target verdicts yet.** `cargo rattle prove` can run natively on Windows with a Windows-replayed proof kit (`replay-prove-kit.py`) to verify contracts and produce `x86_64-linux` verdicts, but `verdict` still refuses the `x86_64-windows` target since nothing models Windows yet. A Windows `.exe` made by `build`/`run` has no verdict.
 - **A build with no proof checks each index, sum, difference, product, division and shift as the program runs**, as Rust's debug build does. A check that fails ends the program with the exception `0xC000001D` and a message on standard error that names the file and the line. `--unchecked` leaves the checks out. `as` and float operators are not checked.
 - **`--baseline` or `-O3` is required.** A build with neither, with `--incremental` or with `--watch` is refused for Windows. `-O3` reads `std\*.rtb` in place of `std\*.rto`; its code is made with no cache, so a build takes seconds longer than one with `--baseline`.
 - **Every build compiles the source again.** There is no cache. With `--baseline` the standard library is not compiled again; with `-O3` it is, and that is most of the time that the build takes.

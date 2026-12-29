@@ -355,13 +355,21 @@ class DoctorCheckProveKitTests(unittest.TestCase):
         self.assertIn("no proof kit", detail)
         self.assertIsNotNone(remedy)
 
-    def test_windows_skips(self):
+    def test_windows_skips_when_kit_missing_and_verifies_when_present(self):
         with tempfile.TemporaryDirectory() as tmp:
-            compiler = _fake_compiler(tmp)
+            compiler = _fake_compiler(tmp, with_prove_kit=False)
             with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
-                status, _, detail, _ = cargo_rattle._doctor_check_prove_kit(compiler)
-        self.assertEqual(status, "skip")
-        self.assertIn("Linux", detail)
+                status, _, detail, remedy = cargo_rattle._doctor_check_prove_kit(compiler)
+            self.assertEqual(status, "skip")
+            self.assertIn("optional on Windows", detail)
+            self.assertIn("replay-prove-kit.py", remedy)
+            compiler_with_kit = _fake_compiler(tmp, with_prove_kit=True)
+            kit = mock.Mock(data={"files": {"a": 1, "b": 2}}, folder=Path(tmp) / "prove", by_seal=False)
+            with mock.patch.object(cargo_rattle, "IS_WINDOWS", True), \
+                 mock.patch.object(cargo_rattle.Kit, "load", return_value=kit):
+                status, _, detail, _ = cargo_rattle._doctor_check_prove_kit(compiler_with_kit)
+            self.assertEqual(status, "ok")
+            self.assertIn("prove", detail)
 
     def test_kit_permission_denied_returns_error_not_crash(self):
         _real = Path.is_file

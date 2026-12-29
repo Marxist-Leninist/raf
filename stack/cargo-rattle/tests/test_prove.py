@@ -782,18 +782,31 @@ class Refusals(ProveBase):
         write(pkg / "crates/sift/proofs/helper.rt", "x")
         self.prove_refused(pkg, "may have only .antt files")
 
-    def test_windows_has_nothing_to_prove_with(self):
+    def test_windows_proves_with_honest_scope_note(self):
         with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
-            got, out, err = self.run_in(self.lib(), "prove", "--compiler", str(self.compiler))
+            win_compiler = make_compiler(self.tmp / "win-compiler")
+            make_kit(win_compiler)
+            got, out, err = self.run_in(self.lib(), "prove", "--compiler", str(win_compiler))
+        self.assertEqual(got, 0, err)
+        self.assertIn("Proved `sift`", err)
+        self.assertIn("for x86_64-linux", err)
+        self.assertIn("ran natively on Windows", err)
+        self.assertIn("remain unproved until Windows is modeled", err)
+
+    def test_windows_missing_kit_mentions_replay_prove_kit(self):
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
+            win_compiler = make_compiler(self.tmp / "win-compiler-nokit")
+            got, out, err = self.run_in(self.lib(), "prove", "--compiler", str(win_compiler))
         self.assertNotEqual(got, 0)
         self.assertNotIn("Proved", err)
+        self.assertIn("replay-prove-kit.py", err)
 
-    def test_on_windows_prove_asks_for_no_package_and_no_compiler_first(self):
-        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True), \
-             mock.patch.object(cargo_rattle, "locate_compiler", return_value=None):
-            got, out, err = self.run_in(self.work, "prove")
-        self.assertNotEqual(got, 0)
-        self.assertIn("`prove` is for Linux only", err)
+    def test_windows_shown_maps_backslash_snapshot_paths(self):
+        job = object.__new__(cargo_rattle.Prove)
+        job.unsnapped = [("target/prove/in/sift/", "crates/sift/")]
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
+            mapped = job.shown(r" --> target\prove\in\sift\src\lib.rt:3:1")
+        self.assertIn("crates/sift/src\\lib.rt:3:1", mapped)
 
     def test_check_kit_alone_says_only_that_the_files_are_whole(self):
         got, out, err = self.run_in(self.work, "prove", "--check-kit", "--compiler", str(self.compiler))
@@ -958,6 +971,29 @@ class Hardening(ProveBase):
         with mock.patch.dict("sys.modules", {"fcntl": fake}):
             self.prove_refused(pkg, "another `cargo rattle prove` is running")
         self.assertEqual(self.exec.calls, [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows msvcrt lock check")
+    def test_windows_concurrent_prove_and_clean_are_refused_while_locked(self):
+        pkg = self.two_files()
+        seen = []
+
+        def during_step(n):
+            if n == 1:
+                seen.append(("prove", self.prove(pkg)))
+                seen.append(("clean", self.run_in(pkg, "clean")))
+
+        self.exec.after = during_step
+        status, _, err = self.prove(pkg)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0][1][0], 1)
+        self.assertIn("another `cargo rattle prove` is running", seen[0][1][2])
+        self.assertEqual(seen[1][1][0], 1)
+        self.assertIn("a `cargo rattle prove` is running", seen[1][1][2])
+        # Once prove releases its lock, clean succeeds and deletes target/.
+        clean_code, _, clean_err = self.run_in(pkg, "clean")
+        self.assertEqual(clean_code, 0, clean_err)
+        self.assertFalse((pkg / "target").exists())
 
     def test_the_yes_says_what_it_does_not_say(self):
         pkg = self.two_files()

@@ -66,7 +66,6 @@ def replayed(recipe):
     return steps
 
 
-@unittest.skipUnless(os.name == "posix", "`prove` is for Linux only")
 class Recheck(ProveBase):
     """`--recheck` trusts no result of the kit, so a recipe that does not make each of them again is refused."""
 

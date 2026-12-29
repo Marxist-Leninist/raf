@@ -329,8 +329,17 @@ class StatusTests(ProveBase):
             self.assertIn("unproved  " + path, text)
         self.assertEqual(self.states(), {"app::main": "proved", "app::io::read": "proved"})
         with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
-            self.assertEqual(self.report()["crates"][0]["unproved_files"], files)
-            self.assertEqual(self.proved_count(), 0)
+            win_compiler = make_compiler(self.tmp / "win-compiler-status")
+            make_kit(win_compiler)
+            old_compiler = self.compiler
+            self.compiler = win_compiler
+            try:
+                self.verdict()
+                self.assertEqual(self.report()["crates"][0]["unproved_files"], files)
+                self.assertEqual(self.report()["proof_target"], "x86_64-linux")
+                self.assertGreater(self.proved_count(), 0)
+            finally:
+                self.compiler = old_compiler
 
     def test_status_json_is_readable_on_a_console_that_lacks_a_letter_of_a_path(self):
         write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": "fn main() {}\n"})
@@ -542,28 +551,35 @@ class StatusTests(ProveBase):
         self.assertIn(why, "\n".join(c["why"] for c in report["crates"]))
         return report
 
-    def assert_needs_linux(self):
-        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
-            report, text = self.report(), self.status()
-        self.assertEqual(report["summary"]["proved"] + report["summary"]["proved-up-to"], 0, report)
-        for crate in report["crates"]:
-            self.assertEqual(crate["state"], "unproved", crate)
-            self.assertIn("proofs need Linux", crate["why"])
-        self.assertNotIn("cargo rattle prove", text)
-        self.assertNotIn("record", text)
-
-    def test_on_windows_each_crate_says_that_proofs_need_linux(self):
+    def test_on_windows_unproved_crates_ask_for_prove_and_report_blocked_settings(self):
         write_package(self.dir, {
             "app": {"path": ".", "deps": ["std"]},
             "base": {"path": "base", "deps": ["std"]},
             "odd": {"path": "odd", "deps": ["std"], "axioms": True}}, {
             "src/main.rt": "fn main() {}", "base/src/lib.rt": "pub fn f() {}",
             "odd/src/lib.rt": "pub fn g() {}"})
-        self.assert_needs_linux()
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
+            report, text = self.report(), self.status()
+        self.assertEqual(report["summary"]["proved"] + report["summary"]["proved-up-to"], 0, report)
+        by_name = {c["name"]: c for c in report["crates"]}
+        self.assertIn(cargo_rattle.NOT_PROVED_HERE, by_name["app"]["why"])
+        self.assertIn("list of axiom names", by_name["odd"]["why"])
+        self.assertIn("cargo rattle prove", text)
 
-    def test_on_windows_a_verdict_brought_from_linux_does_not_count(self):
-        self.stand()
-        self.assert_needs_linux()
+    def test_on_windows_a_verdict_from_another_compiler_does_not_count(self):
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
+            win_compiler = make_compiler(self.tmp / "win-compiler-mismatch")
+            make_kit(win_compiler)
+            old_compiler = self.compiler
+            self.compiler = win_compiler
+            try:
+                self.stand()
+                record = self.stored_record()
+                record["compiler_sha256"] = "0" * 64
+                self.keep(record)
+                self.assert_unproved("is not the one that proved it")
+            finally:
+                self.compiler = old_compiler
 
     def test_only_legacy_or_matching_proof_targets_count(self):
         self.stand()

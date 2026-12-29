@@ -16,7 +16,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle build            build the package with its dependencies (no proofs)
                                 (--lib --shared: also a shared object of a library)
   cargo rattle run [-- ARGS]    build the program and run it
-  cargo rattle prove            prove the package with the compiler package's proof kit (Linux only)
+  cargo rattle prove            prove the package with the compiler package's proof kit
   cargo rattle antt-lsp         edit handwritten proofs with the crate's generated modules (Linux only)
   cargo rattle check            check the package and make no program
   cargo rattle try [FOLDER]     how much of a Cargo project builds with Rattle, and what stops the rest
@@ -10698,15 +10698,18 @@ def _outer_lock(project, target, make):
     It lies in the user's folder, so it is still there when somebody removes `target` while a proof runs, and nothing
     here removes it. The folder above TARGET is in its name by its inode too: two containers that share a home folder
     may have two projects at one path."""
-    folder = None if IS_WINDOWS else _record_folder(project, make=make, leaf=PROVE_LOCK_LEAF)[0]
+    folder = _record_folder(project, make=make, leaf=PROVE_LOCK_LEAF)[0]
     if folder is None:
         return None
     try:
         place = os.path.realpath(target)
         above = os.stat(os.path.dirname(place))
         name = hashlib.sha256(json.dumps([place, above.st_dev, above.st_ino]).encode("utf-8")).hexdigest()[:40]
-        flags = os.O_RDWR | os.O_NOFOLLOW | (os.O_CREAT if make else 0)
-        return os.fdopen(os.open(str(folder / name), flags, 0o600), "r+")
+        path = folder / name
+        if is_link(path):
+            return None
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | (os.O_CREAT if make else 0)
+        return os.fdopen(os.open(str(path), flags, 0o600), "r+b")
     except OSError:
         return None
 
@@ -10717,9 +10720,14 @@ def _lock_alone(file):
     if file is None:
         return True
     try:
-        import fcntl
-        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        if os.name == "nt":
+            import msvcrt
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (PermissionError if os.name == "nt" else BlockingIOError):
         return False
     except (ImportError, OSError):
         pass
@@ -11044,9 +11052,7 @@ def status_report(project, target, everything=False, compiler=None):
         # the logic's axioms that a crate below this one accepts (its own, or a dependency's): a verdict
         # that took them in is "proved up to" them, never plain `proved`
         logic_axioms = sorted({ax for b in below for ax in _crate_axioms(crates[b])})
-        if IS_WINDOWS:  # `prove` refuses here, so no reason may send the reader to it
-            state, why = "unproved", "not proved here: proofs need Linux (nothing models Windows)"
-        elif blocked(name):
+        if blocked(name):
             state, why = "unproved", blocked(name)
         elif name in covered:
             why = "covered by the verdict of %s" % ", ".join("`%s`" % p for p in sorted(covered[name]))
@@ -11201,7 +11207,7 @@ def status_text(report):
         out.append("this list of what is assumed may be too short: %d place%s in the source (a macro that holds `extern`, "
                    "or code that was not read; `--all` shows those of dependencies)"
                    % (report["assumptions_may_lack"], "" if report["assumptions_may_lack"] == 1 else "s"))
-    out.append(_STATUS_SCANS + ("" if IS_WINDOWS else _PROVE_ASKS))
+    out.append(_STATUS_SCANS + _PROVE_ASKS)
     if report.get("reused_steps"):
         out.append("the last proof took the results of %d step%s from an earlier run: for a verdict that others "
                    "rely on, run `cargo rattle prove --no-cache`"
@@ -11957,6 +11963,11 @@ class Kit:
         folder = compiler.exe.parent / KIT_FOLDER
         file = folder / "KIT.json"
         if folder.is_symlink() or not file.is_file():
+            if IS_WINDOWS:
+                die("this compiler package has no proof kit (%s is missing), so it cannot prove anything. "
+                    "On Windows, replay the Linux release's proof kit for this compiler with "
+                    "`replay-prove-kit.py --kit LINUX_KIT --compiler %s --out %s` (see %s)"
+                    % (file, compiler.exe, folder, INSTALL_PAGE))
             die("this compiler package has no proof kit (%s is missing), so it cannot prove anything. "
                 "The Linux package of a release, `%s`, brings the kit in its folder `%s/`: "
                 "use the `cargo-rattle` and the `rattle` of that package (%s has the one-line install)"
@@ -12714,8 +12725,6 @@ class Prove:
     walk_inputs = staticmethod(os.walk)
 
     def __init__(self, args):
-        if IS_WINDOWS:  # first, so that no one is asked for a package or a compiler to no end
-            die("`prove` is for Linux only: nothing models Windows, so nothing there is proved")
         self.args = args
         self.quiet = getattr(args, "quiet", False)
         self.verbose = getattr(args, "verbose", False)
@@ -13113,7 +13122,7 @@ class Prove:
                     probe_text, paste_text = _unfold_snippet(accumulated_lib, answer, needs, spec)
                     if probe_text is None:
                         break
-                    probe_lib.write_text(probe_text, encoding="utf-8")
+                    probe_lib.write_text(probe_text, encoding="utf-8", newline="\n")
                     probe_argv = _unfold_probe_argv(argv, self.path(probe_lib), probe_out)
                     command = [str(self.compiler.exe)] + probe_argv
                     status, out_text, err_text = _prove_exec(
@@ -13171,7 +13180,14 @@ class Prove:
         bin_dir.mkdir(parents=True)
         source = self.kit.p("source")
         for name in sorted(os.listdir(source)):
-            os.symlink(source / name, work / name)
+            src, dst = source / name, work / name
+            if IS_WINDOWS or os.name == "nt":
+                if src.is_dir():
+                    shutil.copytree(src, dst)
+                else:
+                    shutil.copyfile(src, dst)
+            else:
+                os.symlink(src, dst)
         for name in ("logic.hashes", "linux_logic.hashes"):
             (bin_dir / "bazel").mkdir(exist_ok=True)
             shutil.copyfile(self.kit.p(name), bin_dir / "bazel" / name)
@@ -13299,7 +13315,7 @@ class Prove:
             # The proofs of the folder are the library's. The program gets the default tactic, which can only
             # find proofs (the checker still checks each one), and no spec: it is proved, and has no contract.
             (target / "proofs").mkdir(parents=True, exist_ok=True)
-            (target / "proofs" / "Lib.antt").write_text(DEFAULT_TACTIC + "\n", encoding="utf-8")
+            (target / "proofs" / "Lib.antt").write_text(DEFAULT_TACTIC + "\n", encoding="utf-8", newline="\n")
         view = copy_module.copy(crate)
         view.folder = target
         view.root = target / crate.root.relative_to(crate.folder)
@@ -13349,6 +13365,8 @@ class Prove:
         """What a step printed, with the paths of the copies as the crate's own."""
         for copy, own in self.unsnapped:
             text = text.replace(copy, own)
+            if IS_WINDOWS and "/" in copy:
+                text = text.replace(copy.replace("/", "\\"), own)
         return text
 
     def antt_files(self, crate):
@@ -13703,35 +13721,54 @@ class Prove:
 
     def take_lock(self):
         """Two commands in one target folder would delete each other's steps and read each other's files."""
-        try:
-            import fcntl
-        except ImportError:  # no `prove` runs where there is none (Windows has nothing to prove with)
-            return
+        if os.name == "nt":
+            import msvcrt
+            lock_busy = PermissionError
+        else:
+            try:
+                import fcntl
+            except ImportError:
+                return
+            lock_busy = BlockingIOError
         self.target.mkdir(parents=True, exist_ok=True)
+        lock_path = self.target / "prove.lock"
         for tries in range(1, _LOCK_TRIES + 1):
             # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
+            if is_link(lock_path):
+                die("%s cannot be used as a lock: it is a symbolic link" % lock_path)
             try:
-                handle = os.open(str(self.target / "prove.lock"),
-                                 os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)  # nor wait for a pipe's reader
+                handle = os.open(str(lock_path),
+                                 os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                                 | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), 0o644)
             except OSError as e:
-                die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
+                die("%s cannot be used as a lock: %s" % (lock_path, e))
             if not stat.S_ISREG(os.fstat(handle).st_mode):
                 os.close(handle)
-                die("%s is not a plain file" % (self.target / "prove.lock"))
-            self.lock = os.fdopen(handle, "w")
+                die("%s is not a plain file" % lock_path)
+            self.lock = os.fdopen(handle, "r+b")
             self.outer_lock = _outer_lock(self.project, self.target, make=True)
             try:
-                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if os.name == "nt":
+                    self.lock.seek(0)
+                    msvcrt.locking(self.lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 if not _lock_alone(self.outer_lock):
-                    raise BlockingIOError
-            except BlockingIOError:
+                    raise lock_busy
+            except lock_busy:
                 self.lock.close()
+                if self.outer_lock is not None:
+                    self.outer_lock.close()
+                self.lock = self.outer_lock = None
                 die("another `cargo rattle prove` is running with %s as its target folder: wait for it, or "
                     "name another folder with --target-dir" % self.target)
             except OSError as e:
                 self.lock.close()
+                if self.outer_lock is not None:
+                    self.outer_lock.close()
+                self.lock = self.outer_lock = None
                 die("%s cannot be locked: %s: name a folder on a local disk with --target-dir"
-                    % (self.target / "prove.lock", e.strerror or e))
+                    % (lock_path, e.strerror or e))
             if self.holds_lock():
                 return
             if self.outer_lock is not None and tries == _LOCK_TRIES:
@@ -13747,7 +13784,7 @@ class Prove:
                 self.outer_lock.close()
         self.lock = self.outer_lock = None
         die("%s was removed and made again every time it was locked, or this file system gives other numbers for its name than for "
-            "the open file: stop what removes it, or name a folder on a local disk with --target-dir" % (self.target / "prove.lock"))
+            "the open file: stop what removes it, or name a folder on a local disk with --target-dir" % lock_path)
 
     def holds_lock(self):
         """Whether the lock file is still the one that this run holds. Somebody may remove it (`clean` does), and then
@@ -13980,6 +14017,10 @@ class Prove:
               "logic and the standard library's proofs, which are %s. It says that the code meets its "
               "contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them." % what,
               file=sys.stderr)
+        if IS_WINDOWS:
+            print("note: this proof ran natively on Windows and proved the contracts and %s verdict; "
+                  "Windows `.exe` binaries from `build`/`run` remain unproved until Windows is modeled."
+                  % PROOF_TARGET, file=sys.stderr)
         if source_dialect(self.project.folder) == "rust":
             print(RUST_DIALECT_NOTE, file=sys.stderr)
         self.tests_not_run, self.tests_may_be_more = _tests_not_run(self.project)
@@ -17229,7 +17270,7 @@ _WATCH_STATUS = re.compile(r"^\s+(Compiling|Checking|Finished|Running|Proving|Li
 
 def not_checked_note():
     """The last line of every check: what it was, and which command proves."""
-    return NOT_CHECKED + "; `cargo rattle prove` proves them%s." % (", on Linux only" if IS_WINDOWS else "")
+    return NOT_CHECKED + "; `cargo rattle prove` proves them."
 
 
 class CheckResult:
@@ -18183,8 +18224,6 @@ class Watch:
         """Between two looks: start the proof when you have been quiet, and show what a command that ran beside us ended with."""
         if self.prove_at is not None and self.clock() >= self.prove_at and self.result and self.result.ok:
             self.prove_at = None
-            if IS_WINDOWS:
-                return
             phase = self.phases["prove"] = _Phase("prove", self._command("prove", "--message-format", "json"),
                                                   self.folder, 3600).start()
             self.proof = {"state": "proving"}
@@ -18338,11 +18377,10 @@ class Watch:
                     text += "  changed since the proof: %s%s" % (", ".join(names[:5]), " and %d more" % (len(names) - 5) if len(names) > 5 else "")
                 else:
                     text += "  %s" % (_plain(s.get("why") or "") or "the files changed since the proof")
-            elif s["unproved"] and (IS_WINDOWS or not s.get("why") or s["why"].startswith(NOT_PROVED_HERE)):
+            elif s["unproved"] and (not s.get("why") or s["why"].startswith(NOT_PROVED_HERE)):
                 one = s["unproved"] == 1
-                text += "  %d function%s a contract that no proof covers; `cargo rattle prove` proves %s%s" % (
-                    s["unproved"], " states" if one else "s state", "it" if one else "them",
-                    " (Linux only)" if IS_WINDOWS else "")
+                text += "  %d function%s a contract that no proof covers; `cargo rattle prove` proves %s" % (
+                    s["unproved"], " states" if one else "s state", "it" if one else "them")
             else:  # `prove` may have said yes and still not cover this, a library alone for one: what `status` says
                 text += "  " + (_plain(s.get("why") or "") or "`cargo rattle status` says what is open")
             return text
@@ -18489,7 +18527,7 @@ def watch_flags(p):
                    "(stopped after %d seconds, or by your next save)" % _RUN_LIMIT)
     p.add_argument("--test", action="store_true", help="after a check with no error, run `cargo rattle test`")
     p.add_argument("--prove", action="store_true", help="after a check with no error and %d quiet seconds, run "
-                   "`cargo rattle prove` beside the watch (Linux only); a save stops it" % _PROVE_AFTER)
+                   "`cargo rattle prove` beside the watch; a save stops it" % _PROVE_AFTER)
     p.add_argument("--prove-after", type=float, metavar="SECONDS", help=argparse.SUPPRESS)
     p.add_argument("--errors", type=int, metavar="N", default=_WATCH_ERRORS,
                    help="show N errors in full (default: %(default)s); the others are counted")
@@ -18802,40 +18840,51 @@ def cmd_clean(args):
     # folder itself may be one, and then only the link is removed.
     guard(project, doomed.parent)
     held = [] if args.release else _locks_of_a_proof(project, target)
-    if not all(map(_lock_alone, held)):
-        die("a `cargo rattle prove` is running with %s as its target folder: wait for it, or stop it" % target)
-    if not os.path.lexists(doomed):
+    try:
+        if not all(map(_lock_alone, held)):
+            die("a `cargo rattle prove` is running with %s as its target folder: wait for it, or stop it" % target)
+        # On Windows an open handle inside `target/` stops `rmtree` from deleting `prove.lock`; release it once the
+        # outer lock is held so no new `prove` can start while `target/` is removed.
+        if os.name == "nt" and len(held) > 1 and held[-1] is not None:
+            held.pop().close()
+        if not os.path.lexists(doomed):
+            if not args.release:
+                _forget_proof_cache(project)
+            say("Removed", "0 files", False)
+            return
+        files, size = 0, 0
+        if is_link(doomed) or not doomed.is_dir():
+            if is_link(doomed):
+                remove_link(doomed)
+            else:
+                doomed.unlink()
+        else:
+            drop_links_below(doomed)  # a link inside is removed itself, and nothing is read or deleted through it
+            for path in doomed.rglob("*"):
+                if path.is_file():
+                    files += 1
+                    size += path.stat().st_size
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(doomed, onexc=_make_writable)
+            else:
+                shutil.rmtree(doomed, onerror=_make_writable)
         if not args.release:
             _forget_proof_cache(project)
-        say("Removed", "0 files", False)
-        return
-    files, size = 0, 0
-    if is_link(doomed) or not doomed.is_dir():
-        if is_link(doomed):
-            remove_link(doomed)
-        else:
-            doomed.unlink()
-    else:
-        drop_links_below(doomed)  # a link inside is removed itself, and nothing is read or deleted through it
-        for path in doomed.rglob("*"):
-            if path.is_file():
-                files += 1
-                size += path.stat().st_size
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(doomed, onexc=_make_writable)
-        else:
-            shutil.rmtree(doomed, onerror=_make_writable)
-    if not args.release:
-        _forget_proof_cache(project)
-    say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
+        say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
+    finally:
+        for file in held:
+            if file is not None:
+                file.close()
 
 
 def _locks_of_a_proof(project, target):
     """The files that a `prove` with the target folder TARGET locks, opened, as far as there are any."""
     held = [_outer_lock(project, target, make=False)]
+    lock_path = target / "prove.lock"
     try:
-        if not IS_WINDOWS and not is_link(target):
-            held.append(os.fdopen(os.open(str(target / "prove.lock"), os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK), "r+"))
+        if not is_link(target) and not is_link(lock_path):
+            flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+            held.append(os.fdopen(os.open(str(lock_path), flags), "r+b"))
     except OSError:
         pass
     return held
@@ -19003,15 +19052,19 @@ def _doctor_check_prove_kit(compiler, quick=False):
     times that an earlier full check sealed (see `_KitSeal`). `doctor` is the place that asks what is in the files
     now, so it reads and hashes every file (about 2.4 s for the 10,838 files of a package, with 4 processors). Only
     `--quick` takes the seal, and then it says so, and does not say that the files were read."""
-    if IS_WINDOWS:
-        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX
     if compiler is None:
         return "skip", "Proof kit", "no compiler", None
+    if IS_WINDOWS:
+        kit_folder = compiler.exe.parent / KIT_FOLDER
+        if not kit_folder.is_symlink() and not (kit_folder / "KIT.json").is_file():
+            return ("skip", "Proof kit", "no proof kit beside %s (optional on Windows)" % compiler.exe.name,
+                    "replay a Linux release proof kit with `replay-prove-kit.py` to run `cargo rattle prove` on Windows")
     try:
         kit = Kit.load(compiler, sealed=quick)
     except SystemExit as e:  # die() has the reason: a file missing, another compiler, a changed file
-        return ("error", "Proof kit", unprefixed(str(e)),
-                "use the cargo-rattle and the rattle of one Linux package from %s" % _INSTALL_URL)
+        remedy = ("replay the proof kit for this Windows compiler with `replay-prove-kit.py` (see %s)" % _INSTALL_URL
+                  if IS_WINDOWS else "use the cargo-rattle and the rattle of one Linux package from %s" % _INSTALL_URL)
+        return ("error", "Proof kit", unprefixed(str(e)), remedy)
     except OSError as e:
         return "error", "Proof kit", str(e), "unpack the package again from %s" % _INSTALL_URL
     if kit.by_seal:
@@ -19237,8 +19290,8 @@ def _doctor_trial(compiler):
                        % args[0])
                 return [("error", "Trial build", "%s: %s" % (what, said), fix), skipped]
         build = ("ok", "Trial build", "a new package built and ran", None)
-        if IS_WINDOWS:
-            return [build, ("skip", "Trial proof", "proofs need Linux (see Proof kit)", None)]
+        if IS_WINDOWS and not (compiler.exe.parent / KIT_FOLDER / "KIT.json").is_file():
+            return [build, ("skip", "Trial proof", "no proof kit beside compiler (see Proof kit)", None)]
         status, said, _, seconds = _doctor_step(["prove"], package, compiler)
         if status == 0:
             return [build, ("ok", "Trial proof", "a new package was proved in %.0f s" % seconds, None)]
@@ -23641,7 +23694,7 @@ def main():
     p.set_defaults(fn=cmd_antt_lsp, no_values=True, quiet=True, offline=True)
 
     p = sub.add_parser(
-        "prove", help="prove the package: its contracts, with the compiler package's proof kit (Linux only)",
+        "prove", help="prove the package: its contracts, with the compiler package's proof kit",
         description="Check the contracts and proofs of the package and of the crates it needs, in "
                     "the right order, with the steps that the Bazel rules run, and the standard "
                     "library's results from the proof kit (the `prove/` folder of the compiler "

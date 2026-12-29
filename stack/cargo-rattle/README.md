@@ -11,7 +11,7 @@ $ cargo rattle new NAME         # start a package in a new folder (init: in this
 $ cargo rattle import-bazel     # make Rattle.json from a Bazel project's BUILD files
 $ cargo rattle run [-- ARGS]    # build the program with its dependencies, and run it
 $ cargo rattle build            # build, with no proofs (also: check, clean)
-$ cargo rattle prove            # prove the package's contracts, with the compiler package's proof kit (Linux only)
+$ cargo rattle prove            # prove the package's contracts, with the compiler package's proof kit
 $ cargo rattle pack [FOLDER]    # make NAME-VERSION.zip; print its sha256
 $ cargo rattle add URL          # download, check sha256, write the dependency entry
 $ cargo rattle add NAME[@VERSION]    # write the entry that the index has for a package
