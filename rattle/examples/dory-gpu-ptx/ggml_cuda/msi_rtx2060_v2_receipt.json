@@ -1,0 +1,1397 @@
+{
+  "timestamp_utc": "2026-12-29T03:23:42Z",
+  "ptxas_sm75_v": "ptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function 'raf_ggml_gated_residual' for 'sm_75'\nptxas info    : Function properties for raf_ggml_gated_residual\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 14 registers, used 0 barriers, 392 bytes cmem[0]\nptxas info    : Compile time = 0.000 ms\nptxas info    : Compiling entry function 'raf_ggml_rmsnorm_scale_bias' for 'sm_75'\nptxas info    : Function properties for raf_ggml_rmsnorm_scale_bias\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 32 registers, used 1 barriers, 400 bytes cmem[0]\nptxas info    : Compile time = 0.000 ms\nptxas info    : Compiling entry function 'raf_ggml_q8_0_dp4a_2row' for 'sm_75'\nptxas info    : Function properties for raf_ggml_q8_0_dp4a_2row\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 37 registers, used 0 barriers, 384 bytes cmem[0]\nptxas info    : Compile time = 0.000 ms\nptxas info    : Compiling entry function 'raf_ggml_q8_0_dp4a_1row_4w' for 'sm_75'\nptxas info    : Function properties for raf_ggml_q8_0_dp4a_1row_4w\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 20 registers, used 1 barriers, 384 bytes cmem[0]\nptxas info    : Compile time = 0.000 ms\nptxas info    : Compiling entry function 'raf_ggml_q6k_dp4a_2row' for 'sm_75'\nptxas info    : Function properties for raf_ggml_q6k_dp4a_2row\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 50 registers, used 0 barriers, 384 bytes cmem[0]\nptxas info    : Compile time = 0.000 ms\nptxas info    : Compiling entry function 'raf_ggml_q6k_dp4a_1row_4w' for 'sm_75'\nptxas info    : Function properties for raf_ggml_q6k_dp4a_1row_4w\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 42 registers, used 1 barriers, 384 bytes cmem[0]\nptxas info    : Compile time = 0.000 ms",
+  "gpu_initial": {
+    "mem_used_mib": 0,
+    "mem_free_mib": 5955,
+    "temp_c": 56,
+    "util_pct": 0,
+    "clk_gr": 300,
+    "clk_mem": 405
+  },
+  "stock_ggml_cuda_sha256": "db3a192eaf6cbe18b818c554a05f3653263c15fe4b8b2cb76ed21d55c5398fc6",
+  "raf_v2_ggml_cuda_sha256": "93c1aa717ffe4dc638679cd31e2af85e921c7e4410f370f1e84edbaa7ead5e5f",
+  "q6_model_bytes": 3429642176,
+  "q7_model_bytes": 3772255168,
+  "parity": {
+    "Q6_B_v2_auto_vs_Q6_A1": {
+      "exact_match": false,
+      "first_diff_char": 48,
+      "len_a": 509,
+      "len_b": 496,
+      "a_ctx": " all 12 hybrid Mamba2/GQA blocks resident in VRAM,",
+      "b_ctx": " all 12 hybrid blocks resident in VRAM, eliminatin"
+    },
+    "Q6_B_v2_1row_vs_Q6_A1": {
+      "exact_match": true,
+      "first_diff_char": -1,
+      "len_a": 509,
+      "len_b": 509
+    },
+    "Q6_B_v2_2row_vs_Q6_A1": {
+      "exact_match": false,
+      "first_diff_char": 48,
+      "len_a": 509,
+      "len_b": 496,
+      "a_ctx": " all 12 hybrid Mamba2/GQA blocks resident in VRAM,",
+      "b_ctx": " all 12 hybrid blocks resident in VRAM, eliminatin"
+    },
+    "Q6_A2_stock_vs_Q6_A1": {
+      "exact_match": true,
+      "first_diff_char": -1,
+      "len_a": 509,
+      "len_b": 509
+    },
+    "Q7_B_v2_auto_vs_Q7_A1": {
+      "exact_match": true,
+      "first_diff_char": -1,
+      "len_a": 536,
+      "len_b": 536
+    },
+    "Q7_B_v2_1row_vs_Q7_A1": {
+      "exact_match": false,
+      "first_diff_char": 411,
+      "len_a": 536,
+      "len_b": 537,
+      "a_ctx": " each of the 4 loop iterations.\n4. Together, these",
+      "b_ctx": " each of the 4 recurrent passes.\n4. Together, thes"
+    },
+    "Q7_B_v2_q6k_vs_Q7_A1": {
+      "exact_match": false,
+      "first_diff_char": 402,
+      "len_a": 536,
+      "len_b": 534,
+      "a_ctx": "elerating each of the 4 loop iterations.\n4. Togeth",
+      "b_ctx": "elerating each 4-pass loop iteration.\n4. Together,"
+    },
+    "Q7_B_v2_q8_vs_Q7_A1": {
+      "exact_match": false,
+      "first_diff_char": 48,
+      "len_a": 536,
+      "len_b": 481,
+      "a_ctx": " all 12 hybrid Mamba2/GQA blocks resident in VRAM,",
+      "b_ctx": " all 12 hybrid blocks resident in VRAM, eliminatin"
+    },
+    "Q7_A2_stock_vs_Q7_A1": {
+      "exact_match": true,
+      "first_diff_char": -1,
+      "len_a": 536,
+      "len_b": 536
+    }
+  },
+  "elapsed_s": 372.1,
+  "promoted_ggml_cuda_sha256": "93c1aa717ffe4dc638679cd31e2af85e921c7e4410f370f1e84edbaa7ead5e5f",
+  "rollback_ggml_cuda_path": "D:\\SG\\agy-dory-raf-mmvq-20261229\\rollback\\ggml-cuda.dll.orig-db3a192e",
+  "rollback_ggml_cuda_sha256": "db3a192eaf6cbe18b818c554a05f3653263c15fe4b8b2cb76ed21d55c5398fc6",
+  "configs": {
+    "Q6_old_spilled": {
+      "name": "Q6_old_spilled",
+      "model": "Nemotron-Labs-Dory2.0-4B-Q6_K.gguf",
+      "extra_env": {},
+      "extra_args": [
+        "--gpu-layers",
+        "46",
+        "--batch-size",
+        "64",
+        "--ubatch-size",
+        "64",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0"
+      ],
+      "load_s": 4.418,
+      "gpu_loaded": {
+        "mem_used_mib": 5067,
+        "mem_free_mib": 889,
+        "temp_c": 57,
+        "util_pct": 13,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 5191,
+        "mem_free_mib": 765,
+        "temp_c": 69,
+        "util_pct": 57,
+        "clk_gr": 1860,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 16.617,
+      "mean_decode_tps": 16.617,
+      "median_prompt_tps": 270.73,
+      "median_ttft_s": 3.206,
+      "first_output_sha256": "a3439b307c487170",
+      "all_run_shas": [
+        "a3439b307c487170",
+        "a3439b307c487170"
+      ],
+      "raf_log_lines": [],
+      "graph_lines": [
+        "\u001b[34m0.05.058.800\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.16.037.983\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        134",
+        "\u001b[34m0.26.757.731\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 149 |    graphs reused =        268"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 3.3413,
+          "total_s": 10.9789,
+          "text_sha256": "a3439b307c487170",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 3307.101,
+            "prompt_per_token_ms": 3.845466279069768,
+            "prompt_per_second": 260.04648784539694,
+            "predicted_n": 128,
+            "predicted_ms": 7637.304,
+            "predicted_per_token_ms": 60.136251968503935,
+            "predicted_per_second": 16.628904650122607
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 3.0702,
+          "total_s": 10.7191,
+          "text_sha256": "a3439b307c487170",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 3055.919,
+            "prompt_per_token_ms": 3.5533941860465115,
+            "prompt_per_second": 281.42107169725375,
+            "predicted_n": 128,
+            "predicted_ms": 7648.61,
+            "predicted_per_token_ms": 60.22527559055118,
+            "predicted_per_second": 16.604324184394287
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during the 4-pass recurrent loop.\n2. Per-loop KV cache quantization (f16 \u2192 q8_0 \u2192 q4_0) shrinks the memory footprint and"
+    },
+    "Q6_A1_stock": {
+      "name": "Q6_A1_stock",
+      "model": "Nemotron-Labs-Dory2.0-4B-Q6_K.gguf",
+      "extra_env": {},
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "512",
+        "--ubatch-size",
+        "512",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 4.179,
+      "gpu_loaded": {
+        "mem_used_mib": 4549,
+        "mem_free_mib": 1407,
+        "temp_c": 63,
+        "util_pct": 15,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4615,
+        "mem_free_mib": 1341,
+        "temp_c": 73,
+        "util_pct": 98,
+        "clk_gr": 1845,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 23.094,
+      "mean_decode_tps": 23.047,
+      "median_prompt_tps": 526.24,
+      "median_ttft_s": 1.662,
+      "first_output_sha256": "12c001dd08683093",
+      "all_run_shas": [
+        "12c001dd08683093",
+        "12c001dd08683093",
+        "12c001dd08683093"
+      ],
+      "raf_log_lines": [],
+      "graph_lines": [
+        "\u001b[34m0.04.812.875\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.11.993.638\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        125",
+        "\u001b[34m0.19.099.582\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 136 |    graphs reused =        250",
+        "\u001b[34m0.26.260.059\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 267 |    graphs reused =        375"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.7326,
+          "total_s": 7.1805,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1675.366,
+            "prompt_per_token_ms": 1.9481,
+            "prompt_per_second": 513.3206714234382,
+            "predicted_n": 127,
+            "predicted_ms": 5447.635,
+            "predicted_per_token_ms": 43.235198412698416,
+            "predicted_per_second": 23.129302899331545
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.6493,
+          "total_s": 7.1055,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1626.442,
+            "prompt_per_token_ms": 1.8912116279069768,
+            "prompt_per_second": 528.7615543622214,
+            "predicted_n": 127,
+            "predicted_ms": 5456.037,
+            "predicted_per_token_ms": 43.301880952380955,
+            "predicted_per_second": 23.09368503182805
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.6619,
+          "total_s": 7.16,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1634.233,
+            "prompt_per_token_ms": 1.900270930232558,
+            "prompt_per_second": 526.2407502479756,
+            "predicted_n": 127,
+            "predicted_ms": 5497.899,
+            "predicted_per_token_ms": 43.63411904761905,
+            "predicted_per_second": 22.91784552608187
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during inference.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) reduces memory bandwidth and storage pressure acro"
+    },
+    "Q6_B_v2_auto": {
+      "name": "Q6_B_v2_auto",
+      "model": "Nemotron-Labs-Dory2.0-4B-Q6_K.gguf",
+      "extra_env": {
+        "GGML_CUDA_RAF_MMVQ": "1",
+        "GGML_CUDA_RAF_MMVQ_MODE": "auto",
+        "GGML_CUDA_RAF_MMVQ_LOG": "1"
+      },
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "512",
+        "--ubatch-size",
+        "512",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 9.604,
+      "gpu_loaded": {
+        "mem_used_mib": 4549,
+        "mem_free_mib": 1407,
+        "temp_c": 64,
+        "util_pct": 17,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4615,
+        "mem_free_mib": 1341,
+        "temp_c": 73,
+        "util_pct": 97,
+        "clk_gr": 1845,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 24.182,
+      "mean_decode_tps": 24.161,
+      "median_prompt_tps": 518.33,
+      "median_ttft_s": 1.701,
+      "first_output_sha256": "3f3fc463d0166d86",
+      "all_run_shas": [
+        "3f3fc463d0166d86",
+        "3f3fc463d0166d86",
+        "3f3fc463d0166d86"
+      ],
+      "raf_log_lines": [
+        "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=d3de55a42938db2f912f3aa3fd3f0911ce5643a8cc5dd732db22f57738637f26, mode=0)",
+        "RAF_MMVQ: Q6_K_2r launches=1 (nrows=131072 nb=12 cap=0)",
+        "RAF_MMVQ: Q8_0_1r launches=1 (nrows=256 nb=96 cap=0)",
+        "RAF_MMVQ: Q6_K_1r launches=100 (nrows=3072 nb=48 cap=0)",
+        "RAF_MMVQ: Q8_0_1r launches=100 (nrows=256 nb=96 cap=0)"
+      ],
+      "graph_lines": [
+        "\u001b[34m0.05.587.471\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.12.029.295\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        114",
+        "\u001b[34m0.18.469.303\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 125 |    graphs reused =        228",
+        "\u001b[34m0.25.013.190\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 245 |    graphs reused =        342"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.7012,
+          "total_s": 6.4414,
+          "text_sha256": "3f3fc463d0166d86",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1637.174,
+            "prompt_per_token_ms": 1.9036906976744186,
+            "prompt_per_second": 525.2954175915328,
+            "predicted_n": 116,
+            "predicted_ms": 4739.949,
+            "predicted_per_token_ms": 41.21694782608695,
+            "predicted_per_second": 24.26186442090411
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.6839,
+          "total_s": 6.4398,
+          "text_sha256": "3f3fc463d0166d86",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1659.164,
+            "prompt_per_token_ms": 1.929260465116279,
+            "prompt_per_second": 518.3333293152456,
+            "predicted_n": 116,
+            "predicted_ms": 4755.508,
+            "predicted_per_token_ms": 41.35224347826087,
+            "predicted_per_second": 24.18248481550236
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.7589,
+          "total_s": 6.5432,
+          "text_sha256": "3f3fc463d0166d86",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1733.849,
+            "prompt_per_token_ms": 2.0161034883720927,
+            "prompt_per_second": 496.0062842842716,
+            "predicted_n": 116,
+            "predicted_ms": 4784.107,
+            "predicted_per_token_ms": 41.60093043478261,
+            "predicted_per_second": 24.03792390094954
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid blocks resident in VRAM, eliminating costly PCIe round-trips during inference.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) reduces memory bandwidth and storage pressure across the four"
+    },
+    "Q6_B_v2_1row": {
+      "name": "Q6_B_v2_1row",
+      "model": "Nemotron-Labs-Dory2.0-4B-Q6_K.gguf",
+      "extra_env": {
+        "GGML_CUDA_RAF_MMVQ": "1",
+        "GGML_CUDA_RAF_MMVQ_MODE": "1row",
+        "GGML_CUDA_RAF_MMVQ_LOG": "1"
+      },
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "512",
+        "--ubatch-size",
+        "512",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 4.299,
+      "gpu_loaded": {
+        "mem_used_mib": 4549,
+        "mem_free_mib": 1407,
+        "temp_c": 66,
+        "util_pct": 14,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4615,
+        "mem_free_mib": 1341,
+        "temp_c": 74,
+        "util_pct": 86,
+        "clk_gr": 1860,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 22.6,
+      "mean_decode_tps": 21.215,
+      "median_prompt_tps": 500.94,
+      "median_ttft_s": 1.77,
+      "first_output_sha256": "12c001dd08683093",
+      "all_run_shas": [
+        "12c001dd08683093",
+        "12c001dd08683093",
+        "12c001dd08683093"
+      ],
+      "raf_log_lines": [
+        "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=d3de55a42938db2f912f3aa3fd3f0911ce5643a8cc5dd732db22f57738637f26, mode=1)",
+        "RAF_MMVQ: Q6_K_1r launches=1 (nrows=131072 nb=12 cap=0)",
+        "RAF_MMVQ: Q8_0_1r launches=1 (nrows=256 nb=96 cap=0)",
+        "RAF_MMVQ: Q6_K_1r launches=100 (nrows=3072 nb=48 cap=0)",
+        "RAF_MMVQ: Q8_0_1r launches=100 (nrows=256 nb=96 cap=0)"
+      ],
+      "graph_lines": [
+        "\u001b[34m0.04.890.834\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.12.193.930\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        125",
+        "\u001b[34m0.19.485.612\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 136 |    graphs reused =        250",
+        "\u001b[34m0.28.186.977\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 267 |    graphs reused =        375"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.7695,
+          "total_s": 7.3029,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1716.763,
+            "prompt_per_token_ms": 1.9962360465116278,
+            "prompt_per_second": 500.94276262943697,
+            "predicted_n": 127,
+            "predicted_ms": 5533.117,
+            "predicted_per_token_ms": 43.913626984126985,
+            "predicted_per_second": 22.77197463924945
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.7157,
+          "total_s": 7.2911,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1683.346,
+            "prompt_per_token_ms": 1.9573790697674418,
+            "prompt_per_second": 510.88724480885094,
+            "predicted_n": 127,
+            "predicted_ms": 5575.136,
+            "predicted_per_token_ms": 44.24711111111112,
+            "predicted_per_second": 22.60034553417172
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.8057,
+          "total_s": 8.7011,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1776.403,
+            "prompt_per_token_ms": 2.06558488372093,
+            "prompt_per_second": 484.1243794341712,
+            "predicted_n": 127,
+            "predicted_ms": 6895.298,
+            "predicted_per_token_ms": 54.7245873015873,
+            "predicted_per_second": 18.27332190718951
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during inference.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) reduces memory bandwidth and storage pressure acro"
+    },
+    "Q6_B_v2_2row": {
+      "name": "Q6_B_v2_2row",
+      "model": "Nemotron-Labs-Dory2.0-4B-Q6_K.gguf",
+      "extra_env": {
+        "GGML_CUDA_RAF_MMVQ": "1",
+        "GGML_CUDA_RAF_MMVQ_MODE": "2row",
+        "GGML_CUDA_RAF_MMVQ_LOG": "1"
+      },
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "512",
+        "--ubatch-size",
+        "512",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 4.245,
+      "gpu_loaded": {
+        "mem_used_mib": 4549,
+        "mem_free_mib": 1407,
+        "temp_c": 67,
+        "util_pct": 15,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4615,
+        "mem_free_mib": 1341,
+        "temp_c": 75,
+        "util_pct": 98,
+        "clk_gr": 1860,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 24.167,
+      "mean_decode_tps": 24.157,
+      "median_prompt_tps": 515.12,
+      "median_ttft_s": 1.692,
+      "first_output_sha256": "3f3fc463d0166d86",
+      "all_run_shas": [
+        "3f3fc463d0166d86",
+        "3f3fc463d0166d86",
+        "3f3fc463d0166d86"
+      ],
+      "raf_log_lines": [
+        "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=d3de55a42938db2f912f3aa3fd3f0911ce5643a8cc5dd732db22f57738637f26, mode=2)",
+        "RAF_MMVQ: Q6_K_2r launches=1 (nrows=131072 nb=12 cap=0)",
+        "RAF_MMVQ: Q8_0_2r launches=1 (nrows=256 nb=96 cap=0)",
+        "RAF_MMVQ: Q6_K_2r launches=100 (nrows=3072 nb=48 cap=0)",
+        "RAF_MMVQ: Q8_0_2r launches=100 (nrows=256 nb=96 cap=0)"
+      ],
+      "graph_lines": [
+        "\u001b[34m0.04.818.931\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.11.339.652\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        114",
+        "\u001b[34m0.17.780.015\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 125 |    graphs reused =        228",
+        "\u001b[34m0.24.231.282\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 245 |    graphs reused =        342"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.745,
+          "total_s": 6.5205,
+          "text_sha256": "3f3fc463d0166d86",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1683.616,
+            "prompt_per_token_ms": 1.9576930232558138,
+            "prompt_per_second": 510.8053142759394,
+            "predicted_n": 116,
+            "predicted_ms": 4774.982,
+            "predicted_per_token_ms": 41.52158260869565,
+            "predicted_per_second": 24.083860420835094
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.6914,
+          "total_s": 6.4395,
+          "text_sha256": "3f3fc463d0166d86",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1669.5,
+            "prompt_per_token_ms": 1.9412790697674418,
+            "prompt_per_second": 515.1242887091944,
+            "predicted_n": 116,
+            "predicted_ms": 4748.08,
+            "predicted_per_token_ms": 41.287652173913045,
+            "predicted_per_second": 24.220316422638202
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.692,
+          "total_s": 6.4509,
+          "text_sha256": "3f3fc463d0166d86",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1662.522,
+            "prompt_per_token_ms": 1.9331651162790697,
+            "prompt_per_second": 517.2863877891541,
+            "predicted_n": 116,
+            "predicted_ms": 4758.648,
+            "predicted_per_token_ms": 41.379547826086956,
+            "predicted_per_second": 24.16652797181048
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid blocks resident in VRAM, eliminating costly PCIe round-trips during inference.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) reduces memory bandwidth and storage pressure across the four"
+    },
+    "Q6_A2_stock": {
+      "name": "Q6_A2_stock",
+      "model": "Nemotron-Labs-Dory2.0-4B-Q6_K.gguf",
+      "extra_env": {},
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "512",
+        "--ubatch-size",
+        "512",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 5.286,
+      "gpu_loaded": {
+        "mem_used_mib": 4549,
+        "mem_free_mib": 1407,
+        "temp_c": 67,
+        "util_pct": 6,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4615,
+        "mem_free_mib": 1341,
+        "temp_c": 75,
+        "util_pct": 79,
+        "clk_gr": 1860,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 21.151,
+      "mean_decode_tps": 21.012,
+      "median_prompt_tps": 443.51,
+      "median_ttft_s": 1.967,
+      "first_output_sha256": "12c001dd08683093",
+      "all_run_shas": [
+        "12c001dd08683093",
+        "12c001dd08683093",
+        "12c001dd08683093"
+      ],
+      "raf_log_lines": [],
+      "graph_lines": [
+        "\u001b[34m0.05.791.227\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.13.697.914\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        125",
+        "\u001b[34m0.21.438.726\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 136 |    graphs reused =        250",
+        "\u001b[34m0.29.736.431\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 267 |    graphs reused =        375"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.9488,
+          "total_s": 7.9068,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1910.855,
+            "prompt_per_token_ms": 2.2219244186046514,
+            "prompt_per_second": 450.0603133152437,
+            "predicted_n": 127,
+            "predicted_ms": 5957.252,
+            "predicted_per_token_ms": 47.27977777777778,
+            "predicted_per_second": 21.150691627616222
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.9667,
+          "total_s": 7.7402,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1939.066,
+            "prompt_per_token_ms": 2.2547279069767443,
+            "prompt_per_second": 443.51249519098366,
+            "predicted_n": 127,
+            "predicted_ms": 5772.867,
+            "predicted_per_token_ms": 45.816404761904764,
+            "predicted_per_second": 21.826243355337997
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 2.0152,
+          "total_s": 8.2976,
+          "text_sha256": "12c001dd08683093",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1984.41,
+            "prompt_per_token_ms": 2.307453488372093,
+            "prompt_per_second": 433.378182935986,
+            "predicted_n": 127,
+            "predicted_ms": 6281.689,
+            "predicted_per_token_ms": 49.85467460317461,
+            "predicted_per_second": 20.0582996070006
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during inference.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) reduces memory bandwidth and storage pressure acro"
+    },
+    "Q7_A1_stock": {
+      "name": "Q7_A1_stock",
+      "model": "Dory2.0-4B-Q7_K_M.gguf",
+      "extra_env": {},
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "256",
+        "--ubatch-size",
+        "256",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 9.364,
+      "gpu_loaded": {
+        "mem_used_mib": 4813,
+        "mem_free_mib": 1143,
+        "temp_c": 68,
+        "util_pct": 12,
+        "clk_gr": 1185,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4875,
+        "mem_free_mib": 1081,
+        "temp_c": 78,
+        "util_pct": 98,
+        "clk_gr": 1830,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 21.746,
+      "mean_decode_tps": 21.786,
+      "median_prompt_tps": 490.09,
+      "median_ttft_s": 1.781,
+      "first_output_sha256": "9040c08836061fea",
+      "all_run_shas": [
+        "9040c08836061fea",
+        "9040c08836061fea",
+        "9040c08836061fea"
+      ],
+      "raf_log_lines": [],
+      "graph_lines": [
+        "\u001b[34m0.09.939.531\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.17.965.241\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        126",
+        "\u001b[34m0.25.482.249\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 139 |    graphs reused =        252",
+        "\u001b[34m0.33.104.220\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 273 |    graphs reused =        378"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 2.1353,
+          "total_s": 8.025,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 2077.847,
+            "prompt_per_token_ms": 2.416101162790698,
+            "prompt_per_second": 413.8899543614135,
+            "predicted_n": 128,
+            "predicted_ms": 5889.537,
+            "predicted_per_token_ms": 46.374307086614174,
+            "predicted_per_second": 21.563664512167932
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.7558,
+          "total_s": 7.5166,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1741.892,
+            "prompt_per_token_ms": 2.0254558139534886,
+            "prompt_per_second": 493.71602831863277,
+            "predicted_n": 128,
+            "predicted_ms": 5760.515,
+            "predicted_per_token_ms": 45.35838582677166,
+            "predicted_per_second": 22.046639927159287
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.7812,
+          "total_s": 7.6214,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1754.765,
+            "prompt_per_token_ms": 2.040424418604651,
+            "prompt_per_second": 490.0941151664183,
+            "predicted_n": 128,
+            "predicted_ms": 5840.056,
+            "predicted_per_token_ms": 45.98469291338582,
+            "predicted_per_second": 21.74636681566067
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during the 4-pass recurrent loop.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) shrinks the cached state per pass,"
+    },
+    "Q7_B_v2_auto": {
+      "name": "Q7_B_v2_auto",
+      "model": "Dory2.0-4B-Q7_K_M.gguf",
+      "extra_env": {
+        "GGML_CUDA_RAF_MMVQ": "1",
+        "GGML_CUDA_RAF_MMVQ_MODE": "auto",
+        "GGML_CUDA_RAF_MMVQ_LOG": "1"
+      },
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "256",
+        "--ubatch-size",
+        "256",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 5.246,
+      "gpu_loaded": {
+        "mem_used_mib": 4813,
+        "mem_free_mib": 1143,
+        "temp_c": 70,
+        "util_pct": 14,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4875,
+        "mem_free_mib": 1081,
+        "temp_c": 78,
+        "util_pct": 97,
+        "clk_gr": 1815,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 22.5,
+      "mean_decode_tps": 22.419,
+      "median_prompt_tps": 495.46,
+      "median_ttft_s": 1.765,
+      "first_output_sha256": "9040c08836061fea",
+      "all_run_shas": [
+        "9040c08836061fea",
+        "9040c08836061fea",
+        "9040c08836061fea"
+      ],
+      "raf_log_lines": [
+        "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=d3de55a42938db2f912f3aa3fd3f0911ce5643a8cc5dd732db22f57738637f26, mode=0)",
+        "RAF_MMVQ: Q8_0_2r launches=1 (nrows=131072 nb=96 cap=0)",
+        "RAF_MMVQ: Q6_K_1r launches=1 (nrows=288 nb=12 cap=0)",
+        "RAF_MMVQ: Q6_K_1r launches=100 (nrows=256 nb=12 cap=0)",
+        "RAF_MMVQ: Q8_0_1r launches=100 (nrows=1536 nb=96 cap=0)"
+      ],
+      "graph_lines": [
+        "\u001b[34m0.05.673.100\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.13.097.261\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        126",
+        "\u001b[34m0.20.489.016\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 139 |    graphs reused =        252",
+        "\u001b[34m0.27.985.475\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 273 |    graphs reused =        378"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.8034,
+          "total_s": 7.4242,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1752.198,
+            "prompt_per_token_ms": 2.037439534883721,
+            "prompt_per_second": 490.81211141663215,
+            "predicted_n": 128,
+            "predicted_ms": 5620.248,
+            "predicted_per_token_ms": 44.253921259842514,
+            "predicted_per_second": 22.596867611536005
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.7463,
+          "total_s": 7.391,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1722.988,
+            "prompt_per_token_ms": 2.003474418604651,
+            "prompt_per_second": 499.13290168010457,
+            "predicted_n": 128,
+            "predicted_ms": 5644.554,
+            "predicted_per_token_ms": 44.44530708661417,
+            "predicted_per_second": 22.49956329587776
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.7649,
+          "total_s": 7.4959,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1735.749,
+            "prompt_per_token_ms": 2.0183127906976743,
+            "prompt_per_second": 495.4633417619714,
+            "predicted_n": 128,
+            "predicted_ms": 5730.856,
+            "predicted_per_token_ms": 45.12485039370078,
+            "predicted_per_second": 22.16073829110346
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during the 4-pass recurrent loop.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) shrinks the cached state per pass,"
+    },
+    "Q7_B_v2_1row": {
+      "name": "Q7_B_v2_1row",
+      "model": "Dory2.0-4B-Q7_K_M.gguf",
+      "extra_env": {
+        "GGML_CUDA_RAF_MMVQ": "1",
+        "GGML_CUDA_RAF_MMVQ_MODE": "1row",
+        "GGML_CUDA_RAF_MMVQ_LOG": "1"
+      },
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "256",
+        "--ubatch-size",
+        "256",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 4.66,
+      "gpu_loaded": {
+        "mem_used_mib": 4813,
+        "mem_free_mib": 1143,
+        "temp_c": 70,
+        "util_pct": 19,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4875,
+        "mem_free_mib": 1081,
+        "temp_c": 79,
+        "util_pct": 97,
+        "clk_gr": 1845,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 20.55,
+      "mean_decode_tps": 20.551,
+      "median_prompt_tps": 483.63,
+      "median_ttft_s": 1.805,
+      "first_output_sha256": "3942528e13d447ea",
+      "all_run_shas": [
+        "3942528e13d447ea",
+        "3942528e13d447ea",
+        "3942528e13d447ea"
+      ],
+      "raf_log_lines": [
+        "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=d3de55a42938db2f912f3aa3fd3f0911ce5643a8cc5dd732db22f57738637f26, mode=1)",
+        "RAF_MMVQ: Q8_0_1r launches=1 (nrows=131072 nb=96 cap=0)",
+        "RAF_MMVQ: Q6_K_1r launches=1 (nrows=288 nb=12 cap=0)",
+        "RAF_MMVQ: Q6_K_1r launches=100 (nrows=256 nb=12 cap=0)",
+        "RAF_MMVQ: Q8_0_1r launches=100 (nrows=1536 nb=96 cap=0)"
+      ],
+      "graph_lines": [
+        "\u001b[34m0.05.173.238\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.13.151.951\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        126",
+        "\u001b[34m0.21.146.762\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 139 |    graphs reused =        252",
+        "\u001b[34m0.29.118.872\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 273 |    graphs reused =        378"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.7853,
+          "total_s": 7.9786,
+          "text_sha256": "3942528e13d447ea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1731.499,
+            "prompt_per_token_ms": 2.013370930232558,
+            "prompt_per_second": 496.6794667510636,
+            "predicted_n": 128,
+            "predicted_ms": 6193.035,
+            "predicted_per_token_ms": 48.764055118110235,
+            "predicted_per_second": 20.506908163767847
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.8139,
+          "total_s": 7.9941,
+          "text_sha256": "3942528e13d447ea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1794.965,
+            "prompt_per_token_ms": 2.0871686046511626,
+            "prompt_per_second": 479.11797723075375,
+            "predicted_n": 128,
+            "predicted_ms": 6179.935,
+            "predicted_per_token_ms": 48.66090551181102,
+            "predicted_per_second": 20.550377957049708
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.8048,
+          "total_s": 7.972,
+          "text_sha256": "3942528e13d447ea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1778.21,
+            "prompt_per_token_ms": 2.067686046511628,
+            "prompt_per_second": 483.63241686864876,
+            "predicted_n": 128,
+            "predicted_ms": 6166.578,
+            "predicted_per_token_ms": 48.55573228346457,
+            "predicted_per_second": 20.594890715725963
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during the 4-pass recurrent loop.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) shrinks the cached state per pass,"
+    },
+    "Q7_B_v2_q6k": {
+      "name": "Q7_B_v2_q6k",
+      "model": "Dory2.0-4B-Q7_K_M.gguf",
+      "extra_env": {
+        "GGML_CUDA_RAF_MMVQ": "1",
+        "GGML_CUDA_RAF_MMVQ_Q6K_ONLY": "1",
+        "GGML_CUDA_RAF_MMVQ_MODE": "auto",
+        "GGML_CUDA_RAF_MMVQ_LOG": "1"
+      },
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "256",
+        "--ubatch-size",
+        "256",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 4.635,
+      "gpu_loaded": {
+        "mem_used_mib": 4813,
+        "mem_free_mib": 1143,
+        "temp_c": 71,
+        "util_pct": 20,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4877,
+        "mem_free_mib": 1079,
+        "temp_c": 79,
+        "util_pct": 98,
+        "clk_gr": 1830,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 22.507,
+      "mean_decode_tps": 22.528,
+      "median_prompt_tps": 493.21,
+      "median_ttft_s": 1.776,
+      "first_output_sha256": "17a2cfd7c74e7268",
+      "all_run_shas": [
+        "17a2cfd7c74e7268",
+        "17a2cfd7c74e7268",
+        "17a2cfd7c74e7268"
+      ],
+      "raf_log_lines": [
+        "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=d3de55a42938db2f912f3aa3fd3f0911ce5643a8cc5dd732db22f57738637f26, mode=0)",
+        "RAF_MMVQ: Q6_K_1r launches=1 (nrows=288 nb=12 cap=0)",
+        "RAF_MMVQ: Q6_K_1r launches=100 (nrows=256 nb=12 cap=0)"
+      ],
+      "graph_lines": [
+        "\u001b[34m0.05.122.215\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.12.541.609\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        126",
+        "\u001b[34m0.19.960.749\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 139 |    graphs reused =        252",
+        "\u001b[34m0.27.386.931\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 273 |    graphs reused =        378"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.8016,
+          "total_s": 7.419,
+          "text_sha256": "17a2cfd7c74e7268",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1747.764,
+            "prompt_per_token_ms": 2.0322837209302325,
+            "prompt_per_second": 492.0572800446742,
+            "predicted_n": 128,
+            "predicted_ms": 5617.078,
+            "predicted_per_token_ms": 44.22896062992126,
+            "predicted_per_second": 22.609620161941848
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.7758,
+          "total_s": 7.4185,
+          "text_sha256": "17a2cfd7c74e7268",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1742.493,
+            "prompt_per_token_ms": 2.026154651162791,
+            "prompt_per_second": 493.54574164716877,
+            "predicted_n": 128,
+            "predicted_ms": 5642.681,
+            "predicted_per_token_ms": 44.43055905511811,
+            "predicted_per_second": 22.507031675191282
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.7733,
+          "total_s": 7.4259,
+          "text_sha256": "17a2cfd7c74e7268",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1743.672,
+            "prompt_per_token_ms": 2.027525581395349,
+            "prompt_per_second": 493.21202611500325,
+            "predicted_n": 128,
+            "predicted_ms": 5652.38,
+            "predicted_per_token_ms": 44.50692913385827,
+            "predicted_per_second": 22.468411536379367
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during the 4-pass recurrent loop.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) shrinks the cached state per pass,"
+    },
+    "Q7_B_v2_q8": {
+      "name": "Q7_B_v2_q8",
+      "model": "Dory2.0-4B-Q7_K_M.gguf",
+      "extra_env": {
+        "GGML_CUDA_RAF_MMVQ": "1",
+        "GGML_CUDA_RAF_MMVQ_Q8_0_ONLY": "1",
+        "GGML_CUDA_RAF_MMVQ_MODE": "auto",
+        "GGML_CUDA_RAF_MMVQ_LOG": "1"
+      },
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "256",
+        "--ubatch-size",
+        "256",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 4.672,
+      "gpu_loaded": {
+        "mem_used_mib": 4813,
+        "mem_free_mib": 1143,
+        "temp_c": 71,
+        "util_pct": 18,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4877,
+        "mem_free_mib": 1079,
+        "temp_c": 80,
+        "util_pct": 98,
+        "clk_gr": 1830,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 21.681,
+      "mean_decode_tps": 21.65,
+      "median_prompt_tps": 493.1,
+      "median_ttft_s": 1.804,
+      "first_output_sha256": "e425e53ddcf9924e",
+      "all_run_shas": [
+        "e425e53ddcf9924e",
+        "e425e53ddcf9924e",
+        "e425e53ddcf9924e"
+      ],
+      "raf_log_lines": [
+        "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=d3de55a42938db2f912f3aa3fd3f0911ce5643a8cc5dd732db22f57738637f26, mode=0)",
+        "RAF_MMVQ: Q8_0_2r launches=1 (nrows=131072 nb=96 cap=0)",
+        "RAF_MMVQ: Q8_0_1r launches=100 (nrows=1536 nb=96 cap=0)"
+      ],
+      "graph_lines": [
+        "\u001b[34m0.05.238.500\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.12.886.529\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        126",
+        "\u001b[34m0.20.505.232\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 139 |    graphs reused =        252",
+        "\u001b[34m0.28.219.381\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 273 |    graphs reused =        378"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.8042,
+          "total_s": 7.6479,
+          "text_sha256": "e425e53ddcf9924e",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1744.081,
+            "prompt_per_token_ms": 2.0280011627906975,
+            "prompt_per_second": 493.0963642170289,
+            "predicted_n": 128,
+            "predicted_ms": 5843.406,
+            "predicted_per_token_ms": 46.01107086614173,
+            "predicted_per_second": 21.733899715337255
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.7602,
+          "total_s": 7.6182,
+          "text_sha256": "e425e53ddcf9924e",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1734.566,
+            "prompt_per_token_ms": 2.0169372093023257,
+            "prompt_per_second": 495.80125518429395,
+            "predicted_n": 128,
+            "predicted_ms": 5857.731,
+            "predicted_per_token_ms": 46.12386614173228,
+            "predicted_per_second": 21.68074976471265
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.8165,
+          "total_s": 7.7138,
+          "text_sha256": "e425e53ddcf9924e",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1791.768,
+            "prompt_per_token_ms": 2.0834511627906975,
+            "prompt_per_second": 479.9728536283715,
+            "predicted_n": 128,
+            "predicted_ms": 5897.116,
+            "predicted_per_token_ms": 46.4339842519685,
+            "predicted_per_second": 21.53595079357435
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid blocks resident in VRAM, eliminating costly PCIe round-trips during the 4-pass recurrent loop.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) shrinks the memory footprint and bandwidth pr"
+    },
+    "Q7_A2_stock": {
+      "name": "Q7_A2_stock",
+      "model": "Dory2.0-4B-Q7_K_M.gguf",
+      "extra_env": {},
+      "extra_args": [
+        "--gpu-layers",
+        "99",
+        "--batch-size",
+        "256",
+        "--ubatch-size",
+        "256",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0"
+      ],
+      "load_s": 4.494,
+      "gpu_loaded": {
+        "mem_used_mib": 4813,
+        "mem_free_mib": 1143,
+        "temp_c": 72,
+        "util_pct": 15,
+        "clk_gr": 1110,
+        "clk_mem": 6801
+      },
+      "gpu_end": {
+        "mem_used_mib": 4875,
+        "mem_free_mib": 1081,
+        "temp_c": 80,
+        "util_pct": 97,
+        "clk_gr": 1830,
+        "clk_mem": 6801
+      },
+      "median_decode_tps": 21.815,
+      "mean_decode_tps": 21.819,
+      "median_prompt_tps": 496.02,
+      "median_ttft_s": 1.758,
+      "first_output_sha256": "9040c08836061fea",
+      "all_run_shas": [
+        "9040c08836061fea",
+        "9040c08836061fea",
+        "9040c08836061fea"
+      ],
+      "raf_log_lines": [],
+      "graph_lines": [
+        "\u001b[34m0.04.918.723\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 0 |    graphs reused =          0",
+        "\u001b[34m0.12.468.968\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 5 |    graphs reused =        126",
+        "\u001b[34m0.20.049.540\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 139 |    graphs reused =        252",
+        "\u001b[34m0.27.638.285\u001b[0m \u001b[32mI \u001b[0mslot print_timing: id  0 | task 273 |    graphs reused =        378"
+      ],
+      "runs": [
+        {
+          "tag": "run_1",
+          "ttft_s": 1.7398,
+          "total_s": 7.5499,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1702.069,
+            "prompt_per_token_ms": 1.97915,
+            "prompt_per_second": 505.26741277821293,
+            "predicted_n": 128,
+            "predicted_ms": 5809.857,
+            "predicted_per_token_ms": 45.74690551181102,
+            "predicted_per_second": 21.85940204724488
+          }
+        },
+        {
+          "tag": "run_2",
+          "ttft_s": 1.7584,
+          "total_s": 7.5801,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1733.804,
+            "prompt_per_token_ms": 2.016051162790698,
+            "prompt_per_second": 496.0191578748231,
+            "predicted_n": 128,
+            "predicted_ms": 5821.611,
+            "predicted_per_token_ms": 45.83945669291339,
+            "predicted_per_second": 21.815267285979775
+          }
+        },
+        {
+          "tag": "run_3",
+          "ttft_s": 1.7576,
+          "total_s": 7.5885,
+          "text_sha256": "9040c08836061fea",
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 860,
+            "prompt_ms": 1735.638,
+            "prompt_per_token_ms": 2.0181837209302325,
+            "prompt_per_second": 495.4950283411634,
+            "predicted_n": 128,
+            "predicted_ms": 5830.537,
+            "predicted_per_token_ms": 45.909740157480314,
+            "predicted_per_second": 21.78187017765259
+          }
+        }
+      ],
+      "first_output_preview": "1. Full GPU layer residency keeps all 12 hybrid Mamba2/GQA blocks resident in VRAM, eliminating costly PCIe round-trips during the 4-pass recurrent loop.\n2. Per-loop KV cache quantization (f16, q8_0, q4_0) shrinks the cached state per pass,"
+    }
+  }
+}
