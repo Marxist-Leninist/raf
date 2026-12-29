@@ -231,6 +231,14 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         }
     }
 
+    pub fn raw_line(&mut self, text: &str) {
+        if !self.is_dead {
+            self.text.push_str("    ");
+            self.text.push_str(text);
+            self.text.push_str("\n");
+        }
+    }
+
     /// An instruction that the next one doesn't follow.
     fn jump(&mut self, text: &str) {
         self.instruction(text);

@@ -1,0 +1,702 @@
+#![targets("x86_64-linux")]
+
+//! Pure-Rattle v3 NVIDIA SM 75+ GPU inference kernels for Dory 2.0 4B (Q6_K + Q8_0 + Loop-FiLM + SwiGLU).
+//! Compiled directly from Rattle source by upgraded `rattle-foundation/rattle` `emit_ptx` using hardware PTX builtins:
+//!   - `rattle_gpu_shfl_down_f32` / `rattle_gpu_shfl_xor_f32` (zero-barrier warp reductions)
+//!   - `rattle_gpu_cvt_f16_to_f32` (hardware IEEE-754 `cvt.f32.f16`)
+//!   - `rattle_gpu_dp4a_s32` / `rattle_gpu_dp4a_u32_s32` (SM 61+ 4-way INT8 `dp4a`)
+//!   - `rattle_gpu_rsqrt_approx_f32` / `rattle_gpu_ex2_approx_f32` (hardware SFU)
+
+unsafe extern "C" {
+    safe fn rattle_gpu_thread_index_x() -> u32;
+    safe fn rattle_gpu_block_dim_x() -> u32;
+    safe fn rattle_gpu_block_index_x() -> u32;
+    safe fn rattle_gpu_sync_threads();
+    safe fn rattle_gpu_shared_memory() -> *mut u8;
+    safe fn rattle_gpu_shfl_down_f32(val: f32, delta: u32) -> f32;
+    safe fn rattle_gpu_shfl_xor_f32(val: f32, mask: u32) -> f32;
+    safe fn rattle_gpu_cvt_f16_to_f32(bits: u16) -> f32;
+    safe fn rattle_gpu_dp4a_s32(a: u32, b: u32, c: i32) -> i32;
+    safe fn rattle_gpu_dp4a_u32_s32(a: u32, b: u32, c: i32) -> i32;
+    safe fn rattle_gpu_rsqrt_approx_f32(x: f32) -> f32;
+    safe fn rattle_gpu_ex2_approx_f32(x: f32) -> f32;
+}
+
+/// Verify hardware `cvt.f32.f16` across all 65,536 IEEE-754 binary16 bit patterns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_f16_lut_verify(out: *mut f32, n: u32) {
+    let i = rattle_gpu_block_index_x()
+        .wrapping_mul(rattle_gpu_block_dim_x())
+        .wrapping_add(rattle_gpu_thread_index_x());
+    if i < n {
+        unsafe { *out.add(i as usize) = rattle_gpu_cvt_f16_to_f32(i as u16); }
+    }
+}
+
+/// Quantize FP32 activation vector `x` (K = nb_q8 * 32) into packed Q8_1 blocks (36 bytes/block):
+///   offset 0..3 : d (f32 = amax / 127.0)
+///   offset 4..35: qs[32] (32 signed i8 values, 4-byte aligned -> 8 x u32 for dp4a)
+/// Launch: grid=(nb_q8 + 3)/4, block=128 (4 warps = 4 blocks/CTA), smem=0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_quantize_q8_1(
+    x: *const f32,
+    q8_out: *mut u8,
+    nb_q8: u32,
+) {
+    let tid = rattle_gpu_thread_index_x();
+    let warp = tid >> 5u32;
+    let lane = tid & 31u32;
+    let b = rattle_gpu_block_index_x().wrapping_mul(4u32).wrapping_add(warp);
+    if b >= nb_q8 {
+        return;
+    }
+    let idx = (b as usize) * 32usize + (lane as usize);
+    let v = unsafe { *x.add(idx) };
+    let mut amax = if v < 0.0f32 { -v } else { v };
+
+    let o16 = rattle_gpu_shfl_xor_f32(amax, 16u32);
+    if o16 > amax { amax = o16; }
+    let o8 = rattle_gpu_shfl_xor_f32(amax, 8u32);
+    if o8 > amax { amax = o8; }
+    let o4 = rattle_gpu_shfl_xor_f32(amax, 4u32);
+    if o4 > amax { amax = o4; }
+    let o2 = rattle_gpu_shfl_xor_f32(amax, 2u32);
+    if o2 > amax { amax = o2; }
+    let o1 = rattle_gpu_shfl_xor_f32(amax, 1u32);
+    if o1 > amax { amax = o1; }
+
+    let d = amax / 127.0f32;
+    let inv_d = if amax > 0.0f32 { 127.0f32 / amax } else { 0.0f32 };
+    let scaled = v * inv_d;
+    let rounded = if scaled >= 0.0f32 { scaled + 0.5f32 } else { scaled - 0.5f32 };
+    let mut qi = rounded as i32;
+    if qi > 127i32 { qi = 127i32; }
+    if qi < -127i32 { qi = -127i32; }
+
+    let dst = unsafe { q8_out.add((b as usize) * 36usize) };
+    if lane == 0u32 {
+        unsafe { *dst.cast::<f32>() = d; }
+    }
+    unsafe { *dst.add(4usize + (lane as usize)) = (qi as i8) as u8; }
+}
+
+/// Hardware `dp4a.u32.s32` Q6_K x Q8_1 GEMV (2 rows/warp, 4 warps = 128 threads = 8 rows/CTA).
+/// Uses identity sum((u_j - 32) * x_j) = dp4a.u32.s32(u, x, -dp4a.u32.s32(0x20202020, x, 0))
+/// to eliminate all 6-bit sign-extension bitwise ops and reuse `-32*sum(x)` across both rows!
+/// ZERO shared memory, ZERO barriers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_q6k_dp4a_v3_2row(
+    w_q6k: *const u8,
+    x_q8: *const u8,
+    y: *mut f32,
+    n_rows: u32,
+    nb: u32,
+) {
+    let tid = rattle_gpu_thread_index_x();
+    let warp = tid >> 5u32;
+    let lane = tid & 31u32;
+    let sub = lane >> 3u32;
+    let k = (lane & 7u32) as usize;
+    let l4 = k << 2usize;
+    let is = k >> 2usize;
+    let row0 = rattle_gpu_block_index_x().wrapping_mul(8u32).wrapping_add(warp.wrapping_mul(2u32));
+    let row1 = row0.wrapping_add(1u32);
+    if row0 >= n_rows {
+        return;
+    }
+    let row_bytes = (nb as usize) * 210usize;
+    let r0_ptr = unsafe { w_q6k.add((row0 as usize) * row_bytes) };
+    let r1_ptr = unsafe { w_q6k.add(((if row1 < n_rows { row1 } else { row0 }) as usize) * row_bytes) };
+
+    let mut acc0: f32 = 0.0f32;
+    let mut acc1: f32 = 0.0f32;
+    let mut b: u32 = sub;
+    while b < nb {
+        let off_b = (b as usize) * 210usize;
+        let xb = unsafe { x_q8.add((b as usize) * 288usize) };
+        let p0 = unsafe { r0_ptr.add(off_b) };
+        let p1 = unsafe { r1_ptr.add(off_b) };
+        unsafe {
+            let dx0 = *xb.cast::<f32>();          let x0 = *xb.add(4 + l4).cast::<u32>();
+            let dx1 = *xb.add(36).cast::<f32>();  let x1 = *xb.add(40 + l4).cast::<u32>();
+            let dx2 = *xb.add(72).cast::<f32>();  let x2 = *xb.add(76 + l4).cast::<u32>();
+            let dx3 = *xb.add(108).cast::<f32>(); let x3 = *xb.add(112 + l4).cast::<u32>();
+            let dx4 = *xb.add(144).cast::<f32>(); let x4 = *xb.add(148 + l4).cast::<u32>();
+            let dx5 = *xb.add(180).cast::<f32>(); let x5 = *xb.add(184 + l4).cast::<u32>();
+            let dx6 = *xb.add(216).cast::<f32>(); let x6 = *xb.add(220 + l4).cast::<u32>();
+            let dx7 = *xb.add(252).cast::<f32>(); let x7 = *xb.add(256 + l4).cast::<u32>();
+
+            // Row 0
+            {
+                let d = rattle_gpu_cvt_f16_to_f32(*p0.add(208).cast::<u16>());
+                let ql0 = (*p0.add(l4).cast::<u16>() as u32) | ((*p0.add(l4 + 2).cast::<u16>() as u32) << 16u32);
+                let ql1 = (*p0.add(32 + l4).cast::<u16>() as u32) | ((*p0.add(34 + l4).cast::<u16>() as u32) << 16u32);
+                let qh0 = (*p0.add(128 + l4).cast::<u16>() as u32) | ((*p0.add(130 + l4).cast::<u16>() as u32) << 16u32);
+                let u1 = (ql0 & 0x0F0F_0F0Fu32) | ((qh0 & 0x0303_0303u32) << 4u32);
+                let u2 = (ql1 & 0x0F0F_0F0Fu32) | (((qh0 >> 2u32) & 0x0303_0303u32) << 4u32);
+                let u3 = ((ql0 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh0 >> 4u32) & 0x0303_0303u32) << 4u32);
+                let u4 = ((ql1 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh0 >> 6u32) & 0x0303_0303u32) << 4u32);
+                let sc0 = ((*p0.add(192 + is)) as i8) as f32;
+                let sc2 = ((*p0.add(194 + is)) as i8) as f32;
+                let sc4 = ((*p0.add(196 + is)) as i8) as f32;
+                let sc6 = ((*p0.add(198 + is)) as i8) as f32;
+                let h0 = (rattle_gpu_dp4a_s32((u1 & 0x1F1F_1F1Fu32) | (((u1 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x0, 0i32) as f32) * (sc0 * dx0)
+                       + (rattle_gpu_dp4a_s32((u2 & 0x1F1F_1F1Fu32) | (((u2 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x1, 0i32) as f32) * (sc2 * dx1)
+                       + (rattle_gpu_dp4a_s32((u3 & 0x1F1F_1F1Fu32) | (((u3 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x2, 0i32) as f32) * (sc4 * dx2)
+                       + (rattle_gpu_dp4a_s32((u4 & 0x1F1F_1F1Fu32) | (((u4 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x3, 0i32) as f32) * (sc6 * dx3);
+
+                let ql2 = (*p0.add(64 + l4).cast::<u16>() as u32) | ((*p0.add(66 + l4).cast::<u16>() as u32) << 16u32);
+                let ql3 = (*p0.add(96 + l4).cast::<u16>() as u32) | ((*p0.add(98 + l4).cast::<u16>() as u32) << 16u32);
+                let qh1 = (*p0.add(160 + l4).cast::<u16>() as u32) | ((*p0.add(162 + l4).cast::<u16>() as u32) << 16u32);
+                let u5 = (ql2 & 0x0F0F_0F0Fu32) | ((qh1 & 0x0303_0303u32) << 4u32);
+                let u6 = (ql3 & 0x0F0F_0F0Fu32) | (((qh1 >> 2u32) & 0x0303_0303u32) << 4u32);
+                let u7 = ((ql2 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh1 >> 4u32) & 0x0303_0303u32) << 4u32);
+                let u8 = ((ql3 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh1 >> 6u32) & 0x0303_0303u32) << 4u32);
+                let sc8  = ((*p0.add(200 + is)) as i8) as f32;
+                let sc10 = ((*p0.add(202 + is)) as i8) as f32;
+                let sc12 = ((*p0.add(204 + is)) as i8) as f32;
+                let sc14 = ((*p0.add(206 + is)) as i8) as f32;
+                let h1 = (rattle_gpu_dp4a_s32((u5 & 0x1F1F_1F1Fu32) | (((u5 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x4, 0i32) as f32) * (sc8  * dx4)
+                       + (rattle_gpu_dp4a_s32((u6 & 0x1F1F_1F1Fu32) | (((u6 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x5, 0i32) as f32) * (sc10 * dx5)
+                       + (rattle_gpu_dp4a_s32((u7 & 0x1F1F_1F1Fu32) | (((u7 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x6, 0i32) as f32) * (sc12 * dx6)
+                       + (rattle_gpu_dp4a_s32((u8 & 0x1F1F_1F1Fu32) | (((u8 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x7, 0i32) as f32) * (sc14 * dx7);
+                acc0 = acc0 + d * (h0 + h1);
+            }
+
+            // Row 1
+            {
+                let d = rattle_gpu_cvt_f16_to_f32(*p1.add(208).cast::<u16>());
+                let ql0 = (*p1.add(l4).cast::<u16>() as u32) | ((*p1.add(l4 + 2).cast::<u16>() as u32) << 16u32);
+                let ql1 = (*p1.add(32 + l4).cast::<u16>() as u32) | ((*p1.add(34 + l4).cast::<u16>() as u32) << 16u32);
+                let qh0 = (*p1.add(128 + l4).cast::<u16>() as u32) | ((*p1.add(130 + l4).cast::<u16>() as u32) << 16u32);
+                let u1 = (ql0 & 0x0F0F_0F0Fu32) | ((qh0 & 0x0303_0303u32) << 4u32);
+                let u2 = (ql1 & 0x0F0F_0F0Fu32) | (((qh0 >> 2u32) & 0x0303_0303u32) << 4u32);
+                let u3 = ((ql0 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh0 >> 4u32) & 0x0303_0303u32) << 4u32);
+                let u4 = ((ql1 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh0 >> 6u32) & 0x0303_0303u32) << 4u32);
+                let sc0 = ((*p1.add(192 + is)) as i8) as f32;
+                let sc2 = ((*p1.add(194 + is)) as i8) as f32;
+                let sc4 = ((*p1.add(196 + is)) as i8) as f32;
+                let sc6 = ((*p1.add(198 + is)) as i8) as f32;
+                let h0 = (rattle_gpu_dp4a_s32((u1 & 0x1F1F_1F1Fu32) | (((u1 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x0, 0i32) as f32) * (sc0 * dx0)
+                       + (rattle_gpu_dp4a_s32((u2 & 0x1F1F_1F1Fu32) | (((u2 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x1, 0i32) as f32) * (sc2 * dx1)
+                       + (rattle_gpu_dp4a_s32((u3 & 0x1F1F_1F1Fu32) | (((u3 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x2, 0i32) as f32) * (sc4 * dx2)
+                       + (rattle_gpu_dp4a_s32((u4 & 0x1F1F_1F1Fu32) | (((u4 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x3, 0i32) as f32) * (sc6 * dx3);
+
+                let ql2 = (*p1.add(64 + l4).cast::<u16>() as u32) | ((*p1.add(66 + l4).cast::<u16>() as u32) << 16u32);
+                let ql3 = (*p1.add(96 + l4).cast::<u16>() as u32) | ((*p1.add(98 + l4).cast::<u16>() as u32) << 16u32);
+                let qh1 = (*p1.add(160 + l4).cast::<u16>() as u32) | ((*p1.add(162 + l4).cast::<u16>() as u32) << 16u32);
+                let u5 = (ql2 & 0x0F0F_0F0Fu32) | ((qh1 & 0x0303_0303u32) << 4u32);
+                let u6 = (ql3 & 0x0F0F_0F0Fu32) | (((qh1 >> 2u32) & 0x0303_0303u32) << 4u32);
+                let u7 = ((ql2 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh1 >> 4u32) & 0x0303_0303u32) << 4u32);
+                let u8 = ((ql3 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh1 >> 6u32) & 0x0303_0303u32) << 4u32);
+                let sc8  = ((*p1.add(200 + is)) as i8) as f32;
+                let sc10 = ((*p1.add(202 + is)) as i8) as f32;
+                let sc12 = ((*p1.add(204 + is)) as i8) as f32;
+                let sc14 = ((*p1.add(206 + is)) as i8) as f32;
+                let h1 = (rattle_gpu_dp4a_s32((u5 & 0x1F1F_1F1Fu32) | (((u5 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x4, 0i32) as f32) * (sc8  * dx4)
+                       + (rattle_gpu_dp4a_s32((u6 & 0x1F1F_1F1Fu32) | (((u6 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x5, 0i32) as f32) * (sc10 * dx5)
+                       + (rattle_gpu_dp4a_s32((u7 & 0x1F1F_1F1Fu32) | (((u7 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x6, 0i32) as f32) * (sc12 * dx6)
+                       + (rattle_gpu_dp4a_s32((u8 & 0x1F1F_1F1Fu32) | (((u8 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x7, 0i32) as f32) * (sc14 * dx7);
+                acc1 = acc1 + d * (h0 + h1);
+            }
+
+
+        }
+        b = b.wrapping_add(4u32);
+    }
+
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 16u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 16u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 8u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 8u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 4u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 4u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 2u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 2u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 1u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 1u32);
+
+    if lane == 0u32 {
+        unsafe { *y.add(row0 as usize) = acc0; }
+        if row1 < n_rows {
+            unsafe { *y.add(row1 as usize) = acc1; }
+        }
+    }
+}
+
+/// Hardware `dp4a.u32.s32` Q6_K x Q8_1 GEMV (1 row/warp, 2 warps = 64 threads = 2 rows/CTA).
+/// Higher SM occupancy for smaller n_rows (512..1536). ZERO shared memory, ZERO barriers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_q6k_dp4a_v3_1row(
+    w_q6k: *const u8,
+    x_q8: *const u8,
+    y: *mut f32,
+    n_rows: u32,
+    nb: u32,
+) {
+    let tid = rattle_gpu_thread_index_x();
+    let warp = tid >> 5u32;
+    let lane = tid & 31u32;
+    let sub = lane >> 3u32;
+    let k = (lane & 7u32) as usize;
+    let l4 = k << 2usize;
+    let is = k >> 2usize;
+    let row = rattle_gpu_block_index_x().wrapping_mul(2u32).wrapping_add(warp);
+    if row >= n_rows {
+        return;
+    }
+    let row_bytes = (nb as usize) * 210usize;
+    let mut p = unsafe { w_q6k.add((row as usize) * row_bytes + (sub as usize) * 210usize) };
+    let mut xb = unsafe { x_q8.add((sub as usize) * 288usize) };
+
+    let mut acc: f32 = 0.0f32;
+    let mut b: u32 = sub;
+    while b < nb {
+        unsafe {
+            let dx0 = *xb.cast::<f32>();          let x0 = *xb.add(4 + l4).cast::<u32>();
+            let dx1 = *xb.add(36).cast::<f32>();  let x1 = *xb.add(40 + l4).cast::<u32>();
+            let dx2 = *xb.add(72).cast::<f32>();  let x2 = *xb.add(76 + l4).cast::<u32>();
+            let dx3 = *xb.add(108).cast::<f32>(); let x3 = *xb.add(112 + l4).cast::<u32>();
+            let dx4 = *xb.add(144).cast::<f32>(); let x4 = *xb.add(148 + l4).cast::<u32>();
+            let dx5 = *xb.add(180).cast::<f32>(); let x5 = *xb.add(184 + l4).cast::<u32>();
+            let dx6 = *xb.add(216).cast::<f32>(); let x6 = *xb.add(220 + l4).cast::<u32>();
+            let dx7 = *xb.add(252).cast::<f32>(); let x7 = *xb.add(256 + l4).cast::<u32>();
+
+            let d = rattle_gpu_cvt_f16_to_f32(*p.add(208).cast::<u16>());
+            let ql0 = (*p.add(l4).cast::<u16>() as u32) | ((*p.add(l4 + 2).cast::<u16>() as u32) << 16u32);
+            let ql1 = (*p.add(32 + l4).cast::<u16>() as u32) | ((*p.add(34 + l4).cast::<u16>() as u32) << 16u32);
+            let qh0 = (*p.add(128 + l4).cast::<u16>() as u32) | ((*p.add(130 + l4).cast::<u16>() as u32) << 16u32);
+            let u1 = (ql0 & 0x0F0F_0F0Fu32) | ((qh0 & 0x0303_0303u32) << 4u32);
+            let u2 = (ql1 & 0x0F0F_0F0Fu32) | (((qh0 >> 2u32) & 0x0303_0303u32) << 4u32);
+            let u3 = ((ql0 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh0 >> 4u32) & 0x0303_0303u32) << 4u32);
+            let u4 = ((ql1 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh0 >> 6u32) & 0x0303_0303u32) << 4u32);
+            let sc0 = ((*p.add(192 + is)) as i8) as f32;
+            let sc2 = ((*p.add(194 + is)) as i8) as f32;
+            let sc4 = ((*p.add(196 + is)) as i8) as f32;
+            let sc6 = ((*p.add(198 + is)) as i8) as f32;
+            let h0 = (rattle_gpu_dp4a_s32((u1 & 0x1F1F_1F1Fu32) | (((u1 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x0, 0i32) as f32) * (sc0 * dx0)
+                   + (rattle_gpu_dp4a_s32((u2 & 0x1F1F_1F1Fu32) | (((u2 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x1, 0i32) as f32) * (sc2 * dx1)
+                   + (rattle_gpu_dp4a_s32((u3 & 0x1F1F_1F1Fu32) | (((u3 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x2, 0i32) as f32) * (sc4 * dx2)
+                   + (rattle_gpu_dp4a_s32((u4 & 0x1F1F_1F1Fu32) | (((u4 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x3, 0i32) as f32) * (sc6 * dx3);
+
+            let ql2 = (*p.add(64 + l4).cast::<u16>() as u32) | ((*p.add(66 + l4).cast::<u16>() as u32) << 16u32);
+            let ql3 = (*p.add(96 + l4).cast::<u16>() as u32) | ((*p.add(98 + l4).cast::<u16>() as u32) << 16u32);
+            let qh1 = (*p.add(160 + l4).cast::<u16>() as u32) | ((*p.add(162 + l4).cast::<u16>() as u32) << 16u32);
+            let u5 = (ql2 & 0x0F0F_0F0Fu32) | ((qh1 & 0x0303_0303u32) << 4u32);
+            let u6 = (ql3 & 0x0F0F_0F0Fu32) | (((qh1 >> 2u32) & 0x0303_0303u32) << 4u32);
+            let u7 = ((ql2 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh1 >> 4u32) & 0x0303_0303u32) << 4u32);
+            let u8 = ((ql3 >> 4u32) & 0x0F0F_0F0Fu32) | (((qh1 >> 6u32) & 0x0303_0303u32) << 4u32);
+            let sc8  = ((*p.add(200 + is)) as i8) as f32;
+            let sc10 = ((*p.add(202 + is)) as i8) as f32;
+            let sc12 = ((*p.add(204 + is)) as i8) as f32;
+            let sc14 = ((*p.add(206 + is)) as i8) as f32;
+            let h1 = (rattle_gpu_dp4a_s32((u5 & 0x1F1F_1F1Fu32) | (((u5 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x4, 0i32) as f32) * (sc8  * dx4)
+                   + (rattle_gpu_dp4a_s32((u6 & 0x1F1F_1F1Fu32) | (((u6 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x5, 0i32) as f32) * (sc10 * dx5)
+                   + (rattle_gpu_dp4a_s32((u7 & 0x1F1F_1F1Fu32) | (((u7 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x6, 0i32) as f32) * (sc12 * dx6)
+                   + (rattle_gpu_dp4a_s32((u8 & 0x1F1F_1F1Fu32) | (((u8 ^ 0x2020_2020u32) & 0x2020_2020u32) * 7u32), x7, 0i32) as f32) * (sc14 * dx7);
+            acc = acc + d * (h0 + h1);
+
+            p = p.add(840usize);
+            xb = xb.add(1152usize);
+        }
+        b = b.wrapping_add(4u32);
+    }
+
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 16u32);
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 8u32);
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 4u32);
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 2u32);
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 1u32);
+    if lane == 0u32 {
+        unsafe { *y.add(row as usize) = acc; }
+    }
+}
+
+/// Hardware `dp4a.s32.s32` Q8_0 x Q8_1 GEMV (2 rows/warp, 4 warps = 128 threads = 8 rows/CTA).
+/// 2x unrolled with strength-reduced pointer increments. ZERO shared memory, ZERO barriers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_q8_0_dp4a_v3_2row(
+    w_q8: *const u8,
+    x_q8: *const u8,
+    y: *mut f32,
+    n_rows: u32,
+    nb: u32,
+) {
+    let tid = rattle_gpu_thread_index_x();
+    let warp = tid >> 5u32;
+    let lane = tid & 31u32;
+    let sub = lane >> 3u32;
+    let q = ((lane & 7u32) << 2u32) as usize;
+    let row0 = rattle_gpu_block_index_x().wrapping_mul(8u32).wrapping_add(warp.wrapping_mul(2u32));
+    let row1 = row0.wrapping_add(1u32);
+    if row0 >= n_rows {
+        return;
+    }
+    let row_bytes = (nb as usize) * 34usize;
+    let mut p0 = unsafe { w_q8.add((row0 as usize) * row_bytes + (sub as usize) * 34usize) };
+    let mut p1 = unsafe { w_q8.add(((if row1 < n_rows { row1 } else { row0 }) as usize) * row_bytes + (sub as usize) * 34usize) };
+    let mut xb = unsafe { x_q8.add((sub as usize) * 36usize) };
+
+    let mut acc0: f32 = 0.0f32;
+    let mut acc1: f32 = 0.0f32;
+    let mut b: u32 = sub;
+    while b.wrapping_add(4u32) < nb {
+        unsafe {
+            let dx_a = *xb.cast::<f32>();
+            let xv_a = *xb.add(4 + q).cast::<u32>();
+            let d0_a = rattle_gpu_cvt_f16_to_f32(*p0.cast::<u16>());
+            let w0_a = (*p0.add(2 + q).cast::<u16>() as u32) | ((*p0.add(4 + q).cast::<u16>() as u32) << 16u32);
+            let d1_a = rattle_gpu_cvt_f16_to_f32(*p1.cast::<u16>());
+            let w1_a = (*p1.add(2 + q).cast::<u16>() as u32) | ((*p1.add(4 + q).cast::<u16>() as u32) << 16u32);
+
+            let dx_b = *xb.add(144).cast::<f32>();
+            let xv_b = *xb.add(148 + q).cast::<u32>();
+            let d0_b = rattle_gpu_cvt_f16_to_f32(*p0.add(136).cast::<u16>());
+            let w0_b = (*p0.add(138 + q).cast::<u16>() as u32) | ((*p0.add(140 + q).cast::<u16>() as u32) << 16u32);
+            let d1_b = rattle_gpu_cvt_f16_to_f32(*p1.add(136).cast::<u16>());
+            let w1_b = (*p1.add(138 + q).cast::<u16>() as u32) | ((*p1.add(140 + q).cast::<u16>() as u32) << 16u32);
+
+            acc0 = acc0 + (rattle_gpu_dp4a_s32(w0_a, xv_a, 0i32) as f32) * (d0_a * dx_a)
+                        + (rattle_gpu_dp4a_s32(w0_b, xv_b, 0i32) as f32) * (d0_b * dx_b);
+            acc1 = acc1 + (rattle_gpu_dp4a_s32(w1_a, xv_a, 0i32) as f32) * (d1_a * dx_a)
+                        + (rattle_gpu_dp4a_s32(w1_b, xv_b, 0i32) as f32) * (d1_b * dx_b);
+
+            p0 = p0.add(272usize);
+            p1 = p1.add(272usize);
+            xb = xb.add(288usize);
+        }
+        b = b.wrapping_add(8u32);
+    }
+    while b < nb {
+        unsafe {
+            let dx = *xb.cast::<f32>();
+            let xv = *xb.add(4 + q).cast::<u32>();
+            let d0 = rattle_gpu_cvt_f16_to_f32(*p0.cast::<u16>());
+            let w0 = (*p0.add(2 + q).cast::<u16>() as u32) | ((*p0.add(4 + q).cast::<u16>() as u32) << 16u32);
+            acc0 = acc0 + (rattle_gpu_dp4a_s32(w0, xv, 0i32) as f32) * (d0 * dx);
+            let d1 = rattle_gpu_cvt_f16_to_f32(*p1.cast::<u16>());
+            let w1 = (*p1.add(2 + q).cast::<u16>() as u32) | ((*p1.add(4 + q).cast::<u16>() as u32) << 16u32);
+            acc1 = acc1 + (rattle_gpu_dp4a_s32(w1, xv, 0i32) as f32) * (d1 * dx);
+            p0 = p0.add(136usize);
+            p1 = p1.add(136usize);
+            xb = xb.add(144usize);
+        }
+        b = b.wrapping_add(4u32);
+    }
+
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 16u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 16u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 8u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 8u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 4u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 4u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 2u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 2u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 1u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 1u32);
+
+    if lane == 0u32 {
+        unsafe { *y.add(row0 as usize) = acc0; }
+        if row1 < n_rows {
+            unsafe { *y.add(row1 as usize) = acc1; }
+        }
+    }
+}
+
+/// Hardware `dp4a.s32.s32` Q8_0 x Q8_1 GEMV (1 row/warp, 2 warps = 64 threads = 2 rows/CTA).
+/// Maximizes SM occupancy on narrow Dory 2.0 loop-adapter projections (256x3072, 256x256).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_q8_0_dp4a_v3_1row(
+    w_q8: *const u8,
+    x_q8: *const u8,
+    y: *mut f32,
+    n_rows: u32,
+    nb: u32,
+) {
+    let tid = rattle_gpu_thread_index_x();
+    let warp = tid >> 5u32;
+    let lane = tid & 31u32;
+    let sub = lane >> 3u32;
+    let q = ((lane & 7u32) << 2u32) as usize;
+    let row = rattle_gpu_block_index_x().wrapping_mul(2u32).wrapping_add(warp);
+    if row >= n_rows {
+        return;
+    }
+    let row_bytes = (nb as usize) * 34usize;
+    let mut p = unsafe { w_q8.add((row as usize) * row_bytes + (sub as usize) * 34usize) };
+    let mut xb = unsafe { x_q8.add((sub as usize) * 36usize) };
+
+    let mut acc: f32 = 0.0f32;
+    let mut b: u32 = sub;
+    while b.wrapping_add(4u32) < nb {
+        unsafe {
+            let dx_a = *xb.cast::<f32>();
+            let xv_a = *xb.add(4 + q).cast::<u32>();
+            let d_a = rattle_gpu_cvt_f16_to_f32(*p.cast::<u16>());
+            let w_a = (*p.add(2 + q).cast::<u16>() as u32) | ((*p.add(4 + q).cast::<u16>() as u32) << 16u32);
+
+            let dx_b = *xb.add(144).cast::<f32>();
+            let xv_b = *xb.add(148 + q).cast::<u32>();
+            let d_b = rattle_gpu_cvt_f16_to_f32(*p.add(136).cast::<u16>());
+            let w_b = (*p.add(138 + q).cast::<u16>() as u32) | ((*p.add(140 + q).cast::<u16>() as u32) << 16u32);
+
+            acc = acc + (rattle_gpu_dp4a_s32(w_a, xv_a, 0i32) as f32) * (d_a * dx_a)
+                      + (rattle_gpu_dp4a_s32(w_b, xv_b, 0i32) as f32) * (d_b * dx_b);
+            p = p.add(272usize);
+            xb = xb.add(288usize);
+        }
+        b = b.wrapping_add(8u32);
+    }
+    while b < nb {
+        unsafe {
+            let dx = *xb.cast::<f32>();
+            let xv = *xb.add(4 + q).cast::<u32>();
+            let d = rattle_gpu_cvt_f16_to_f32(*p.cast::<u16>());
+            let w = (*p.add(2 + q).cast::<u16>() as u32) | ((*p.add(4 + q).cast::<u16>() as u32) << 16u32);
+            acc = acc + (rattle_gpu_dp4a_s32(w, xv, 0i32) as f32) * (d * dx);
+            p = p.add(136usize);
+            xb = xb.add(144usize);
+        }
+        b = b.wrapping_add(4u32);
+    }
+
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 16u32);
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 8u32);
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 4u32);
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 2u32);
+    acc = acc + rattle_gpu_shfl_down_f32(acc, 1u32);
+    if lane == 0u32 {
+        unsafe { *y.add(row as usize) = acc; }
+    }
+}
+
+/// Exact-FP32-activation Q6_K GEMV (2 rows/warp, hardware `cvt.f32.f16` + `shfl.sync.down.b32`, ZERO smem/barriers).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_q6k_fp32_v3_2row(
+    w_q6k: *const u8,
+    x: *const f32,
+    y: *mut f32,
+    n_rows: u32,
+    nb: u32,
+) {
+    let tid = rattle_gpu_thread_index_x();
+    let warp = tid >> 5u32;
+    let lane = tid & 31u32;
+    let sub = lane >> 4u32;
+    let k = (lane & 15u32) as usize;
+    let l2 = k << 1usize;
+    let is = k >> 3usize;
+    let row0 = rattle_gpu_block_index_x().wrapping_mul(8u32).wrapping_add(warp.wrapping_mul(2u32));
+    let row1 = row0.wrapping_add(1u32);
+    if row0 >= n_rows {
+        return;
+    }
+    let row_bytes = (nb as usize) * 210usize;
+    let mut p0 = unsafe { w_q6k.add((row0 as usize) * row_bytes + (sub as usize) * 210usize) };
+    let mut p1 = unsafe { w_q6k.add(((if row1 < n_rows { row1 } else { row0 }) as usize) * row_bytes + (sub as usize) * 210usize) };
+    let mut xb = unsafe { x.add((sub as usize) * 256usize + l2) };
+
+    let mut acc0: f32 = 0.0f32;
+    let mut acc1: f32 = 0.0f32;
+    let mut b: u32 = sub;
+    while b < nb {
+        unsafe {
+            let x0a = *xb;           let x0b = *xb.add(1);
+            let x1a = *xb.add(32);   let x1b = *xb.add(33);
+            let x2a = *xb.add(64);   let x2b = *xb.add(65);
+            let x3a = *xb.add(96);   let x3b = *xb.add(97);
+            let x4a = *xb.add(128);  let x4b = *xb.add(129);
+            let x5a = *xb.add(160);  let x5b = *xb.add(161);
+            let x6a = *xb.add(192);  let x6b = *xb.add(193);
+            let x7a = *xb.add(224);  let x7b = *xb.add(225);
+
+            // Row 0
+            {
+                let d = rattle_gpu_cvt_f16_to_f32(*p0.add(208).cast::<u16>());
+                let ql0 = *p0.add(l2).cast::<u16>() as u32;
+                let ql1 = *p0.add(32 + l2).cast::<u16>() as u32;
+                let qh0 = *p0.add(128 + l2).cast::<u16>() as u32;
+                let sc0 = ((*p0.add(192 + is)) as i8) as f32;
+                let sc2 = ((*p0.add(194 + is)) as i8) as f32;
+                let sc4 = ((*p0.add(196 + is)) as i8) as f32;
+                let sc6 = ((*p0.add(198 + is)) as i8) as f32;
+
+                let q1a = (((ql0 & 15u32) | ((qh0 & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q1b = ((((ql0 >> 8u32) & 15u32) | (((qh0 >> 8u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q2a = (((ql1 & 15u32) | (((qh0 >> 2u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q2b = ((((ql1 >> 8u32) & 15u32) | (((qh0 >> 10u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q3a = ((((ql0 >> 4u32) & 15u32) | (((qh0 >> 4u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q3b = ((((ql0 >> 12u32) & 15u32) | (((qh0 >> 12u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q4a = ((((ql1 >> 4u32) & 15u32) | (((qh0 >> 6u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q4b = ((((ql1 >> 12u32) & 15u32) | (((qh0 >> 14u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let h0 = sc0 * (q1a * x0a + q1b * x0b) + sc2 * (q2a * x1a + q2b * x1b)
+                       + sc4 * (q3a * x2a + q3b * x2b) + sc6 * (q4a * x3a + q4b * x3b);
+
+                let ql2 = *p0.add(64 + l2).cast::<u16>() as u32;
+                let ql3 = *p0.add(96 + l2).cast::<u16>() as u32;
+                let qh1 = *p0.add(160 + l2).cast::<u16>() as u32;
+                let sc8  = ((*p0.add(200 + is)) as i8) as f32;
+                let sc10 = ((*p0.add(202 + is)) as i8) as f32;
+                let sc12 = ((*p0.add(204 + is)) as i8) as f32;
+                let sc14 = ((*p0.add(206 + is)) as i8) as f32;
+
+                let q5a = (((ql2 & 15u32) | ((qh1 & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q5b = ((((ql2 >> 8u32) & 15u32) | (((qh1 >> 8u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q6a = (((ql3 & 15u32) | (((qh1 >> 2u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q6b = ((((ql3 >> 8u32) & 15u32) | (((qh1 >> 10u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q7a = ((((ql2 >> 4u32) & 15u32) | (((qh1 >> 4u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q7b = ((((ql2 >> 12u32) & 15u32) | (((qh1 >> 12u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q8a = ((((ql3 >> 4u32) & 15u32) | (((qh1 >> 6u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q8b = ((((ql3 >> 12u32) & 15u32) | (((qh1 >> 14u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let h1 = sc8  * (q5a * x4a + q5b * x4b) + sc10 * (q6a * x5a + q6b * x5b)
+                       + sc12 * (q7a * x6a + q7b * x6b) + sc14 * (q8a * x7a + q8b * x7b);
+                acc0 = acc0 + d * (h0 + h1);
+            }
+
+            // Row 1
+            {
+                let d = rattle_gpu_cvt_f16_to_f32(*p1.add(208).cast::<u16>());
+                let ql0 = *p1.add(l2).cast::<u16>() as u32;
+                let ql1 = *p1.add(32 + l2).cast::<u16>() as u32;
+                let qh0 = *p1.add(128 + l2).cast::<u16>() as u32;
+                let sc0 = ((*p1.add(192 + is)) as i8) as f32;
+                let sc2 = ((*p1.add(194 + is)) as i8) as f32;
+                let sc4 = ((*p1.add(196 + is)) as i8) as f32;
+                let sc6 = ((*p1.add(198 + is)) as i8) as f32;
+
+                let q1a = (((ql0 & 15u32) | ((qh0 & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q1b = ((((ql0 >> 8u32) & 15u32) | (((qh0 >> 8u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q2a = (((ql1 & 15u32) | (((qh0 >> 2u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q2b = ((((ql1 >> 8u32) & 15u32) | (((qh0 >> 10u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q3a = ((((ql0 >> 4u32) & 15u32) | (((qh0 >> 4u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q3b = ((((ql0 >> 12u32) & 15u32) | (((qh0 >> 12u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q4a = ((((ql1 >> 4u32) & 15u32) | (((qh0 >> 6u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q4b = ((((ql1 >> 12u32) & 15u32) | (((qh0 >> 14u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let h0 = sc0 * (q1a * x0a + q1b * x0b) + sc2 * (q2a * x1a + q2b * x1b)
+                       + sc4 * (q3a * x2a + q3b * x2b) + sc6 * (q4a * x3a + q4b * x3b);
+
+                let ql2 = *p1.add(64 + l2).cast::<u16>() as u32;
+                let ql3 = *p1.add(96 + l2).cast::<u16>() as u32;
+                let qh1 = *p1.add(160 + l2).cast::<u16>() as u32;
+                let sc8  = ((*p1.add(200 + is)) as i8) as f32;
+                let sc10 = ((*p1.add(202 + is)) as i8) as f32;
+                let sc12 = ((*p1.add(204 + is)) as i8) as f32;
+                let sc14 = ((*p1.add(206 + is)) as i8) as f32;
+
+                let q5a = (((ql2 & 15u32) | ((qh1 & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q5b = ((((ql2 >> 8u32) & 15u32) | (((qh1 >> 8u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q6a = (((ql3 & 15u32) | (((qh1 >> 2u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q6b = ((((ql3 >> 8u32) & 15u32) | (((qh1 >> 10u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q7a = ((((ql2 >> 4u32) & 15u32) | (((qh1 >> 4u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q7b = ((((ql2 >> 12u32) & 15u32) | (((qh1 >> 12u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q8a = ((((ql3 >> 4u32) & 15u32) | (((qh1 >> 6u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let q8b = ((((ql3 >> 12u32) & 15u32) | (((qh1 >> 14u32) & 3u32) << 4u32)) as i32 - 32i32) as f32;
+                let h1 = sc8  * (q5a * x4a + q5b * x4b) + sc10 * (q6a * x5a + q6b * x5b)
+                       + sc12 * (q7a * x6a + q7b * x6b) + sc14 * (q8a * x7a + q8b * x7b);
+                acc1 = acc1 + d * (h0 + h1);
+            }
+
+            p0 = p0.add(420usize);
+            p1 = p1.add(420usize);
+            xb = xb.add(512usize);
+        }
+        b = b.wrapping_add(2u32);
+    }
+
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 16u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 16u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 8u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 8u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 4u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 4u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 2u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 2u32);
+    acc0 = acc0 + rattle_gpu_shfl_down_f32(acc0, 1u32);
+    acc1 = acc1 + rattle_gpu_shfl_down_f32(acc1, 1u32);
+
+    if lane == 0u32 {
+        unsafe { *y.add(row0 as usize) = acc0; }
+        if row1 < n_rows {
+            unsafe { *y.add(row1 as usize) = acc1; }
+        }
+    }
+}
+
+/// Fused RMSNorm + Loop-FiLM v3 using warp shuffle + hardware `rsqrt.approx.f32` (1 barrier across 8 warps).
+/// Launch: grid=n_tokens, block=256 (8 warps), smem=32 bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_rmsnorm_film_v3(
+    x: *const f32,
+    weight: *const f32,
+    gamma: *const f32,
+    beta: *const f32,
+    out: *mut f32,
+    dim: u32,
+    eps: f32,
+) {
+    let tid = rattle_gpu_thread_index_x();
+    let warp = tid >> 5u32;
+    let lane = tid & 31u32;
+    let row_off = (rattle_gpu_block_index_x() as usize) * (dim as usize);
+    let x_row = unsafe { x.add(row_off) };
+    let o_row = unsafe { out.add(row_off) };
+
+    let mut ss: f32 = 0.0f32;
+    let mut i = tid;
+    while i < dim {
+        let v = unsafe { *x_row.add(i as usize) };
+        ss = ss + v * v;
+        i = i.wrapping_add(256u32);
+    }
+    ss = ss + rattle_gpu_shfl_xor_f32(ss, 16u32);
+    ss = ss + rattle_gpu_shfl_xor_f32(ss, 8u32);
+    ss = ss + rattle_gpu_shfl_xor_f32(ss, 4u32);
+    ss = ss + rattle_gpu_shfl_xor_f32(ss, 2u32);
+    ss = ss + rattle_gpu_shfl_xor_f32(ss, 1u32);
+
+    let smem = rattle_gpu_shared_memory().cast::<f32>();
+    if lane == 0u32 {
+        unsafe { *smem.add(warp as usize) = ss; }
+    }
+    rattle_gpu_sync_threads();
+
+    let total_ss = unsafe {
+        *smem + *smem.add(1) + *smem.add(2) + *smem.add(3)
+      + *smem.add(4) + *smem.add(5) + *smem.add(6) + *smem.add(7)
+    };
+    let inv_rms = rattle_gpu_rsqrt_approx_f32(total_ss / (dim as f32) + eps);
+
+    let mut j = tid;
+    while j < dim {
+        let idx = j as usize;
+        unsafe {
+            let norm = (*x_row.add(idx)) * inv_rms * (*weight.add(idx));
+            let g = 1.0f32 + (*gamma.add(idx));
+            let b = *beta.add(idx);
+            *o_row.add(idx) = norm * g + b;
+        }
+        j = j.wrapping_add(256u32);
+    }
+}
+
+/// Fused SwiGLU v3 using hardware SFU `ex2.approx.f32`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dory_swiglu_v3(
+    gate: *const f32,
+    up: *const f32,
+    out: *mut f32,
+    n: u32,
+) {
+    let i = rattle_gpu_block_index_x()
+        .wrapping_mul(rattle_gpu_block_dim_x())
+        .wrapping_add(rattle_gpu_thread_index_x());
+    if i < n {
+        let idx = i as usize;
+        unsafe {
+            let g = *gate.add(idx);
+            let u = *up.add(idx);
+            let ex = rattle_gpu_ex2_approx_f32(-g * 1.4426950408889634f32);
+            *out.add(idx) = (g / (1.0f32 + ex)) * u;
+        }
+    }
+}

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The foreign functions that stand for what only a GPU has: a thread's place, the block's shared memory, its
-//! barrier and atomic operations. A crate declares those that it needs in an `unsafe extern "C"` block, and `emit_ptx`
-//! writes each call as the instruction. A declaration with other types is refused.
+//! barrier, atomic operations, warp shuffles, hardware fp16 conversion, INT8 dp4a dot-product, and fast math.
+//! A crate declares those that it needs in an `unsafe extern "C"` block, and `emit_ptx` writes each call as
+//! the PTX instruction. A declaration with other types is refused.
 
 use crate::kernel::{Value, Writer};
 use crate::registers::Class;
@@ -38,6 +39,20 @@ pub enum Builtin {
     /// `rattle_gpu_atomic_OP_TYPE(to: *mut TYPE, ...) -> TYPE`, which gives what was there before. It takes a value,
     /// or for `compare_exchange` the expected value and then the new one.
     Atomic { instruction: &'static str, class: Class, values: usize },
+    /// `rattle_gpu_shfl_down_f32(val: f32, delta: u32) -> f32` (warp shuffle down, full 32-lane mask).
+    ShflDownF32,
+    /// `rattle_gpu_shfl_xor_f32(val: f32, mask: u32) -> f32` (warp butterfly shuffle, full 32-lane mask).
+    ShflXorF32,
+    /// `rattle_gpu_cvt_f16_to_f32(bits: u16) -> f32` (hardware IEEE-754 half-to-single `cvt.f32.f16`).
+    CvtF16ToF32,
+    /// `rattle_gpu_dp4a_s32(a: u32, b: u32, c: i32) -> i32` (`dp4a.s32.s32`, SM 61+ 4-way INT8 dot product).
+    Dp4aS32,
+    /// `rattle_gpu_dp4a_u32_s32(a: u32, b: u32, c: i32) -> i32` (`dp4a.u32.s32`, SM 61+ unsigned x signed dot product).
+    Dp4aU32S32,
+    /// `rattle_gpu_rsqrt_approx_f32(x: f32) -> f32` (`rsqrt.approx.f32`).
+    RsqrtApproxF32,
+    /// `rattle_gpu_ex2_approx_f32(x: f32) -> f32` (`ex2.approx.f32`).
+    Ex2ApproxF32,
 }
 
 impl Builtin {
@@ -50,6 +65,13 @@ impl Builtin {
         match symbol {
             "rattle_gpu_sync_threads" => Some(Builtin::SyncThreads),
             "rattle_gpu_shared_memory" => Some(Builtin::SharedMemory),
+            "rattle_gpu_shfl_down_f32" => Some(Builtin::ShflDownF32),
+            "rattle_gpu_shfl_xor_f32" => Some(Builtin::ShflXorF32),
+            "rattle_gpu_cvt_f16_to_f32" => Some(Builtin::CvtF16ToF32),
+            "rattle_gpu_dp4a_s32" => Some(Builtin::Dp4aS32),
+            "rattle_gpu_dp4a_u32_s32" => Some(Builtin::Dp4aU32S32),
+            "rattle_gpu_rsqrt_approx_f32" => Some(Builtin::RsqrtApproxF32),
+            "rattle_gpu_ex2_approx_f32" => Some(Builtin::Ex2ApproxF32),
             _ => atomic(symbol.strip_prefix("rattle_gpu_atomic_")?),
         }
     }
@@ -126,6 +148,59 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 self.module.uses_shared_memory = true;
                 self.instruction(&format!("mov.u64 {to}, {SHARED}"));
                 self.instruction(&format!("cvta.shared.u64 {to}, {to}"));
+            }
+            (Builtin::ShflDownF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 2
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Int(IntTy::U32) =>
+            {
+                let t_in = self.fresh(Class::Int(IntTy::U32));
+                let t_out = self.fresh(Class::Int(IntTy::U32));
+                self.instruction(&format!("mov.b32 {t_in}, {}", values[0].text));
+                self.instruction(&format!("shfl.sync.down.b32 {t_out}, {t_in}, {}, 31, 0xffffffff", values[1].text));
+                self.instruction(&format!("mov.b32 {to}, {t_out}"));
+            }
+            (Builtin::ShflXorF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 2
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Int(IntTy::U32) =>
+            {
+                let t_in = self.fresh(Class::Int(IntTy::U32));
+                let t_out = self.fresh(Class::Int(IntTy::U32));
+                self.instruction(&format!("mov.b32 {t_in}, {}", values[0].text));
+                self.instruction(&format!("shfl.sync.bfly.b32 {t_out}, {t_in}, {}, 31, 0xffffffff", values[1].text));
+                self.instruction(&format!("mov.b32 {to}, {t_out}"));
+            }
+            (Builtin::CvtF16ToF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Int(IntTy::U16) =>
+            {
+                self.raw_line(&format!("{{ .reg .b16 %rh; cvt.u16.u32 %rh, {}; cvt.f32.f16 {to}, %rh; }}", values[0].text));
+            }
+            (Builtin::Dp4aS32, Some((to, Class::Int(IntTy::I32))))
+                if given.len() == 3
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32)
+                    && given[2] == Class::Int(IntTy::I32) =>
+            {
+                self.instruction(&format!("dp4a.s32.s32 {to}, {}, {}, {}", values[0].text, values[1].text, values[2].text));
+            }
+            (Builtin::Dp4aU32S32, Some((to, Class::Int(IntTy::I32))))
+                if given.len() == 3
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32)
+                    && given[2] == Class::Int(IntTy::I32) =>
+            {
+                self.instruction(&format!("dp4a.u32.s32 {to}, {}, {}, {}", values[0].text, values[1].text, values[2].text));
+            }
+            (Builtin::RsqrtApproxF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                self.instruction(&format!("rsqrt.approx.f32 {to}, {}", values[0].text));
+            }
+            (Builtin::Ex2ApproxF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                self.instruction(&format!("ex2.approx.f32 {to}, {}", values[0].text));
             }
             (Builtin::Atomic { instruction, class, values: count }, Some((to, result)))
                 if result == class

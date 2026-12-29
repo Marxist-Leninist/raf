@@ -1,0 +1,51 @@
+#![targets("x86_64-linux")]
+
+use cli::arguments::{Arguments, Step};
+use cli::exports;
+use cli::steps::{add_own_versions, check_layouts, open_for_linking};
+use cli::{disk, render};
+use mir_library::Visible;
+use pool::Pool;
+use std::process::ExitCode;
+
+const EXPORTED: &str = "exported bodies";
+const ALL: &str = "all bodies";
+
+#[unconfined]
+fn main() -> ExitCode {
+    let Ok(arguments) = std::env::try_args() else {
+        return cli::finish(Err(String::from("error: can't read the arguments as UTF-8")));
+    };
+    let words: Vec<String> = arguments.skip(1).collect();
+    cli::finish(run(&words))
+}
+
+#[unconfined]
+fn run(words: &[String]) -> Result<(), String> {
+    let arguments = Arguments::parse(words)?;
+    disk::remove_old_output(arguments.output)?;
+    let pool = Pool::new(arguments.threads.unwrap_or(1));
+    match arguments.step {
+        Step::Bodies => write_bodies(&arguments, &pool),
+        _ => cli::compile(&arguments, &pool),
+    }
+}
+
+#[unconfined]
+fn write_bodies(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
+    let (mut session, mut versions) = open_for_linking(arguments, pool)?;
+    let outcome = session.bodies_and_interfaces(pool);
+    check_layouts(arguments, &session)?;
+    let (bodies, interface, layouts) = match outcome {
+        Ok(all) => all,
+        Err(errors) => return Err(render::errors(&session, &errors)),
+    };
+    add_own_versions(&mut versions, &interface, &layouts);
+    let parts = mir_library::to_parts(&bodies, false);
+    let exported = mir_library::to_parts(&bodies.export(Visible::Generic), false);
+    versions.add_encoded(ALL, &parts.0);
+    versions.add_encoded(EXPORTED, &exported.0);
+    let outcome = exports::write(arguments.output, versions, arguments.limits, parts);
+    std::mem::forget((session, bodies));
+    outcome
+}

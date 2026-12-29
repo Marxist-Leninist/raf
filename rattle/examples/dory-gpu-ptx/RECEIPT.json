@@ -1,0 +1,285 @@
+{
+  "schema": "SG_BENCHMARK_EVIDENCE_V1",
+  "generated_utc": "2026-12-29T01:48:00Z",
+  "author": "agy-rattle-f-dory-gpu-20261229",
+  "repository": "https://github.com/Marxist-Leninist/raf",
+  "branch": "dory-gpu-ptx-accel-20261229",
+  "base_commit": "ad7487f2ef4172bbd8baa523f5b16b00fb20c0b3",
+  "upstream": "https://github.com/rattle-foundation/rattle",
+  "compiler_notes": {
+    "proved": false,
+    "ptx_version": "8.0",
+    "ptx_target": "sm_70 (assembled with ptxas --gpu-name=sm_75 -O3)",
+    "added_ptx_builtins": [
+      "rattle_gpu_shfl_down_f32",
+      "rattle_gpu_shfl_xor_f32",
+      "rattle_gpu_cvt_f16_to_f32",
+      "rattle_gpu_dp4a_s32",
+      "rattle_gpu_dp4a_u32_s32",
+      "rattle_gpu_rsqrt_approx_f32",
+      "rattle_gpu_ex2_approx_f32"
+    ],
+    "emit_ptx_binary_sha256": "eea66e0208a3f3948b9c6c522da0ca211fe16be2e59a422244bc6b6cb5820df4",
+    "dory_kernels_v3_ptx_sha256": "595b33680651248c16dcdb54e88e4e5efd58b59a1dbde2e94adcda3d988e742b",
+    "dory_kernels_v3_cubin_sha256": "bed831487825af1ac666fb7bde272b56a8f925f9bb259e48122df57f63b288b9"
+  },
+  "hardware": {
+    "host": "vast:59491631 (leased under L5440f18554, released after run)",
+    "gpu": "NVIDIA GeForce GTX 1660 SUPER (Turing SM 7.5, 22 SMs, 6 GB GDDR6, 336 GB/s theoretical peak)",
+    "driver_and_clocks": "NVIDIA GeForce GTX 1660 SUPER, driver 615.71.09, 6801 MHz mem, 1980 MHz SM, 29 C"
+  },
+  "ptxas_sm75_O3_properties": {
+    "dory_f16_lut_verify": {
+      "regs": 8,
+      "spills": 0,
+      "barriers": 0
+    },
+    "dory_swiglu_v3": {
+      "regs": 16,
+      "spills": 0,
+      "barriers": 0
+    },
+    "dory_quantize_q8_1": {
+      "regs": 19,
+      "spills": 0,
+      "barriers": 0
+    },
+    "dory_q8_0_dp4a_v3_1row": {
+      "regs": 26,
+      "spills": 0,
+      "barriers": 0
+    },
+    "dory_rmsnorm_film_v3": {
+      "regs": 32,
+      "spills": 0,
+      "barriers": 1
+    },
+    "dory_q8_0_dp4a_v3_2row": {
+      "regs": 38,
+      "spills": 0,
+      "barriers": 0
+    },
+    "dory_q6k_dp4a_v3_1row": {
+      "regs": 54,
+      "spills": 0,
+      "barriers": 0
+    },
+    "dory_q6k_dp4a_v3_2row": {
+      "regs": 64,
+      "spills": 0,
+      "barriers": 0
+    },
+    "dory_q6k_fp32_v3_2row": {
+      "regs": 64,
+      "spills": 0,
+      "barriers": 0
+    }
+  },
+  "parity": {
+    "f16_hw_cvt_65536": {
+      "non_nan_bit_diff": 0,
+      "nan_mismatch": 0,
+      "PASS": true
+    },
+    "quantize_q8_1_vs_nvcc": {
+      "d_max_abs": 0.0,
+      "qs_max_diff": 0,
+      "PASS": true
+    },
+    "swiglu_v3_vs_nvcc_and_fp64": {
+      "vs_nvcc_max_abs": 0.0,
+      "vs_fp64_max_rel": 6.52e-08,
+      "PASS": true
+    },
+    "rmsnorm_film_v3_vs_fp64": {
+      "vs_fp64_max_abs": 4.17e-07,
+      "vs_nvcc_max_abs": 4.77e-07,
+      "PASS": true
+    },
+    "real_gguf_q6k_blk0_attn_gate": {
+      "source_gguf": "Nemotron-Labs-Dory2.0-4B-Q6_K.gguf",
+      "tensor": "blk.0.attn_gate.weight",
+      "slice_sha256": "18a42e8c033c19362f6f4a8e3198b0aaed2f9a4fc54241d2873ba8b4c25a062f",
+      "shape": [
+        8,
+        3072
+      ],
+      "fp32_vs_fp64_max_rel": 4.733e-08,
+      "dp4a_2row_vs_nvcc_max_rel": 6.039e-08,
+      "dp4a_1row_vs_2row_max_abs": 0.0,
+      "dp4a_vs_fp64_cos_sim": 0.9999986,
+      "PASS": true
+    },
+    "real_gguf_q8_0_loop_entry_beta": {
+      "source_gguf": "Nemotron-Labs-Dory2.0-4B-Q6_K.gguf",
+      "tensor": "loop_entry_beta.weight",
+      "slice_sha256": "005f858c08edece8ff7f248506351c2620a20f06991dffbc84e476649679c4c9",
+      "shape": [
+        16,
+        256
+      ],
+      "dp4a_2row_vs_nvcc_max_rel": 7.433e-08,
+      "dp4a_1row_vs_2row_max_abs": 0.0,
+      "dp4a_vs_fp64_cos_sim": 0.9999074,
+      "PASS": true
+    },
+    "q8_0_odd_131x416_unroll_tail": {
+      "2row_vs_nvcc_max_rel": 6.789e-08,
+      "1row_vs_nvcc_max_rel": 6.789e-08,
+      "PASS": true
+    }
+  },
+  "benchmarks_gtx1660s_sm75": {
+    "q6k": [
+      {
+        "shape": "3072x3072",
+        "count_per_tok": 142,
+        "weight_mb": 7.74,
+        "rattle_ms": 0.0526,
+        "rattle_gbs": 147.2,
+        "nvcc_ms": 0.0534,
+        "nvcc_gbs": 144.9,
+        "rattle_vs_nvcc": 1.016
+      },
+      {
+        "shape": "9216x3072",
+        "count_per_tok": 56,
+        "weight_mb": 23.22,
+        "rattle_ms": 0.1321,
+        "rattle_gbs": 175.9,
+        "nvcc_ms": 0.1352,
+        "nvcc_gbs": 171.8,
+        "rattle_vs_nvcc": 1.024
+      },
+      {
+        "shape": "1536x3072",
+        "count_per_tok": 56,
+        "weight_mb": 3.87,
+        "rattle_ms": 0.0307,
+        "rattle_gbs": 126.0,
+        "nvcc_ms": 0.0313,
+        "nvcc_gbs": 123.8,
+        "rattle_vs_nvcc": 1.018
+      },
+      {
+        "shape": "512x3072",
+        "count_per_tok": 56,
+        "weight_mb": 1.29,
+        "rattle_ms": 0.0164,
+        "rattle_gbs": 78.8,
+        "nvcc_ms": 0.0164,
+        "nvcc_gbs": 78.9,
+        "rattle_vs_nvcc": 0.998
+      },
+      {
+        "shape": "12288x3072",
+        "count_per_tok": 53,
+        "weight_mb": 30.97,
+        "rattle_ms": 0.1721,
+        "rattle_gbs": 179.9,
+        "nvcc_ms": 0.1764,
+        "nvcc_gbs": 175.6,
+        "rattle_vs_nvcc": 1.025
+      },
+      {
+        "shape": "3072x12288",
+        "count_per_tok": 53,
+        "weight_mb": 30.97,
+        "rattle_ms": 0.1532,
+        "rattle_gbs": 202.1,
+        "nvcc_ms": 0.1476,
+        "nvcc_gbs": 209.7,
+        "rattle_vs_nvcc": 0.964
+      },
+      {
+        "shape": "1024x3072",
+        "count_per_tok": 30,
+        "weight_mb": 2.58,
+        "rattle_ms": 0.0201,
+        "rattle_gbs": 128.4,
+        "nvcc_ms": 0.0205,
+        "nvcc_gbs": 126.0,
+        "rattle_vs_nvcc": 1.019
+      },
+      {
+        "shape": "131072x3072",
+        "count_per_tok": 1,
+        "weight_mb": 330.3,
+        "rattle_ms": 1.3559,
+        "rattle_gbs": 243.6,
+        "nvcc_ms": 1.3844,
+        "nvcc_gbs": 238.6,
+        "rattle_vs_nvcc": 1.021
+      }
+    ],
+    "q8_0": [
+      {
+        "shape": "3072x256",
+        "count_per_tok": 456,
+        "weight_mb": 0.84,
+        "rattle_ms": 0.0109,
+        "rattle_gbs": 76.8,
+        "nvcc_ms": 0.0108,
+        "nvcc_gbs": 77.0,
+        "rattle_vs_nvcc": 0.997
+      },
+      {
+        "shape": "256x256",
+        "count_per_tok": 114,
+        "weight_mb": 0.07,
+        "rattle_ms": 0.0085,
+        "rattle_gbs": 8.2,
+        "nvcc_ms": 0.0085,
+        "nvcc_gbs": 8.2,
+        "rattle_vs_nvcc": 1.0
+      },
+      {
+        "shape": "256x3072",
+        "count_per_tok": 110,
+        "weight_mb": 0.84,
+        "rattle_ms": 0.0106,
+        "rattle_gbs": 79.1,
+        "nvcc_ms": 0.0103,
+        "nvcc_gbs": 80.8,
+        "rattle_vs_nvcc": 0.979
+      },
+      {
+        "shape": "3072x3072",
+        "count_per_tok": 0,
+        "weight_mb": 10.03,
+        "rattle_ms": 0.0444,
+        "rattle_gbs": 225.8,
+        "nvcc_ms": 0.0425,
+        "nvcc_gbs": 235.8,
+        "rattle_vs_nvcc": 0.957
+      }
+    ],
+    "elementwise_us": {
+      "rmsnorm_film_3072": {
+        "rattle_us": 14.34,
+        "nvcc_us": 12.74
+      },
+      "swiglu_12288": {
+        "rattle_us": 8.19,
+        "nvcc_us": 8.19
+      },
+      "quantize_q8_1_3072": {
+        "rattle_us": 8.03,
+        "nvcc_us": 7.9
+      }
+    },
+    "dory2_4b_1tok_matvec_sum": {
+      "total_weight_mb": 6859.83,
+      "rattle_v3_dp4a_ms": 43.8,
+      "rattle_v3_dp4a_eff_gbs": 156.6,
+      "nvcc_O3_dp4a_ms": 44.05,
+      "nvcc_O3_dp4a_eff_gbs": 155.7,
+      "rattle_vs_nvcc_ratio": 1.0058
+    }
+  },
+  "limits": [
+    "Kernel-level microbenchmark and weighted 1-token matvec sum (1,127 matvecs across 124 effective Dory 2.0 layers); does not include attention, Householder SSM recurrence, activation Q8_1 quantization (~2.8 ms/tok), or host dispatch overhead.",
+    "rattle's PTX backend (`compiler/backend/ptx`, `emit_ptx`) has `proved = False`: no AnTT theorem covers generated PTX.",
+    "End-to-end llama.cpp/GGML runtime wiring is tracked separately; this branch supplies the upgraded `emit_ptx` compiler builtins, pure-Rattle kernels, reproducible build script, and physical GPU qualification receipts."
+  ]
+}
