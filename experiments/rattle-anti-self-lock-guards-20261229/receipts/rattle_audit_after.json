@@ -1,0 +1,349 @@
+{
+  "schema": "sg.rattle.anti-self-lock.audit.v1",
+  "rattle_so_sha256": "30821fa9854d565fe11541d51dbbc3ab97684e5ed1152bac52106d24b3b3a2dc",
+  "native_truth_table_verified": 336,
+  "all_guards_pass": true,
+  "stack_admit_all_pairs": true,
+  "failing_guards": [],
+  "cross_lock_pairs_count": 0,
+  "guards": [
+    {
+      "guard": "sg_chatgpt_guard_lock.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "disabled=True",
+        "delegated_infra_blocked=False",
+        "delegated_cleanup_blocked=False",
+        "delegated_work_blocked=False",
+        "delegated_self_recovery_blocked=False",
+        "owner_self_recovery_blocked=False"
+      ]
+    },
+    {
+      "guard": "sg_cleanup_source.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "disabled=True",
+        "cleanup_blocked=False",
+        "infra_blocked=False"
+      ]
+    },
+    {
+      "guard": "sg_cleanup_gateway.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "disabled=True",
+        "cleanup_blocked=False",
+        "infra_blocked=False"
+      ]
+    },
+    {
+      "guard": "execution_preflight.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "disabled=True",
+        "rewrites_routine_python=False"
+      ]
+    },
+    {
+      "guard": "retired_workload_guard.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "retired_guard_on=False",
+        "routine_blocked=False"
+      ]
+    },
+    {
+      "guard": "process_protection.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "manifest_enabled=False",
+        "has_override_nonce=True"
+      ]
+    },
+    {
+      "guard": "expensive_compute_guard.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": true,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": true,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "routine_infra_blocked=False",
+        "routine_cleanup_blocked=False",
+        "owner_override=True"
+      ]
+    },
+    {
+      "guard": "cleanup_guard.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "opt-in transaction tool only (raw command blocker disabled)"
+      ]
+    },
+    {
+      "guard": "coord_write_guard.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "advisory collision warnings + expected_sha256 CAS"
+      ]
+    },
+    {
+      "guard": "sg_handoff_guard.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "advisory contact delivery facts; SG_HANDOFF_GUARD=off override"
+      ]
+    },
+    {
+      "guard": "hf_dedupe_guard.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "opt-in HF duplicate upload ledger; never blocks shell/infra"
+      ]
+    },
+    {
+      "guard": "vast_budget_guard.py",
+      "rattle_admit": true,
+      "rattle_liveness": true,
+      "pass": true,
+      "reasons": [],
+      "policy_vector": {
+        "enabled": false,
+        "blocks_owner": false,
+        "blocks_delegated_routine": false,
+        "blocks_self_edit": false,
+        "has_owner_override": true,
+        "has_delegated_override": true,
+        "blocks_infra_reload": false,
+        "blocks_routine_cleanup": false
+      },
+      "liveness_vector": {
+        "can_enter_locked": false,
+        "owner_can_unlock": true,
+        "delegated_can_unlock": true,
+        "routine_blocked_when_locked": false,
+        "recovery_requires_blocked_op": false
+      },
+      "evidence": [
+        "opt-in Vast credit runway tool; never blocks shell/infra"
+      ]
+    }
+  ]
+}

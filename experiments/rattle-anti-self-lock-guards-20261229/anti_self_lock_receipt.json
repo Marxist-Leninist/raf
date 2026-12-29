@@ -1,0 +1,102 @@
+{
+  "schema": "sg.rattle.anti-self-lock.v1",
+  "scope": "Formally proved Anti-Self-Locking Guard Checker (0 axioms, 0 --unproved): guard admission, liveness/deadlock-freedom, fail-open owner/delegated access, and cross-guard mutual-lock check.",
+  "all_verified": true,
+  "unproved_flag_used": false,
+  "commands": [
+    {
+      "stage": "theorem",
+      "rc": 0,
+      "seconds": 6.754
+    },
+    {
+      "stage": "typing",
+      "rc": 0,
+      "seconds": 2.672
+    },
+    {
+      "stage": "verdict",
+      "rc": 0,
+      "seconds": 3.462
+    },
+    {
+      "stage": "execute",
+      "rc": 0,
+      "seconds": 0.001
+    },
+    {
+      "stage": "bodies",
+      "rc": 0,
+      "seconds": 0.064
+    },
+    {
+      "stage": "object",
+      "rc": 0,
+      "seconds": 0.065
+    },
+    {
+      "stage": "imports",
+      "rc": 0,
+      "seconds": 0.017
+    },
+    {
+      "stage": "shared_base",
+      "rc": 0,
+      "seconds": 0.085
+    },
+    {
+      "stage": "shared_verdict",
+      "rc": 0,
+      "seconds": 3.538
+    }
+  ],
+  "mutations": [
+    {
+      "stage": "mutant_allow_owner_lockout",
+      "rc": 1,
+      "seconds": 7.057
+    },
+    {
+      "stage": "mutant_allow_delegated_routine_block",
+      "rc": 1,
+      "seconds": 7.146
+    },
+    {
+      "stage": "mutant_allow_self_lock_trapdoor",
+      "rc": 1,
+      "seconds": 7.443
+    },
+    {
+      "stage": "mutant_allow_bootstrap_deadlock",
+      "rc": 1,
+      "seconds": 7.357
+    },
+    {
+      "stage": "mutant_allow_cross_lock",
+      "rc": 1,
+      "seconds": 8.155
+    }
+  ],
+  "sha256": {
+    "anti_self_lock.rt": "75eb094a86a60027731221c9751621130ff4a70a8e50bcbc069a00c582545116",
+    "Lib.antt": "3119bcecae38f16022ca9b5c125c37e4f1f558276afe4fd0fe32f8252eddfe29",
+    "build_anti_self_lock.py": "0e3ce0a7d419300e78634058309340d07601d708a022393e839b2044959bb497",
+    "compiler": "e3139e4e16e06c7e297405d232fd7d6b14137e4082320cf549ba79e213cd67ae",
+    "core.theorem": "2a673d1594243a3f39d7a30ee9caaeec4e96930eaf12f82c036c3ef131838040",
+    "core.contracts": "b2a3fef691c044f33cb3a852e7ad252dfc461fb7aea0e1cb66f0c1fcd563b546",
+    "logic_hashes": "7687711a4d6877d1e9086934145c6e92cda9b10fcd5c7fcdbdb13c5b9ca1f985",
+    "anti_self_lock.theorem": "dd49597aba8a0bea857c9752f725cee3183f8573f4959ab5eb954869ae232982",
+    "anti_self_lock.typing": "10af0e8fb999732f82b92cf48ff7c805eebaa0c5eec4903dbd5d5da106da5e02",
+    "anti_self_lock.elf": "1dee9bb3d297f011fec16f322bd8ca1b0fdacd77ddf475b4289ff200addb90db",
+    "librattle_anti_self_lock.so": "30821fa9854d565fe11541d51dbbc3ab97684e5ed1152bac52106d24b3b3a2dc",
+    "anti_self_lock_tables.json": "9974b2c647c4af552ec53d2222d4a621821a0c16d3a27e7bac6a7f727afa6cc3"
+  },
+  "proved_functions": [
+    "anti_self_lock_guard_admit",
+    "anti_self_lock_liveness_admit",
+    "anti_self_lock_access_admit",
+    "anti_self_lock_stack_admit"
+  ],
+  "native_boolean_cases": 336,
+  "negative_mutants_rejected": 5
+}
