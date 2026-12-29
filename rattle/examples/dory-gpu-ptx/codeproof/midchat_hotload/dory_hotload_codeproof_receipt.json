@@ -1,0 +1,86 @@
+{
+  "schema": "dory-midchat-hotload-rattle-codeproof-v1",
+  "unproved_flag_used": false,
+  "foreign_caller_safe_zero_unchecked_requires": true,
+  "antt_file": "DoryHotloadSafety.antt",
+  "rattle_file": "dory_hotload_proved.rt",
+  "exports_count": 10,
+  "antt_theorems_count": 15,
+  "parity_vectors_checked": 432,
+  "theorem_sec": 6.487,
+  "typing_sec": 2.932,
+  "verdict_elf_sec": 3.805,
+  "verdict_cdylib_sec": 3.878,
+  "mutants_rejected": "10/10",
+  "mutants": {
+    "mut_allow_forbidden": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 8.012
+    },
+    "mut_broken_swaps": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 7.962
+    },
+    "mut_fe_kills_midchat": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 9.066
+    },
+    "mut_core_kills_midchat": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 8.537
+    },
+    "mut_broken_advances_gen": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 8.299
+    },
+    "mut_gpu_killed_on_hotmod": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 8.774
+    },
+    "mut_retire_busy_gen": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 8.498
+    },
+    "mut_retire_active_gen": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 8.414
+    },
+    "mut_allow_traversal": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 8.473
+    },
+    "mut_q6_disabled_default": {
+      "rejected": true,
+      "rc": 1,
+      "sec": 8.251
+    }
+  },
+  "artifacts": {
+    "dory_hotload_proved.elf": {
+      "bytes": 63360,
+      "sha256": "4960808473a38794e7e2901804096e44a418b9c79b33fee06274615a2850e333"
+    },
+    "libdory_hotload_proved.so": {
+      "bytes": 134400,
+      "sha256": "815de33f13f8ea33cc0bac9f34f458e5241f831ab13127f78cc41060809fee6f"
+    },
+    "dory_hotload_proved.theorem": {
+      "bytes": 573540,
+      "sha256": "678cafe629d28f8bb114bff7aed1943f3a3e29d51fc9dd15f0d0ae442bcbea38"
+    },
+    "dory_hotload_proved.typing": {
+      "bytes": 585784,
+      "sha256": "506defb0507881fe1a0bed6695da8a59effc8d9b963e8a9d4c50c85324834044"
+    }
+  },
+  "scope_note": "Machine-checked Rattle + AntT proof (vchk_fresh, zero --unproved, zero unchecked extern-C requires) on x86_64-linux covers all 10 mid-chat hot-reload decision & zero-drop state-machine functions; Windows native PE (DoryHotloadRattle.exe) is compiled from identical core logic via x86_64-windows Rattle preview (--unproved) and parity-verified against the proved oracle."
+}

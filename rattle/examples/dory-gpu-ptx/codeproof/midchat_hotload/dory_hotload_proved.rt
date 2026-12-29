@@ -1,0 +1,180 @@
+#![dialect(Rattle)]
+
+// Formally proved Zero-Drop Mid-Chat Hot-Loader & Dory v3 Dispatch Gate.
+// Machine-checked by Rattle + AntT (`theorem` -> `typing` -> `verdict -O3 --no-fallback`).
+// Zero `--unproved`, zero unchecked `extern "C"` preconditions (all 10 exports are `#[total]`).
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_plan_action(kind: u64, validate_ok: u64, inflight: u64) -> u64
+    ensures in_range { result ≤ 7 }
+    ensures reject_zero { kind ≡ 0 → result ≡ 0 }
+    ensures reject_hi { 4 < kind → result ≡ 0 }
+    ensures broken_edit_safe { 1 ≤ kind × kind ≤ 4 × validate_ok ≡ 0 → result ≡ 1 }
+    ensures css_always_live { kind ≡ 1 × 0 < validate_ok → result ≡ 2 }
+    ensures module_always_live { kind ≡ 2 × 0 < validate_ok → result ≡ 3 }
+    ensures frontend_midchat_safe { kind ≡ 3 × 0 < validate_ok × 0 < inflight → result ≡ 4 }
+    ensures frontend_idle_reload { kind ≡ 3 × 0 < validate_ok × inflight ≡ 0 → result ≡ 5 }
+    ensures core_midchat_deferred { kind ≡ 4 × 0 < validate_ok × 0 < inflight → result ≡ 6 }
+    ensures core_idle_restart { kind ≡ 4 × 0 < validate_ok × inflight ≡ 0 → result ≡ 7 }
+{
+    if kind == 0 || kind > 4 {
+        return 0;
+    }
+    if validate_ok == 0 {
+        return 1;
+    }
+    if kind == 1 {
+        return 2;
+    }
+    if kind == 2 {
+        return 3;
+    }
+    if kind == 3 {
+        if inflight > 0 { 4 } else { 5 }
+    } else {
+        if inflight > 0 { 6 } else { 7 }
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_kills_stream(action: u64, inflight: u64) -> u64
+    ensures is_bool { result ≤ 1 }
+    ensures idle_never_kills { inflight ≡ 0 → result ≡ 0 }
+    ensures safe_le_4 { action ≤ 4 → result ≡ 0 }
+    ensures safe_defer_6 { action ≡ 6 → result ≡ 0 }
+    ensures kills_5_busy { action ≡ 5 × 0 < inflight → result ≡ 1 }
+    ensures kills_7_busy { action ≡ 7 × 0 < inflight → result ≡ 1 }
+{
+    if inflight > 0 && (action == 5 || action == 7) { 1 } else { 0 }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_zero_drop_verified(kind: u64, validate_ok: u64, inflight: u64) -> u64
+    ensures always_zero { result ≡ 0 }
+{
+    let a = hotload_plan_action(kind, validate_ok, inflight);
+    hotload_kills_stream(a, inflight)
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_next_gen(cur_gen: u64, action: u64) -> u64
+    ensures monotonic { cur_gen ≤ result }
+    ensures reject_keeps_gen { action ≡ 0 → result ≡ cur_gen }
+    ensures broken_keeps_gen { action ≡ 1 → result ≡ cur_gen }
+    ensures defer_keeps_gen { action ≡ 6 → result ≡ cur_gen }
+    ensures css_advances { action ≡ 2 × cur_gen < 18446744073709551615 → result ≡ cur_gen + 1 }
+    ensures mod_advances { action ≡ 3 × cur_gen < 18446744073709551615 → result ≡ cur_gen + 1 }
+{
+    let advances = action == 2 || action == 3 || action == 4 || action == 5 || action == 7;
+    if advances && cur_gen < 18446744073709551615u64 {
+        cur_gen + 1
+    } else {
+        cur_gen
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_preserve_gpu_worker(action: u64, worker_alive: u64) -> u64
+    ensures is_bool { result ≤ 1 }
+    ensures dead_stays_dead { worker_alive ≡ 0 → result ≡ 0 }
+    ensures live_preserved_on_hotload { 0 < worker_alive × action ≤ 6 → result ≡ 1 }
+    ensures only_core_restart_stops { 0 < worker_alive × action ≡ 7 → result ≡ 0 }
+{
+    if worker_alive == 0 {
+        0
+    } else if action == 7 {
+        0
+    } else {
+        1
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_can_retire_gen(gen_id: u64, active_gen: u64, gen_inflight: u64) -> u64
+    ensures is_bool { result ≤ 1 }
+    ensures never_retire_active { active_gen ≤ gen_id → result ≡ 0 }
+    ensures never_retire_busy { 0 < gen_inflight → result ≡ 0 }
+    ensures retire_when_drained { gen_id < active_gen × gen_inflight ≡ 0 → result ≡ 1 }
+{
+    if gen_id < active_gen && gen_inflight == 0 { 1 } else { 0 }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_route_request_gen(active_gen: u64, pinned_gen: u64, is_continuation: u64) -> u64
+    ensures bounded_by_active { result ≤ active_gen }
+    ensures fresh_uses_active { is_continuation ≡ 0 → result ≡ active_gen }
+    ensures valid_pin_preserved { 0 < is_continuation × pinned_gen ≤ active_gen → result ≡ pinned_gen }
+{
+    if is_continuation > 0 && pinned_gen <= active_gen {
+        pinned_gen
+    } else {
+        active_gen
+    }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_should_supervisor_restart(kind: u64) -> u64
+    ensures is_bool { result ≤ 1 }
+    ensures only_core { kind ≡ 4 → result ≡ 1 }
+    ensures bypass_lt_4 { kind < 4 → result ≡ 0 }
+    ensures bypass_gt_4 { 4 < kind → result ≡ 0 }
+{
+    if kind == 4 { 1 } else { 0 }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_validate_path_flags(has_traversal: u64, is_abs: u64, in_allowlist: u64) -> u64
+    ensures is_bool { result ≤ 1 }
+    ensures no_traversal { 0 < has_traversal → result ≡ 0 }
+    ensures no_abs { 0 < is_abs → result ≡ 0 }
+    ensures require_allowlist { in_allowlist ≡ 0 → result ≡ 0 }
+    ensures accept_safe { has_traversal ≡ 0 × is_abs ≡ 0 × 0 < in_allowlist → result ≡ 1 }
+{
+    if has_traversal == 0 && is_abs == 0 && in_allowlist > 0 { 1 } else { 0 }
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_raf_mmvq_mode_for_dory(model_code: u64, env_override: u64) -> u64
+    ensures valid_mode { result ≤ 4 }
+    ensures disable_99 { env_override ≡ 99 → result ≡ 0 }
+    ensures q6_default_2row { model_code ≡ 6 × env_override ≡ 0 → result ≡ 2 }
+    ensures q7_default_2row { model_code ≡ 7 × env_override ≡ 0 → result ≡ 2 }
+    ensures q8_default_2row { model_code ≡ 8 × env_override ≡ 0 → result ≡ 2 }
+{
+    if env_override == 99 {
+        return 0;
+    }
+    if env_override == 1 || env_override == 2 || env_override == 4 {
+        return env_override;
+    }
+    if model_code == 6 || model_code == 7 || model_code == 8 {
+        2
+    } else {
+        0
+    }
+}
+
+pub fn main() -> u8 {
+    let z1 = hotload_zero_drop_verified(1, 1, 3);
+    let z2 = hotload_zero_drop_verified(2, 1, 3);
+    let z3 = hotload_zero_drop_verified(3, 1, 3);
+    let z4 = hotload_zero_drop_verified(4, 1, 3);
+    let z5 = hotload_zero_drop_verified(2, 0, 3);
+    let m6 = hotload_raf_mmvq_mode_for_dory(6, 0);
+    let m7 = hotload_raf_mmvq_mode_for_dory(7, 0);
+    if z1 == 0 && z2 == 0 && z3 == 0 && z4 == 0 && z5 == 0 && m6 == 2 && m7 == 2 {
+        0
+    } else {
+        1
+    }
+}
