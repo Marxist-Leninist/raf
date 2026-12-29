@@ -1,0 +1,217 @@
+{
+  "date_utc": "2026-12-29",
+  "hardware": {
+    "device": "NVIDIA Jetson AGX Orin 64GB",
+    "arch": "sm_87",
+    "sms": 16,
+    "memory_bw_gb_s": 204.8,
+    "cuda_version": "13.2",
+    "power_mode": "MAXN + jetson_clocks (GPU 1300.5 MHz, EMC 3199 MHz, CPU 2201.6 MHz)"
+  },
+  "artifacts_sha256": {
+    "emit_ptx_x86_64": "5749ad202a9b7c662e7a8300fd69f250226095d916e11a1e6a8afb04f7522491",
+    "dory_raf_ggml_mmvq.ptx": "44652ccd600f50e61fe9cfae78e08f8e6d0850f377addcc0f520e8e9a7415f78",
+    "dory_raf_ggml_mmvq_v4.sm87.cubin": "69dd3d7a4b12c59d49deb4997b56a61d19a93e9fe0e1fbf91ca2a3dcad7cf0c8",
+    "libggml-cuda.so.1.1.1": "2a483d2edb14492dda802b4cc2ffabddb590ad3a5d21bec86c16bcbc0c562641",
+    "libggml-cuda.so.1.1.1.stock": "b69b4c6e9f25ba555867fa7c98ed959591bc833d2e6f10f1b35f4e55c952e088",
+    "libllama.so.1.1.0": "ed1dc1693718d91d979298672e5dcf27475a139cb4138633bd4ba892faf5f60e",
+    "libllama.so.1.1.0.stock": "ca638a3d97796b19386e914c389e024797d8d6a66b63afd395541955c958f898",
+    "dory2-static-cond-cache.patch": "acec8e69131dae55a7d8bedd0a62c2df38cfb4d3dca28c300af0a5dce4274dfa"
+  },
+  "ptx_compiler_upgrade": {
+    "total_gpu_builtins": 16,
+    "added_builtins": [
+      "rattle_gpu_bf16_to_f32",
+      "rattle_gpu_f32_from_bits",
+      "rattle_gpu_fma_f32",
+      "rattle_gpu_prmt_b32",
+      "rattle_gpu_ldg_u8",
+      "rattle_gpu_ldg_u16",
+      "rattle_gpu_ldg_u32",
+      "rattle_gpu_ldg_u64",
+      "rattle_gpu_ldg_f32"
+    ],
+    "ptx_entry_count": 17,
+    "ptxas_sm87_spills": 0,
+    "ptxas_sm87_stack_bytes": 0
+  },
+  "formal_proof_receipt": {
+    "suite": "ptx-model/antt",
+    "runner": "ptx-model/antt/tools/check_dory2_mutants.py",
+    "host": "Jetson AGX Orin ARM64 native antt --no-cache",
+    "modules": 7,
+    "declarations_admitted": 100,
+    "rejected": 0,
+    "holes": 0,
+    "warnings": 0,
+    "check_seconds": 2.11,
+    "negative_mutants_rejected": 4,
+    "negative_mutants_total": 4,
+    "assurance_boundary": "PTXModel semantics, fused norm-scale equivalence, static loop-conditioning token independence & 4x52 indexing, and 32-lane MMVQ superblock bounds are formally proved in AnTT; emit_ptx -> ptxas -> SM 87 hardware execution is assurance level A1 empirically verified."
+  },
+  "host_publication_test": {
+    "script": "rattle/examples/dory-gpu-ptx/ggml_cuda/tests/check_publication.py",
+    "passed": true,
+    "concurrent_failures": 0,
+    "premature_null_function_launches": 0,
+    "module_loads": 1,
+    "successful_launches": 8002
+  },
+  "benchmarks_bf16_a1_b_a2_idle_gpu": [
+    {
+      "loops": 1,
+      "pre_clocks_stock_tps": 16.6,
+      "stock_clocks_tps": 17.1,
+      "opta_stkcu_a1_tps": 18.8,
+      "opta_raf_auto_tps": 20.8,
+      "opta_raf_2row_tps": 20.8,
+      "opta_raf_4row_tps": 20.0,
+      "opta_stkcu_a2_tps": 18.8,
+      "raf_vs_opta_pct": 10.6,
+      "vs_stock_clocks_pct": 21.6,
+      "vs_pre_clocks_pct": 25.3,
+      "greedy_sha256_prefix": "1f11a4099789",
+      "bit_exact_parity": true
+    },
+    {
+      "loops": 2,
+      "pre_clocks_stock_tps": 11.74,
+      "stock_clocks_tps": 11.9,
+      "opta_stkcu_a1_tps": 13.3,
+      "opta_raf_auto_tps": 14.7,
+      "opta_raf_2row_tps": 14.7,
+      "opta_raf_4row_tps": 14.1,
+      "opta_stkcu_a2_tps": 13.3,
+      "raf_vs_opta_pct": 10.5,
+      "vs_stock_clocks_pct": 23.5,
+      "vs_pre_clocks_pct": 25.2,
+      "greedy_sha256_prefix": "1f11a4099789",
+      "bit_exact_parity": true
+    },
+    {
+      "loops": 4,
+      "pre_clocks_stock_tps": 7.36,
+      "stock_clocks_tps": 7.4,
+      "opta_stkcu_a1_tps": 8.4,
+      "opta_raf_auto_tps": 9.3,
+      "opta_raf_2row_tps": 9.3,
+      "opta_raf_4row_tps": 8.8,
+      "opta_stkcu_a2_tps": 8.4,
+      "raf_vs_opta_pct": 10.7,
+      "vs_stock_clocks_pct": 25.7,
+      "vs_pre_clocks_pct": 26.4,
+      "greedy_sha256_prefix": "24f60c5712dc",
+      "bit_exact_parity": true
+    }
+  ],
+  "benchmarks_quantized_full_stack_sm87_auto": [
+    {
+      "model": "Q4_K_M-Q8IO",
+      "loops": 1,
+      "stock_prompt_tps": 235.7,
+      "stock_decode_tps": 41.4,
+      "full_prompt_tps": 265.9,
+      "full_decode_tps": 48.5,
+      "decode_gain_pct": 17.1,
+      "greedy_sha256_prefix": "928025623f01",
+      "bit_exact_parity": true
+    },
+    {
+      "model": "Q4_K_M-Q8IO",
+      "loops": 4,
+      "stock_prompt_tps": 105.0,
+      "stock_decode_tps": 17.8,
+      "full_prompt_tps": 122.9,
+      "full_decode_tps": 22.0,
+      "decode_gain_pct": 23.6,
+      "greedy_sha256_prefix": "fb69232371a3",
+      "bit_exact_parity": true
+    },
+    {
+      "model": "Q5_K_M-Q8IO",
+      "loops": 1,
+      "stock_prompt_tps": 227.2,
+      "stock_decode_tps": 37.4,
+      "full_prompt_tps": 262.6,
+      "full_decode_tps": 44.8,
+      "decode_gain_pct": 19.8,
+      "greedy_sha256_prefix": "abe93b4606f3",
+      "bit_exact_parity": true
+    },
+    {
+      "model": "Q5_K_M-Q8IO",
+      "loops": 4,
+      "stock_prompt_tps": 99.3,
+      "stock_decode_tps": 16.0,
+      "full_prompt_tps": 119.4,
+      "full_decode_tps": 20.1,
+      "decode_gain_pct": 25.6,
+      "greedy_sha256_prefix": "c175b8b54665",
+      "bit_exact_parity": true
+    },
+    {
+      "model": "Q6_K-Q8IO",
+      "loops": 1,
+      "stock_prompt_tps": 217.9,
+      "stock_decode_tps": 35.1,
+      "full_prompt_tps": 250.4,
+      "full_decode_tps": 41.6,
+      "decode_gain_pct": 18.5,
+      "greedy_sha256_prefix": "b1efa71d3a1e",
+      "bit_exact_parity": true
+    },
+    {
+      "model": "Q6_K-Q8IO",
+      "loops": 4,
+      "stock_prompt_tps": 95.2,
+      "stock_decode_tps": 14.9,
+      "full_prompt_tps": 113.0,
+      "full_decode_tps": 18.5,
+      "decode_gain_pct": 24.2,
+      "greedy_sha256_prefix": "84e3a91cfa48",
+      "bit_exact_parity": true
+    },
+    {
+      "model": "Q8_0",
+      "loops": 1,
+      "stock_prompt_tps": 207.3,
+      "stock_decode_tps": 33.4,
+      "full_prompt_tps": 231.4,
+      "full_decode_tps": 37.2,
+      "decode_gain_pct": 11.4,
+      "greedy_sha256_prefix": "8557a5ce4264",
+      "bit_exact_parity": true
+    },
+    {
+      "model": "Q8_0",
+      "loops": 4,
+      "stock_prompt_tps": 92.6,
+      "stock_decode_tps": 14.4,
+      "full_prompt_tps": 104.9,
+      "full_decode_tps": 16.5,
+      "decode_gain_pct": 14.6,
+      "greedy_sha256_prefix": "7b41b79c04b3",
+      "bit_exact_parity": true
+    }
+  ],
+  "honest_sm87_quantized_mmvq_ab_opt_in": {
+    "note": "Measured opt-in on SM 87; slower than Ampere stock mmvq.cu so disabled by default on cc==87 while preserved as opt-in and enabled by default on Turing SM 75.",
+    "Q4_K_M_1L": {
+      "stock_cu_tps": 48.8,
+      "raf_tps": 42.3
+    },
+    "Q5_K_M_1L": {
+      "stock_cu_tps": 44.7,
+      "raf_tps": 40.2
+    },
+    "Q6_K_1L": {
+      "stock_cu_tps": 41.5,
+      "raf_tps": 39.3
+    },
+    "Q8_0_1L": {
+      "stock_cu_tps": 37.4,
+      "raf_tps": 33.3,
+      "bit_exact_parity": true
+    }
+  }
+}

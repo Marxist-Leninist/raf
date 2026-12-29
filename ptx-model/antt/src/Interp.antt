@@ -1,13 +1,13 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- A thread has private registers and program counter, plus shared global memory.
--- AnTT abstraction of ptx-model/PTXModel/Interp.lean.
+-- Small-step fuel-bounded interpreter for the PTX subset.
+-- AnTT abstraction of ptx-model/PTXModel/Interp.lean, extended with mulF32 and fmaF32.
 
 from PTXModel.Memory use Memory, loadF32, storeF32
-from PTXModel.Syntax use Instr, Reg, Regs, fadd, getBool, getF32, getU32, setReg
+from PTXModel.Syntax use Instr, Reg, Regs, fadd, ffma, fmul, getBool, getF32, getU32, setReg
 from PTXModel.Syntax.Instr use
-    addF32, addU32, braIf, ldGlobalF32, mulU32Imm, ret, setpGeU32, stGlobalF32
+    addF32, addU32, braIf, fmaF32, ldGlobalF32, mulF32, mulU32Imm, ret, setpGeU32, stGlobalF32
 from PTXModel.Syntax.Value use boolean, f32, u32
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
 from native.Bool use leb
@@ -15,16 +15,16 @@ from std.Bool use Bool, cond, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
--- A thread's state: private registers, shared memory, program counter, halted flag.
+-- A single thread's execution state.
 pub record State : Type 0 where
   pub regs : Regs
   pub mem : Memory
   pub pc : ℕ
   pub halted : Bool
 
--- Look up an instruction without relying on a partial list operation.
+-- Fetch instruction at index pc.
 instructionAt : ℕ → List Instr → Option Instr
-instructionAt zero (instr ∷ _) = some instr
+instructionAt zero (i ∷ _) = some i
 instructionAt (suc n) (_ ∷ rest) = instructionAt n rest
 instructionAt _ [] = none
 
@@ -58,6 +58,29 @@ stepAddF s dst lhs rhs = elim (getF32 s.regs lhs) [
     | none ↦ none
     | some right ↦
         some (record s { regs = setReg dst (f32 (fadd left right)) s.regs; pc = s.pc + 1 })
+  ]
+]
+
+stepMulF : State → Reg → Reg → Reg → Option State
+stepMulF s dst lhs rhs = elim (getF32 s.regs lhs) [
+  | none ↦ none
+  | some left ↦ elim (getF32 s.regs rhs) [
+    | none ↦ none
+    | some right ↦
+        some (record s { regs = setReg dst (f32 (fmul left right)) s.regs; pc = s.pc + 1 })
+  ]
+]
+
+stepFmaF : State → Reg → Reg → Reg → Reg → Option State
+stepFmaF s dst a b c = elim (getF32 s.regs a) [
+  | none ↦ none
+  | some va ↦ elim (getF32 s.regs b) [
+    | none ↦ none
+    | some vb ↦ elim (getF32 s.regs c) [
+      | none ↦ none
+      | some vc ↦
+          some (record s { regs = setReg dst (f32 (ffma va vb vc)) s.regs; pc = s.pc + 1 })
+    ]
   ]
 ]
 
@@ -98,6 +121,8 @@ stepInstr s instr = elim instr [
   | ldGlobalF32 dst addr ↦ stepLd s dst addr
   | stGlobalF32 addr src ↦ stepSt s addr src
   | addF32 dst lhs rhs ↦ stepAddF s dst lhs rhs
+  | mulF32 dst lhs rhs ↦ stepMulF s dst lhs rhs
+  | fmaF32 dst a b c ↦ stepFmaF s dst a b c
   | addU32 dst lhs rhs ↦ stepAddU s dst lhs rhs
   | mulU32Imm dst src imm ↦ stepMul s dst src imm
   | setpGeU32 dst lhs rhs ↦ stepSetp s dst lhs rhs
@@ -118,5 +143,5 @@ pub runMemory : List Instr → State → ℕ → Option Memory
 runMemory code s fuel = elim (run code s fuel) [ none ↦ none | some state ↦ some state.mem ]
 
 -- The computational definitions exposed for checked examples.
-pub unfolding InterpComputes = (instructionAt, stepLd, stepSt, stepAddF, stepAddU, stepMul,
-    stepSetp, stepBra, stepInstr, step, run, runMemory)
+pub unfolding InterpComputes = (instructionAt, stepLd, stepSt, stepAddF, stepMulF, stepFmaF, stepAddU,
+    stepMul, stepSetp, stepBra, stepInstr, step, run, runMemory)
