@@ -1,0 +1,1 @@
+wrong_compare: oracle.c:24: cmp: Assertion `r==norm(memcmp(left+a,right+b,n))' failed.

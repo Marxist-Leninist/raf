@@ -1,0 +1,9 @@
+   Compiling display_eval v0.1.0 (<WORKSPACE>/i5-hybrid-display-20261229/compat-shared)
+     Linking `display_eval` as a shared object through cc
+note: no verdict covers `target/debug/libdisplay_eval.so`, and a call that breaks a `requires` is not refused: the library's code checks each index, sum, division and shift as it runs, and a check that fails ends the whole process, but nothing checks a pointer or a length that the caller gives
+    Finished `dev` profile target(s) in 1.44s
+note: nothing was proved, so the program comes with no guarantee.
+note: of 10 functions: 0 proved by `cargo-rattle prove`, 9 with a contract that no proof covers, 1 with no contract, 0 foreign
+note: assumed and not proved: no foreign function found in the source, and the compiler, the proof checker and the standard library's contracts (rattle/docs/THREAT_MODEL.md)
+note: `cargo-rattle status` lists every function; `--json` gives the same for tools
+note: this is plain Rattle: a build with no proof checks each index, sum, division and shift as the program runs, as Rust's debug build does. To show that none of them can fail, run `cargo-rattle prove`; to leave the checks out of a build, add `--unchecked`. Code of the standard library is never checked here.

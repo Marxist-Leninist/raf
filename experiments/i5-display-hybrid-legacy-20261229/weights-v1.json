@@ -1,0 +1,41 @@
+{
+  "weights": [
+    885,
+    -210,
+    -781,
+    829,
+    -1671,
+    1155,
+    -263
+  ],
+  "bias": -94227,
+  "score_threshold": 106743,
+  "unsigned_threshold": 946845,
+  "calibration": {
+    "n": 4000,
+    "acc": 0.499,
+    "eligible": 4000,
+    "eligible_negative": 1996,
+    "eligible_false_early": 0,
+    "eligible_positive": 2004,
+    "eligible_true_early": 0
+  },
+  "test": {
+    "n": 4000,
+    "acc": 0.49975,
+    "eligible": 4000,
+    "eligible_negative": 1999,
+    "eligible_false_early": 0,
+    "eligible_positive": 2001,
+    "eligible_true_early": 0
+  },
+  "shifted": {
+    "n": 4000,
+    "acc": 0.58275,
+    "eligible": 3406,
+    "eligible_negative": 1978,
+    "eligible_false_early": 0,
+    "eligible_positive": 1428,
+    "eligible_true_early": 0
+  }
+}

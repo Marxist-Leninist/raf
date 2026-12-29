@@ -1,0 +1,56 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving display_hybrid v0.1.0 (.)
+error: `gate` has goals that its tactic doesn't prove
+ --> src/main.rt:7:1
+  |
+7 | pub fn gate(idle:u64, score:u64, monitor:u64, armed:u64)->u64
+  | ^
+    values at this goal: in `gate` (src/main.rt:13), the `ensures clause-safety` does not follow. idle = 3, score = 620685, monitor = 1, armed = 1 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.
+    values at this goal: in `gate` (src/main.rt:13), the `ensures clause-early_block` does not follow. idle = 3, score = 620685, monitor = 1, armed = 1 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.
+      this-call : ThisCall
+      args : { idle : ℕ; score : ℕ; monitor : ℕ; armed : ℕ; }
+      ranges : { idle : args.idle < (2 ^ 64); score : args.score < (2 ^ 64); monitor : args.monitor < (2 ^ 64); armed : args.armed < (2 ^ 64); }
+      after-if-idle-ge3 : { value : ℕ; branch :
+      | inl way
+        if-idle-ge3 : { is : 3 ≤ args.idle; }
+        if-score-ge620685 : { is : 620685 ≤ args.score; }
+        if-monitor-eq1 : { is : args.monitor ≡ 1; }
+        if-armed-eq1 : { is : args.armed ≡ 1; }
+        value-is : after-if-idle-ge3.value ≡ 1
+      | inr way
+        not-then-idle-ge3 : { branch :
+        | inl way
+          if-idle-ge3 : { is : args.idle < 3; }
+        | inr (inl way)
+          if-idle-ge3 : { is : 3 ≤ args.idle; }
+          if-score-ge620685 : { is : args.score < 620685; }
+        | inr (inr (inl way))
+          -- as in the way before, through if-idle-ge3
+          if-score-ge620685 : { is : 620685 ≤ args.score; }
+          if-monitor-eq1 : { is : ¬ (args.monitor ≡ 1); }
+        | inr (inr (inr way))
+          -- as in the way before, through if-score-ge620685
+          if-monitor-eq1 : { is : args.monitor ≡ 1; }
+          if-armed-eq1 : { is : ¬ (args.armed ≡ 1); }
+        }
+        value-is : after-if-idle-ge3.value ≡ 0
+      }
+      ranges-after-if-idle-ge3 : { value : after-if-idle-ge3.value < (2 ^ 64); }
+    goal returns-clause-safety, line 13 : ⟦result ≡ 1 → 4 ≤ idle × 620685 ≤ score × monitor ≡ 1 × armed ≡ 1⟧ where idle = args.idle, score = args.score, monitor = args.monitor, armed = args.armed, result = after-if-idle-ge3.value
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.args.idle` = `3`, `known.after-if-idle-ge3.value` = `1`, `known.args.score` = `620685`, `known.args.monitor` = `1`, `known.args.armed` = `1`: the hypotheses hold, and the goal fails, since `Prim.Native.Nat.◌≤◌ 4 known.args.idle` does not hold
+    goal returns-clause-early_block, line 13 : ⟦idle < 4 → result ≡ 0⟧ where idle = args.idle, result = after-if-idle-ge3.value
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `known.after-if-idle-ge3.value` = `1`, `known.args.idle` = `3`, `known.args.score` = `620685`, `known.args.monitor` = `1`, `known.args.armed` = `1`: the hypotheses hold, and the goal fails, since `std.Path.◌≡◌ known.after-if-idle-ge3.value 0` does not hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.display_hybrid.crate.needs use gate-returns-clause-safety-goal
+      pub gate-returns-clause-safety {𝓁} : gate-returns-clause-safety-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      gate-returns-clause-safety known = grind_qf
+
+found 1 error
+error: the proof of `display_hybrid` with its tests failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again

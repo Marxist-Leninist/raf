@@ -1,0 +1,1 @@
+wrong_direction: oracle.c:16: cp: Assertion `!memcmp(actual,expected,sizeof(actual))' failed.

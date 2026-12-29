@@ -1,0 +1,61 @@
+
+// Experimental scalar legacy profile. Not wired into codegen or verdict;
+// these fragments need independent Legacy* refinement specs before admission.
+fn legacy_all_bytes(asm: &mut Assembler, way: Way) {
+    while_fits(asm, way, Piece::Narrow(Width::Bits64), 8, 1);
+    while_fits(asm, way, Piece::Narrow(Width::Bits32), 4, 1);
+    while_fits(asm, way, Piece::Narrow(Width::Bits8), 1, 1);
+    asm.emit(Ret);
+}
+
+pub fn legacy_fill_routine() -> Code {
+    let mut asm = Assembler::new();
+    asm.emit(MovAbs(Rax, 0x0101_0101_0101_0101));
+    asm.emit(Imul(Rax, Reg(Rsi)));
+    legacy_all_bytes(&mut asm, Way::Fill);
+    asm.finish_short()
+}
+
+pub fn legacy_copy_routine() -> Code {
+    let mut asm = Assembler::new();
+    let down = asm.new_label();
+    let to_down = down.label();
+    asm.emit(Mov(Rax, Reg(Rdi)));
+    asm.emit(Alu(AluOp::Sub, Rax, Reg(Rsi)));
+    asm.emit(Alu(AluOp::Cmp, Rax, Reg(Rdx)));
+    asm.jump(RelativeOp::JumpIf(Condition::Below), to_down);
+    legacy_all_bytes(&mut asm, Way::Up);
+    asm.bind(down);
+    asm.emit(Alu(AluOp::Add, Rdi, Reg(Rdx)));
+    asm.emit(Alu(AluOp::Add, Rsi, Reg(Rdx)));
+    legacy_all_bytes(&mut asm, Way::Down);
+    asm.finish_short()
+}
+
+pub fn legacy_compare_routine() -> Code {
+    let mut asm = Assembler::new();
+    let again = asm.new_label();
+    let different = asm.new_label();
+    let equal = asm.new_label();
+    let to_again = again.label();
+    let to_different = different.label();
+    let to_equal = equal.label();
+    asm.bind(again);
+    asm.emit(Alu(AluOp::Cmp, Rdx, Imm(0)));
+    asm.jump(RelativeOp::JumpIf(Condition::Equal), to_equal);
+    asm.emit(Load(Rax, Width::Bits8, at(Rdi, 0)));
+    asm.emit(Load(Rcx, Width::Bits8, at(Rsi, 0)));
+    asm.emit(ZeroExtend(Rax, Width::Bits8));
+    asm.emit(ZeroExtend(Rcx, Width::Bits8));
+    asm.emit(Alu(AluOp::Cmp, Rax, Reg(Rcx)));
+    asm.jump(RelativeOp::JumpIf(Condition::NotEqual), to_different);
+    advance(&mut asm, Way::Up, 1);
+    asm.jump(RelativeOp::Jump, to_again);
+    asm.bind(different);
+    order_words(&mut asm);
+    asm.emit(Ret);
+    asm.bind(equal);
+    asm.emit(Mov(Rax, Imm(0)));
+    asm.emit(Ret);
+    asm.finish_short()
+}

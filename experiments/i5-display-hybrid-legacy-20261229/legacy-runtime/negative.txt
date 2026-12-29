@@ -1,0 +1,2 @@
+wrong_direction exit=134
+wrong_compare exit=134

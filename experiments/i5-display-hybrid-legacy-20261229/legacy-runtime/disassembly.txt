@@ -1,0 +1,143 @@
+
+oracle:     file format elf64-x86-64
+
+
+Disassembly of section .init:
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .text:
+
+0000000000001549 <legacy_fill>:
+    1549:	48 b8 01 01 01 01 01 	movabs $0x101010101010101,%rax
+    1550:	01 01 01 
+    1553:	48 0f af c6          	imul   %rsi,%rax
+    1557:	48 83 fa 08          	cmp    $0x8,%rdx
+    155b:	72 0d                	jb     156a <legacy_fill+0x21>
+    155d:	48 89 07             	mov    %rax,(%rdi)
+    1560:	48 8d 7f 08          	lea    0x8(%rdi),%rdi
+    1564:	48 8d 52 f8          	lea    -0x8(%rdx),%rdx
+    1568:	eb ed                	jmp    1557 <legacy_fill+0xe>
+    156a:	48 83 fa 04          	cmp    $0x4,%rdx
+    156e:	72 0c                	jb     157c <legacy_fill+0x33>
+    1570:	89 07                	mov    %eax,(%rdi)
+    1572:	48 8d 7f 04          	lea    0x4(%rdi),%rdi
+    1576:	48 8d 52 fc          	lea    -0x4(%rdx),%rdx
+    157a:	eb ee                	jmp    156a <legacy_fill+0x21>
+    157c:	48 83 fa 01          	cmp    $0x1,%rdx
+    1580:	72 0c                	jb     158e <legacy_fill+0x45>
+    1582:	88 07                	mov    %al,(%rdi)
+    1584:	48 8d 7f 01          	lea    0x1(%rdi),%rdi
+    1588:	48 8d 52 ff          	lea    -0x1(%rdx),%rdx
+    158c:	eb ee                	jmp    157c <legacy_fill+0x33>
+    158e:	c3                   	ret
+
+Disassembly of section .fini:
+
+oracle:     file format elf64-x86-64
+
+
+Disassembly of section .init:
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .text:
+
+000000000000158f <legacy_copy>:
+    158f:	48 89 f8             	mov    %rdi,%rax
+    1592:	48 29 f0             	sub    %rsi,%rax
+    1595:	48 39 d0             	cmp    %rdx,%rax
+    1598:	72 4b                	jb     15e5 <legacy_copy+0x56>
+    159a:	48 83 fa 08          	cmp    $0x8,%rdx
+    159e:	72 14                	jb     15b4 <legacy_copy+0x25>
+    15a0:	48 8b 06             	mov    (%rsi),%rax
+    15a3:	48 89 07             	mov    %rax,(%rdi)
+    15a6:	48 8d 76 08          	lea    0x8(%rsi),%rsi
+    15aa:	48 8d 7f 08          	lea    0x8(%rdi),%rdi
+    15ae:	48 8d 52 f8          	lea    -0x8(%rdx),%rdx
+    15b2:	eb e6                	jmp    159a <legacy_copy+0xb>
+    15b4:	48 83 fa 04          	cmp    $0x4,%rdx
+    15b8:	72 12                	jb     15cc <legacy_copy+0x3d>
+    15ba:	8b 06                	mov    (%rsi),%eax
+    15bc:	89 07                	mov    %eax,(%rdi)
+    15be:	48 8d 76 04          	lea    0x4(%rsi),%rsi
+    15c2:	48 8d 7f 04          	lea    0x4(%rdi),%rdi
+    15c6:	48 8d 52 fc          	lea    -0x4(%rdx),%rdx
+    15ca:	eb e8                	jmp    15b4 <legacy_copy+0x25>
+    15cc:	48 83 fa 01          	cmp    $0x1,%rdx
+    15d0:	72 12                	jb     15e4 <legacy_copy+0x55>
+    15d2:	8a 06                	mov    (%rsi),%al
+    15d4:	88 07                	mov    %al,(%rdi)
+    15d6:	48 8d 76 01          	lea    0x1(%rsi),%rsi
+    15da:	48 8d 7f 01          	lea    0x1(%rdi),%rdi
+    15de:	48 8d 52 ff          	lea    -0x1(%rdx),%rdx
+    15e2:	eb e8                	jmp    15cc <legacy_copy+0x3d>
+    15e4:	c3                   	ret
+    15e5:	48 01 d7             	add    %rdx,%rdi
+    15e8:	48 01 d6             	add    %rdx,%rsi
+    15eb:	48 83 fa 08          	cmp    $0x8,%rdx
+    15ef:	72 16                	jb     1607 <legacy_copy+0x78>
+    15f1:	48 8b 46 f8          	mov    -0x8(%rsi),%rax
+    15f5:	48 89 47 f8          	mov    %rax,-0x8(%rdi)
+    15f9:	48 8d 76 f8          	lea    -0x8(%rsi),%rsi
+    15fd:	48 8d 7f f8          	lea    -0x8(%rdi),%rdi
+    1601:	48 8d 52 f8          	lea    -0x8(%rdx),%rdx
+    1605:	eb e4                	jmp    15eb <legacy_copy+0x5c>
+    1607:	48 83 fa 04          	cmp    $0x4,%rdx
+    160b:	72 14                	jb     1621 <legacy_copy+0x92>
+    160d:	8b 46 fc             	mov    -0x4(%rsi),%eax
+    1610:	89 47 fc             	mov    %eax,-0x4(%rdi)
+    1613:	48 8d 76 fc          	lea    -0x4(%rsi),%rsi
+    1617:	48 8d 7f fc          	lea    -0x4(%rdi),%rdi
+    161b:	48 8d 52 fc          	lea    -0x4(%rdx),%rdx
+    161f:	eb e6                	jmp    1607 <legacy_copy+0x78>
+    1621:	48 83 fa 01          	cmp    $0x1,%rdx
+    1625:	72 14                	jb     163b <legacy_copy+0xac>
+    1627:	8a 46 ff             	mov    -0x1(%rsi),%al
+    162a:	88 47 ff             	mov    %al,-0x1(%rdi)
+    162d:	48 8d 76 ff          	lea    -0x1(%rsi),%rsi
+    1631:	48 8d 7f ff          	lea    -0x1(%rdi),%rdi
+    1635:	48 8d 52 ff          	lea    -0x1(%rdx),%rdx
+    1639:	eb e6                	jmp    1621 <legacy_copy+0x92>
+    163b:	c3                   	ret
+
+Disassembly of section .fini:
+
+oracle:     file format elf64-x86-64
+
+
+Disassembly of section .init:
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .text:
+
+000000000000163c <legacy_compare>:
+    163c:	48 83 fa 00          	cmp    $0x0,%rdx
+    1640:	74 35                	je     1677 <legacy_compare+0x3b>
+    1642:	8a 07                	mov    (%rdi),%al
+    1644:	8a 0e                	mov    (%rsi),%cl
+    1646:	48 0f b6 c0          	movzbq %al,%rax
+    164a:	48 0f b6 c9          	movzbq %cl,%rcx
+    164e:	48 39 c8             	cmp    %rcx,%rax
+    1651:	75 0e                	jne    1661 <legacy_compare+0x25>
+    1653:	48 8d 7f 01          	lea    0x1(%rdi),%rdi
+    1657:	48 8d 76 01          	lea    0x1(%rsi),%rsi
+    165b:	48 8d 52 ff          	lea    -0x1(%rdx),%rdx
+    165f:	eb db                	jmp    163c <legacy_compare>
+    1661:	48 39 c8             	cmp    %rcx,%rax
+    1664:	0f 95 c0             	setne  %al
+    1667:	48 0f b6 c0          	movzbq %al,%rax
+    166b:	48 c7 c1 ff ff ff ff 	mov    $0xffffffffffffffff,%rcx
+    1672:	48 0f 42 c1          	cmovb  %rcx,%rax
+    1676:	c3                   	ret
+    1677:	48 c7 c0 00 00 00 00 	mov    $0x0,%rax
+    167e:	c3                   	ret
+
+Disassembly of section .fini:
