@@ -1,0 +1,16 @@
+{
+  "counts": {
+    "valid": 5000,
+    "invalid": 5000,
+    "boundary": 55,
+    "gemm_valid": 1,
+    "gemm_invalid": 6,
+    "lease_controls": 10,
+    "python_field_control": 1
+  },
+  "mismatches": 0,
+  "abi_offsets_checked": 32,
+  "elf_sha256": "e75c16284f9a82f87339f0435f91cd83227e48b10fc19fd277e1baa8e910b9dc",
+  "c_source_sha256": "3801cc00c15a86beab7c7e2d746220cbb6c894e2bdbd78112512ccdfb227f9ea",
+  "scope": "Actual x86-64 C/ctypes metadata verification, independent Python unbounded-int oracle. No tensor deref, CUDA, aarch64 execution or compiled Rattle theorem. LeaseBook modeled trusted host, synchronization external."
+}

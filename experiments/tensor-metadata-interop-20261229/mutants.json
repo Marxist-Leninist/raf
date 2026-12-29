@@ -1,0 +1,8 @@
+{
+  "wrong_span": "independent expected 60 vs altered 40; detected",
+  "wrong_shape": "inconsistent output columns rejected original, wrong mutated condition distinguished",
+  "mutant_hashes": {
+    "wrong_span.c": "b62588e4877c877e85b9d6c2760c038ec961ec0f899ade442f1ac00937c4a4e7",
+    "wrong_shape.c": "f661b23d7fdd12d98a06b3790d9f0c6231d1742df44310400541fd7168056b1f"
+  }
+}

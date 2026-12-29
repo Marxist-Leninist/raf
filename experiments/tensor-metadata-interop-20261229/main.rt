@@ -1,0 +1,23 @@
+#![dialect(Rattle)]
+// Source-stage only. Exact restricted nonoverlapping row-major 2D spans, no C pointer theorem.
+// Bound dimensions and stride conservatively; C validator admits larger exact u64 cases separately.
+#[total]
+pub fn span2(rows:u64,stride:u64,width:u64)->u64
+ requires {1 ≤ rows × rows ≤ 1048576 × 1 ≤ width × width ≤ stride × stride ≤ 4294967296}
+ ensures exact {result ≡ (rows - 1) * stride + width}
+ ensures bound {result ≤ 4503599627370496}
+{ (rows - 1) * stride + width }
+#[total]
+pub fn offset2(row:u64,col:u64,stride:u64,elem:u64)->u64
+ requires {row ≤ 1048575 × col ≤ 1048575 × 1 ≤ elem × elem ≤ 4 × stride ≤ 4294967296}
+ ensures exact {result ≡ row * stride + col * elem}
+ ensures range {result ≤ 4503603821674492}
+{row * stride + col * elem}
+#[total]
+pub fn row_width(cols:u64,elem:u64)->u64
+ requires {1 ≤ cols × cols ≤ 1048576 × 1 ≤ elem × elem ≤ 4}
+ ensures exact {result ≡ cols * elem}
+ ensures bound {result ≤ 4194304}
+{cols * elem}
+fn main()->u8 {if span2(3,32,16)==80 && offset2(2,3,32,4)==76 {42}else{1}}
+

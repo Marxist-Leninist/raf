@@ -1,0 +1,13 @@
+error: `row*stride+col*elem` is not in scope: it was read as one name; if the signs in it are the operators in scope, write `row * stride + col * elem`
+  --> ./main.rt:13:26
+   |
+13 |  ensures exact {result ≡ row*stride+col*elem}
+   |                          ^^^^^^^^^^^^^^^^^^^
+
+error: `cols*elem` is not in scope: it was read as one name; if the `*` in it belongs to the operator in scope, write `cols * elem`
+  --> ./main.rt:19:26
+   |
+19 |  ensures exact {result ≡ cols*elem}
+   |                          ^^^^^^^^^
+
+found 2 errors

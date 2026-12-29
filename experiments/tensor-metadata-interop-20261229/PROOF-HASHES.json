@@ -1,0 +1,23 @@
+{
+  "actual_original_artifact_sha256": {
+    "main.rt": "300dd90228ee4da0f37a9847d0d48139d7f10b35b6725aa517ed7f89d745dbc7",
+    "main.theorem": "f566094a163e8d19ac4c8f2af96df943e18e951a5aba9d6e3bf6bb9bd6034e79",
+    "main.typing": "3695bc8ad07a8da5a8e5755ab6f0a8f744ffe41497ab7ae93a2699db99705422",
+    "main.elf": "a959888b445e060dccae1a7c182112b644fd7c08e532ee74e57f0e9760e7049e",
+    "original.rt": "8a0e446e2808d988c53705472e0759f306c75957104d81d59b282178c85633bd",
+    "original-theorem.log": "322ce36cc4632f3b2671b8329ccf7b3f37e40e61841f9c719d59056f414dd009",
+    "wrong-span.log": "10aea59336c19dec2c489422c02aa81f2ad9a718616cd816d68013ff0490b5c0",
+    "wrong-offset.log": "3a226e3afb5e79123200214ccd2380e98bb0e0388e948af9ff9930f37243da12",
+    "verdict.log": "2a5a6d4c7e6e9475dd75e6b2cec8c65a18860583e823e98fb2f42337bde6e27a"
+  },
+  "return_codes": {
+    "original_theorem": 1,
+    "theorem": 0,
+    "typing": 0,
+    "verdict": 0,
+    "native_exit": 42,
+    "wrong_span": 1,
+    "wrong_offset": 1
+  },
+  "notes": "Diagnostic log paths sanitized in public copies; exact original hashes above. Generated theorem/typing/ELF excluded."
+}

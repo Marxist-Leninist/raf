@@ -1,0 +1,26 @@
+error: `span2` has goals that its tactic doesn't prove
+ --> ./wrong-span.rt:5:1
+  |
+5 | pub fn span2(rows:u64,stride:u64,width:u64)->u64
+  | ^
+      this-call : ThisCall
+      args : { rows : ℕ; stride : ℕ; width : ℕ; }
+      requires : ⟦1 ≤ rows × rows ≤ 1048576 × 1 ≤ width × width ≤ stride × stride ≤ 4294967296⟧ where rows = args.rows, stride = args.stride, width = args.width
+      ranges : { rows : args.rows < (2 ^ 64); stride : args.stride < (2 ^ 64); width : args.width < (2 ^ 64); }
+    goal returns-clause-exact, line 9 : ⟦result ≡ (rows - 1) * stride + width⟧ where rows = args.rows, stride = args.stride, width = args.width, result = (args.rows * args.stride) + args.width
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- Take `Prim.Native.Nat.◌*◌ (Prim.Native.Nat.◌-◌ known.args.rows 1) known.args.stride` = `0`, `Prim.Native.Nat.◌*◌ known.args.rows known.args.stride` = `1`
+      -- `Prim.Native.Nat.◌-◌ known.args.rows 1` = `0`, `known.args.rows` = `1`, `known.args.stride` = `1`, `known.args.width` = `1`, `Prim.Native.Nat.◌*◌ known.args.stride (Prim.Native.Nat.◌-◌ known.args.rows 1)`
+      -- = `0`: the hypotheses hold, and the goal fails, since `Rattle.tensor_contracts.contracts.span2-ensures-exact {𝓁} record {} known.this-call known.args.rows known.args.stride known.args.width (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌*◌ known.args.rows known.args.stride) known.args.width)`
+      -- does not hold
+    goal returns-clause-bound, line 9 : ⟦result ≤ 4503599627370496⟧ where result = (args.rows * args.stride) + args.width
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.tensor_contracts.crate.needs use span2-returns-clause-exact-goal
+      pub span2-returns-clause-exact {𝓁} : span2-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      span2-returns-clause-exact known = grind_qf
+
+found 1 error
