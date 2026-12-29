@@ -1,0 +1,22 @@
+{
+  "rattle_cdylib": "/var/tmp/agy-noprop-dblock-rattle-20261229/proof/libnoprop_dblock_rattle.so",
+  "checks": {
+    "orth_codebook_ba": 1,
+    "orth_codebook_bb": 1,
+    "edm_schedule_safe": 1,
+    "simplex_euler_ball_milli": 11314,
+    "exp_heun_ball_milli": 11314,
+    "mem_o1_ba_0bptt": 1,
+    "mem_o1_bb_trunc2": 1,
+    "split_and_ood_clean": 1,
+    "dot_fix_judge_pass": 1,
+    "depth_wall_judge_pass": 1
+  },
+  "inputs_bps": {
+    "ba_naive_best_bps": 2425,
+    "ba_improved_best_bps": 8092,
+    "bb_std_best_h125_bps": 683,
+    "bb_rec_v2_h125_bps": 10000
+  },
+  "all_pass": true
+}

@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from native.Nat use mul-le-mul_left
+pub mod NoPropDiffusionBlocks
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from native.List use lengths as default_tactic
+from Rattle.noprop_dblock_rattle.crate.needs use
+    npdb_simplex_euler_norm_milli-returns-clause-bounded_in_ball-goal,
+    npdb_exp_heun_norm_milli-returns-clause-bounded_in_ball-goal
+
+pub npdb_simplex_euler_norm_milli-returns-clause-bounded_in_ball {𝓁} :
+    npdb_simplex_euler_norm_milli-returns-clause-bounded_in_ball-goal {𝓁}
+npdb_simplex_euler_norm_milli-returns-clause-bounded_in_ball known =
+    let h1 = mul-le-mul_left known.keep.result known.if-z_norm_m-gt11314.is in
+    let h2 = mul-le-mul_left known.args.eta_m known.if-u_norm_m-gt11314.is in
+    omega (h1, h2, known.keep.is, known.if-eta_m-gt1000.is)
+
+pub npdb_exp_heun_norm_milli-returns-clause-bounded_in_ball {𝓁} :
+    npdb_exp_heun_norm_milli-returns-clause-bounded_in_ball-goal {𝓁}
+npdb_exp_heun_norm_milli-returns-clause-bounded_in_ball known =
+    let hz2 : known.z2.result ≤ 22628 = omega (known.z2.is, known.if-z_norm_m-gt11314.is) in
+    let hdsum : known.dsum.result ≤ 22628 = omega (known.dsum.is, known.if-d1_norm_m-gt11314.is, known.if-d2_norm_m-gt11314.is) in
+    let h1 = mul-le-mul_left known.keep.result hz2 in
+    let h2 = mul-le-mul_left known.args.eta_m hdsum in
+    omega (h1, h2, known.keep.is, known.if-eta_m-gt1000.is)

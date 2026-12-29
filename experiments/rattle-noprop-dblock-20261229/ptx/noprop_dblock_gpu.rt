@@ -1,0 +1,144 @@
+#![targets("x86_64-linux")]
+
+//! Pure-Rattle SM 75+ GPU kernels for Improved NoProp + DiffusionBlocks Recurrent Transformers.
+//! Compiled via Marxist-Leninist/raf `emit_ptx` using native hardware PTX builtins:
+//!   - `rattle_gpu_fma_f32` (`fma.rn.f32`)
+//!   - `rattle_gpu_ldg_f32` (`ld.global.nc.f32`)
+//!   - `rattle_gpu_shfl_xor_f32` (`shfl.sync.bfly.b32`)
+//!   - `rattle_gpu_rsqrt_approx_f32` (`rsqrt.approx.f32`)
+
+unsafe extern "C" {
+    safe fn rattle_gpu_thread_index_x() -> u32;
+    safe fn rattle_gpu_block_dim_x() -> u32;
+    safe fn rattle_gpu_block_index_x() -> u32;
+    safe fn rattle_gpu_shfl_xor_f32(val: f32, mask: u32) -> f32;
+    safe fn rattle_gpu_fma_f32(a: f32, b: f32, c: f32) -> f32;
+    safe fn rattle_gpu_ldg_f32(ptr: *const f32) -> f32;
+    safe fn rattle_gpu_rsqrt_approx_f32(x: f32) -> f32;
+}
+
+/// 1. Correct-sign Simplex-Projected Euler ODE / Attractor step:
+///    z_out[i] = fma(eta, u_hat[i] - z_in[i], z_in[i]) = (1 - eta) * z_in[i] + eta * u_hat[i]
+///    Clamps eta into [0, 1] inside the kernel so convex-hull ball invariance holds unconditionally.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rattle_noprop_simplex_euler_f32(
+    z_in: *const f32,
+    u_hat: *const f32,
+    z_out: *mut f32,
+    eta: f32,
+    n: u32,
+) {
+    let i = rattle_gpu_block_index_x()
+        .wrapping_mul(rattle_gpu_block_dim_x())
+        .wrapping_add(rattle_gpu_thread_index_x());
+    if i < n {
+        let mut e = eta;
+        if e < 0.0f32 { e = 0.0f32; }
+        if e > 1.0f32 { e = 1.0f32; }
+        let idx = i as usize;
+        let zv = rattle_gpu_ldg_f32(unsafe { z_in.add(idx) });
+        let uv = rattle_gpu_ldg_f32(unsafe { u_hat.add(idx) });
+        let out = rattle_gpu_fma_f32(e, uv - zv, zv);
+        unsafe { *z_out.add(idx) = out; }
+    }
+}
+
+/// 2. 2nd-Order Convex Exponential Heun (DPM-2 Simplex) ODE corrector:
+///    z_out[i] = (1 - eta) * z_prev[i] + 0.5 * eta * (d1[i] + d2[i])
+///             = fma(eta, fma(0.5, d1[i] + d2[i], -z_prev[i]), z_prev[i])
+///    Exact for constant D and strictly convex-ball-invariant for ALL sigma_1 > sigma_2 >= 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rattle_noprop_exp_heun_f32(
+    z_prev: *const f32,
+    d1: *const f32,
+    d2: *const f32,
+    z_out: *mut f32,
+    eta: f32,
+    n: u32,
+) {
+    let i = rattle_gpu_block_index_x()
+        .wrapping_mul(rattle_gpu_block_dim_x())
+        .wrapping_add(rattle_gpu_thread_index_x());
+    if i < n {
+        let mut e = eta;
+        if e < 0.0f32 { e = 0.0f32; }
+        if e > 1.0f32 { e = 1.0f32; }
+        let idx = i as usize;
+        let zp = rattle_gpu_ldg_f32(unsafe { z_prev.add(idx) });
+        let v1 = rattle_gpu_ldg_f32(unsafe { d1.add(idx) });
+        let v2 = rattle_gpu_ldg_f32(unsafe { d2.add(idx) });
+        let d_avg = 0.5f32 * (v1 + v2);
+        let out = rattle_gpu_fma_f32(e, d_avg - zp, zp);
+        unsafe { *z_out.add(idx) = out; }
+    }
+}
+
+/// 3. Fused NoProp / VE-EDM / SNR-matched Lyapunov noise injection:
+///    z_out[i] = fma(alpha_s, u_clean[i], sigma_s * eps[i])
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rattle_noprop_noise_inject_f32(
+    u_clean: *const f32,
+    eps: *const f32,
+    z_out: *mut f32,
+    alpha_s: f32,
+    sigma_s: f32,
+    n: u32,
+) {
+    let i = rattle_gpu_block_index_x()
+        .wrapping_mul(rattle_gpu_block_dim_x())
+        .wrapping_add(rattle_gpu_thread_index_x());
+    if i < n {
+        let idx = i as usize;
+        let uc = rattle_gpu_ldg_f32(unsafe { u_clean.add(idx) });
+        let ev = rattle_gpu_ldg_f32(unsafe { eps.add(idx) });
+        let out = rattle_gpu_fma_f32(alpha_s, uc, sigma_s * ev);
+        unsafe { *z_out.add(idx) = out; }
+    }
+}
+
+/// 4. Warp-parallel Fused RMSNorm (1 warp = 32 threads per row, zero shared memory, zero barriers).
+///    Launch: grid = rows, block = 32. Supports arbitrary cols >= 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rattle_noprop_rmsnorm_f32(
+    x: *const f32,
+    w: *const f32,
+    out: *mut f32,
+    rows: u32,
+    cols: u32,
+    eps: f32,
+) {
+    let row = rattle_gpu_block_index_x();
+    if row >= rows {
+        return;
+    }
+    let lane = rattle_gpu_thread_index_x();
+    let base = (row as usize) * (cols as usize);
+
+    let mut sum_sq: f32 = 0.0f32;
+    let mut c = lane;
+    while c < cols {
+        let v = rattle_gpu_ldg_f32(unsafe { x.add(base + (c as usize)) });
+        sum_sq = rattle_gpu_fma_f32(v, v, sum_sq);
+        c = c.wrapping_add(32u32);
+    }
+
+    sum_sq = sum_sq + rattle_gpu_shfl_xor_f32(sum_sq, 16u32);
+    sum_sq = sum_sq + rattle_gpu_shfl_xor_f32(sum_sq, 8u32);
+    sum_sq = sum_sq + rattle_gpu_shfl_xor_f32(sum_sq, 4u32);
+    sum_sq = sum_sq + rattle_gpu_shfl_xor_f32(sum_sq, 2u32);
+    sum_sq = sum_sq + rattle_gpu_shfl_xor_f32(sum_sq, 1u32);
+
+    let mean_sq = sum_sq / (cols as f32) + eps;
+    let r0 = rattle_gpu_rsqrt_approx_f32(mean_sq);
+    // One Newton-Raphson refinement step for full IEEE-754 binary32 precision (<1e-7 rel err)
+    let r_inv = r0 * rattle_gpu_fma_f32(-0.5f32 * mean_sq, r0 * r0, 1.5f32);
+
+    let mut c2 = lane;
+    while c2 < cols {
+        let idx = base + (c2 as usize);
+        let v = rattle_gpu_ldg_f32(unsafe { x.add(idx) });
+        let wv = rattle_gpu_ldg_f32(unsafe { w.add(c2 as usize) });
+        unsafe { *out.add(idx) = v * r_inv * wv; }
+        c2 = c2.wrapping_add(32u32);
+    }
+}

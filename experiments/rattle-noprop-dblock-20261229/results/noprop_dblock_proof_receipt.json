@@ -1,0 +1,90 @@
+{
+  "schema": "rattle-noprop-dblock-proof.v1",
+  "unproved_flag_used": false,
+  "axioms_count": 0,
+  "verdict_elf_rc": 0,
+  "parity_3way_cases": 42,
+  "parity_3way_pass": true,
+  "mutants_rejected": "10/10",
+  "mutants": {
+    "m1_allow_collapsed_codebook": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 7.602
+    },
+    "m2_allow_raw_edm_explosion": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 7.687
+    },
+    "m3_allow_cskip_shortcut": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 7.343
+    },
+    "m4_allow_uniform_schedule": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 7.556
+    },
+    "m5_allow_printed_sign_flip": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 15.518
+    },
+    "m6_allow_heun_ball_escape": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 7.155
+    },
+    "m7_allow_unbounded_bptt": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 7.175
+    },
+    "m8_allow_split_overlap": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 7.453
+    },
+    "m9_allow_cot_cheat": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 6.911
+    },
+    "m10_judge_bypass_margin": {
+      "rc": 1,
+      "rejected": true,
+      "seconds": 7.492
+    }
+  },
+  "timings_s": {
+    "theorem": 10.631,
+    "typing": 2.424,
+    "verdict_elf": 3.177,
+    "run_elf": 0.001,
+    "verdict_cdylib": 3.252
+  },
+  "artifacts": {
+    "NoPropDiffusionBlocks.antt": {
+      "bytes": 4434,
+      "sha256": "27bf173415ceaf0bf48e6f5ea20f21e13fd40f1101adbf46be9015652915e347"
+    },
+    "noprop_dblock_rattle.rt": {
+      "bytes": 9493,
+      "sha256": "09841c7bb8def79f0aef337ce90ae5491d068eb4901c4fee870b28285994b478"
+    },
+    "noprop_dblock_rattle.elf": {
+      "bytes": 63360,
+      "sha256": "365ec97196646c988d5a9cb8f1a7785d1d5d7b7bbe1b72c52861f4f4d2e4a3ab"
+    },
+    "libnoprop_dblock_rattle.so": {
+      "bytes": 133152,
+      "sha256": "3f38d8d0cc02aeb78480a2fcc78edfb0933763f094ca829e380f5da0a541d02f"
+    },
+    "libnoprop_dblock_c.so": {
+      "bytes": 15472,
+      "sha256": "01ffccdeeec5dce57c22b4a88946e39d5faebb891dd8c58d92e8b513a0d1f88a"
+    }
+  }
+}

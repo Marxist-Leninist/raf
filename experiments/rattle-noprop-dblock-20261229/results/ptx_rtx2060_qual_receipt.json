@@ -1,0 +1,21 @@
+{
+  "gpu": "NVIDIA GeForce RTX 2060",
+  "cubin_bytes": 11752,
+  "cubin_sha256": "eaeb2918dd20f6d6cabe712733811e219796960bd50662079b7fe10066034531",
+  "max_abs_err": {
+    "simplex_euler": 4.76837158203125e-07,
+    "exp_heun": 2.682209014892578e-07,
+    "noise_inject": 4.76837158203125e-07,
+    "rmsnorm": 1.430511474609375e-06
+  },
+  "latency_us_262k_elems": {
+    "simplex_euler_rattle": 51.7,
+    "simplex_euler_torch_lerp": 23.83,
+    "exp_heun_rattle": 78.5,
+    "exp_heun_torch_eager": 133.83,
+    "exp_heun_speedup": 1.7,
+    "rmsnorm_rattle": 70.72,
+    "rmsnorm_torch_eager": 250.08,
+    "rmsnorm_speedup": 3.54
+  }
+}
