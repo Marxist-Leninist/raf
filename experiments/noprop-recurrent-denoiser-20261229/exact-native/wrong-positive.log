@@ -1,0 +1,21 @@
+error: `positive` has goals that its tactic doesn't prove
+ --> ./wrong-positive.rt:5:1
+  |
+5 | pub fn positive(d:u64,a:u64,at:u64)->u64
+  | ^
+      this-call : ThisCall
+      args : { d : ℕ; a : ℕ; at : ℕ; }
+      requires : ⟦1 ≤ d × d ≤ 65535 × a ≤ d × at ≤ d⟧ where d = args.d, a = args.a, at = args.at
+      ranges : { d : args.d < (2 ^ 64); a : args.a < (2 ^ 64); at : args.at < (2 ^ 64); }
+    goal returns-clause-exact, line 10 : ⟦result ≡ d * d * a + 2 * a * (d * a + d * at)⟧ where d = args.d, a = args.a, at = args.at, result = ((args.d * args.d) * args.a) + ((2 * args.a) * (args.d * args.a))
+    goal returns-clause-expanded, line 10 : ⟦result ≡ d * d * a + 2 * a * d * a + 2 * a * d * at⟧ where d = args.d, a = args.a, at = args.at, result = ((args.d * args.d) * args.a) + ((2 * args.a) * (args.d * args.a))
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.noprop_gradient.crate.needs use positive-returns-clause-exact-goal
+      pub positive-returns-clause-exact {𝓁} : positive-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      positive-returns-clause-exact known = grind_qf
+
+found 1 error

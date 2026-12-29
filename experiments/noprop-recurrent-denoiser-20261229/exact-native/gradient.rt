@@ -1,0 +1,46 @@
+#![dialect(Rattle)]
+// Exact rational CE+MSE logit gradient cell. Signed numerator as P-N,
+// common denominator D^3. Not an IEEE-754 or GPU implementation theorem.
+#[total]
+pub fn positive(d:u64,a:u64,at:u64)->u64
+ requires {1 ≤ d × d ≤ 65535 × a ≤ d × at ≤ d}
+ ensures exact {result ≡ d * d * a + 2 * a * (d * a + d * at)}
+ ensures expanded {result ≡ d * d * a + 2 * a * d * a + 2 * a * d * at}
+ ensures bound {result ≤ 1407310460026875}
+{ d * d * a + 2 * a * (d * a + d * at) }
+#[total]
+pub fn negative(d:u64,a:u64,q:u64,e:u64)->u64
+ requires {1 ≤ d × d ≤ 65535 × a ≤ d × q ≤ d * d × e ≤ 1}
+ ensures exact {result ≡ d * d * d * e + 2 * a * (d * d * e + q)}
+ ensures expanded {result ≡ d * d * d * e + 2 * a * d * d * e + 2 * a * q}
+ ensures bound {result ≤ 1407310460026875}
+{ if e == 0 { 2 * a * q } else { d * d * d + 2 * a * (d * d + q) } }
+#[total]
+pub fn denominator(d:u64)->u64
+ requires {1 ≤ d × d ≤ 65535}
+ ensures exact {result ≡ d * d * d}
+ ensures nonzero {1 ≤ result × result ≤ 281462092005375}
+{ d * d * d }
+#[total]
+pub fn row_total(d:u64,q:u64,at:u64)->u64
+ requires {1 ≤ d × d ≤ 65535 × q ≤ d * d × at ≤ d}
+ ensures aggregate_positive {result ≡ d * d * d + 2 * d * q + 2 * d * d * at}
+ ensures aggregate_negative {result ≡ d * d * d + 2 * d * d * at + 2 * d * q}
+ ensures bound {result ≤ 1407310460026875}
+{ d * d * d + 2 * d * q + 2 * d * d * at }
+// Both symbolic aggregate numerators equal row_total when a_i sum to D,
+// sum a_i^2=Q, sum e_i=1, sum e_i*a_i=at. This is not a checked loop.
+// Explicit sign-selected magnitude branches; caller chooses via comparison.
+#[total]
+pub fn positive_magnitude(p:u64,n:u64)->u64
+ requires {n ≤ p × p ≤ 1407310460026875}
+ ensures exact {result + n ≡ p}
+ ensures bound {result ≤ 1407310460026875}
+{ p - n }
+#[total]
+pub fn negative_magnitude(p:u64,n:u64)->u64
+ requires {p ≤ n × n ≤ 1407310460026875}
+ ensures exact {result + p ≡ n}
+ ensures bound {result ≤ 1407310460026875}
+{ n - p }
+fn main()->u8 {if positive(4,2,2)==96 && negative(4,2,8,1)==160 && denominator(4)==64 && negative_magnitude(96,160)==64 {42}else{1}}

@@ -1,0 +1,44 @@
+[
+  {
+    "name": "theorem",
+    "rc": 0,
+    "seconds": 8.418,
+    "sampled_peak_rss_kib": 443216,
+    "stop": null
+  },
+  {
+    "name": "typing",
+    "rc": 0,
+    "seconds": 1.984,
+    "sampled_peak_rss_kib": 198972,
+    "stop": null
+  },
+  {
+    "name": "verdict",
+    "rc": 0,
+    "seconds": 6.886,
+    "sampled_peak_rss_kib": 445092,
+    "stop": null
+  },
+  {
+    "name": "wrong-positive",
+    "rc": 1,
+    "seconds": 8.863,
+    "sampled_peak_rss_kib": 450108,
+    "stop": null
+  },
+  {
+    "name": "wrong-negative",
+    "rc": 1,
+    "seconds": 6.754,
+    "sampled_peak_rss_kib": 450300,
+    "stop": null
+  },
+  {
+    "name": "wrong-denom",
+    "rc": 1,
+    "seconds": 5.681,
+    "sampled_peak_rss_kib": 447076,
+    "stop": null
+  }
+]

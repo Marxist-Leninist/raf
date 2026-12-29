@@ -1,0 +1,7 @@
+error: `∨` is not in scope; `∨` joins cofibrations: a sum of types is a data type, as a library's `A ⊎ B`
+  --> ./gradient.rt:36:36
+   |
+36 |  ensures magnitude {result + p ≡ n ∨ result + n ≡ p}
+   |                                    ^
+
+found 1 error

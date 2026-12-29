@@ -1,0 +1,10 @@
+{
+  "source_sha256": "0e9c68bd4908fe9f68fc2ab5b49fbdc53ddaa133914f63752ab6bb18364640c2",
+  "rows": 144,
+  "cells": 639,
+  "max_abs_numerator": 355342889811870,
+  "max_component": 1407310460026875,
+  "bound": 1407310460026875,
+  "all_row_sums_zero": true,
+  "scope": "Independent exact Fraction oracle for bounded rational mathematical components, not native parameterized execution or IEEE/GPU. Separate checked native scalar contracts; whole row accumulation not implemented/proved."
+}

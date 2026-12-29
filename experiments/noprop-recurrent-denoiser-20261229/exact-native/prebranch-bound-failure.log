@@ -1,0 +1,22 @@
+error: `negative` has goals that its tactic doesn't prove
+  --> ./gradient.rt:12:1
+   |
+12 | pub fn negative(d:u64,a:u64,q:u64,e:u64)->u64
+   | ^
+      this-call : ThisCall
+      args : { d : ℕ; a : ℕ; q : ℕ; e : ℕ; }
+      requires : ⟦1 ≤ d × d ≤ 65535 × a ≤ d × q ≤ d * d × e ≤ 1⟧ where d = args.d, a = args.a, q = args.q, e = args.e
+      ranges : { d : args.d < (2 ^ 64); a : args.a < (2 ^ 64); q : args.q < (2 ^ 64); e : args.e < (2 ^ 64); }
+    goal overflow_mul-result-3, line 17 : (((args.d * args.d) * args.d) * args.e) < (2 ^ 64)
+    goal overflow_add-result-2, line 17 : ((((args.d * args.d) * args.d) * args.e) + ((2 * args.a) * (((args.d * args.d) * args.e) + args.q))) < (2 ^ 64)
+    goal returns-clause-bound, line 17 : ⟦result ≤ 1407310460026875⟧ where result = (((args.d * args.d) * args.d) * args.e) + ((2 * args.a) * (((args.d * args.d) * args.e) + args.q))
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.noprop_gradient.crate.needs use negative-overflow_mul-result-3-goal
+      pub negative-overflow_mul-result-3 {𝓁} : negative-overflow_mul-result-3-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      negative-overflow_mul-result-3 known = grind_qf
+
+found 1 error

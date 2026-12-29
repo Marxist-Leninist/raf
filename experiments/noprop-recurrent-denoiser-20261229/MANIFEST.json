@@ -4,8 +4,8 @@
     "bytes": 4935
   },
   "README.md": {
-    "sha256": "d3cb78fc466c953fe32d3a3e699af1fa7d381c85cfa70316477dcbf26ab0c714",
-    "bytes": 1506
+    "sha256": "85f9200185fbee6227384b0cfbc13ed7b98f4654cfcf306e2a83c889e02968ec",
+    "bytes": 1939
   },
   "clean-context/experiment.py": {
     "sha256": "506240a24fd1bf18aa675fafcd474110364a96db63193416db7d20ef0b842063",
@@ -26,6 +26,102 @@
   "exact/recheck.json": {
     "sha256": "03152b7be6ce5f6fd77ab28a58f2c662f37e81f164f2b1c7882e69c9178de521",
     "bytes": 259
+  },
+  "exact-native/Lib.antt": {
+    "sha256": "24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f",
+    "bytes": 66
+  },
+  "exact-native/README.md": {
+    "sha256": "5fcc84909a7cf25c64f0bd87f491689d18c3d4b133ddc56551b970935e427f08",
+    "bytes": 3013
+  },
+  "exact-native/SHA256SUMS": {
+    "sha256": "816e40102231e8fd21cb5e7860290a35a6d24d69526c38e746cd7415f8261513",
+    "bytes": 1893
+  },
+  "exact-native/disassembly.txt": {
+    "sha256": "abb84027551f7aa358d290ef1d517f881e8892e70c2005adc229a188fa3412cf",
+    "bytes": 218
+  },
+  "exact-native/gradient-original.rt": {
+    "sha256": "4c3bc715b89a79d1475816aebced24d97cacfbc94fd2d998922a4a7fd92aff56",
+    "bytes": 1933
+  },
+  "exact-native/gradient-prebranch.rt": {
+    "sha256": "6975ee83372be6efb390b962f5f472229bde4f61369eef6593f4e8c46ef08f5d",
+    "bytes": 2139
+  },
+  "exact-native/gradient.rt": {
+    "sha256": "0e9c68bd4908fe9f68fc2ab5b49fbdc53ddaa133914f63752ab6bb18364640c2",
+    "bytes": 2164
+  },
+  "exact-native/native.exit": {
+    "sha256": "084c799cd551dd1d8d5c5f9a5d593b2e931f5e36122ee5c793c1d08a19839cc0",
+    "bytes": 3
+  },
+  "exact-native/oracle-receipt.json": {
+    "sha256": "81b8295a4d7c94502c1db08bcbbb3e7c664926d3023dc8ffaf7cf639ce3cf753",
+    "bytes": 487
+  },
+  "exact-native/oracle.py": {
+    "sha256": "7f3e419bc2756161450c598a3bba76401f4902288e4c6b2c6e43ea7b8e4ba158",
+    "bytes": 1852
+  },
+  "exact-native/original-parser-failure.log": {
+    "sha256": "45e7291b6ae285e7143c9cbf3dfd592e06dc74319c5cb3d7971d6a85b84e053a",
+    "bytes": 264
+  },
+  "exact-native/prebranch-bound-failure.log": {
+    "sha256": "13c2d1009411f00c982fa92cce36414cc764ae68bbea028f0727f6c0804268bf",
+    "bytes": 1475
+  },
+  "exact-native/proof-hashes.json": {
+    "sha256": "a414d71099d0baefc7b51411fffa0abe13982a3edd0686ecac1730f242b8c8e7",
+    "bytes": 1395
+  },
+  "exact-native/qualify.py": {
+    "sha256": "ac311698be6909e7becd8c61acef58e7617d788fa6db7a3e6101e7612c51aabd",
+    "bytes": 3336
+  },
+  "exact-native/run-receipts.json": {
+    "sha256": "445448728d9e71470d2995d78d3e46af52cb189edcadadd37f7733993ea9f6f0",
+    "bytes": 740
+  },
+  "exact-native/theorem.log": {
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0
+  },
+  "exact-native/typing.log": {
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0
+  },
+  "exact-native/verdict.log": {
+    "sha256": "2a5a6d4c7e6e9475dd75e6b2cec8c65a18860583e823e98fb2f42337bde6e27a",
+    "bytes": 142
+  },
+  "exact-native/wrong-denom.log": {
+    "sha256": "b156873c1d0daeb61158a53f72ac2764f3b240f3a3e7e276e079a29cfd917f6f",
+    "bytes": 980
+  },
+  "exact-native/wrong-denom.rt": {
+    "sha256": "18f7851102c31480656b22b7d2139ef309a767f3568111af1538515baf907fc0",
+    "bytes": 2160
+  },
+  "exact-native/wrong-negative.log": {
+    "sha256": "dd5925a5cdc70b27445cd2832c8ea945ffa392eac49b764da13eda2e7a5247b8",
+    "bytes": 1943
+  },
+  "exact-native/wrong-negative.rt": {
+    "sha256": "92d0fc6b192f6a30be1d787db4e5cf35285d387f82027b83c1ec7a8db29fdeb5",
+    "bytes": 2154
+  },
+  "exact-native/wrong-positive.log": {
+    "sha256": "4eadc28e164e566b4c4425136dc7010d54bca61e3e54d9c43cbe012bbafd0c5a",
+    "bytes": 1415
+  },
+  "exact-native/wrong-positive.rt": {
+    "sha256": "91d885e51a28d876c53de9ccb2b60c971b198c71ddf28c075c86c1c0a90b7b61",
+    "bytes": 2155
   },
   "gpu/README.md": {
     "sha256": "25c44560d110c14074442ae2393c8d4170deca12ee02183a7d24872054649a8a",

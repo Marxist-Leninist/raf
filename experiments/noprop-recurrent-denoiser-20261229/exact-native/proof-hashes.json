@@ -1,0 +1,18 @@
+{
+  "source": "0e9c68bd4908fe9f68fc2ab5b49fbdc53ddaa133914f63752ab6bb18364640c2",
+  "actual_artifact_sha256": {
+    "gradient.theorem": "c7621d055ecf5381213ffc150faa223853d270cd6cb61bdc3d50ae11bee00895",
+    "gradient.typing": "de42fca611d90c7a42a2c17a1a5bdff7cf410cc4bc685eeefb79b711f773468c",
+    "gradient.elf": "413dfa8d61a2930468b140ce3ba177fd1600485ff7d62e134354ac670a605f9c",
+    "theorem.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "typing.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "verdict.log": "2a5a6d4c7e6e9475dd75e6b2cec8c65a18860583e823e98fb2f42337bde6e27a",
+    "wrong-positive.log": "66cd2f02311a3d46134a72f15130b30bb03f4e7a2e3ae1f594c87d972c561471",
+    "wrong-negative.log": "f654833755a3e9a54e0c0f1f5fcff2e8341bc04c38c42199e130dc01fc84d6c0",
+    "wrong-denom.log": "b3200b9441c693582b1939e6739f61b429d23b6b502458c0c4439b7af4eb0d1d"
+  },
+  "release_archive": "28c8ecdd1abdf68c17d87b962b176458b3c00cf6e19b6eb7bab692b1baa77ef8",
+  "compiler": "92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570",
+  "kit": "a908244b58acceca1c1e312c0c7c93977f1dba1d703f4dd2cccdb5d504247ce3",
+  "scope": "Exact bounded rational scalar arithmetic with supplied trusted kit; no whole gradient graph/row-loop or FFI, IEEE, GPU proof; original log path sanitized, generated outputs excluded in public-safe package."
+}

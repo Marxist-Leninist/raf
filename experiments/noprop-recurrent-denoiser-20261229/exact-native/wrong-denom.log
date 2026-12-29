@@ -1,0 +1,20 @@
+error: `denominator` has goals that its tactic doesn't prove
+  --> ./wrong-denom.rt:19:1
+   |
+19 | pub fn denominator(d:u64)->u64
+   | ^
+      this-call : ThisCall
+      args : { d : ℕ; }
+      requires : ⟦1 ≤ d × d ≤ 65535⟧ where d = args.d
+      ranges : { d : args.d < (2 ^ 64); }
+    goal returns-clause-exact, line 23 : ⟦result ≡ d * d * d⟧ where d = args.d, result = args.d * args.d
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.noprop_gradient.crate.needs use denominator-returns-clause-exact-goal
+      pub denominator-returns-clause-exact {𝓁} : denominator-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      denominator-returns-clause-exact known = grind_qf
+
+found 1 error

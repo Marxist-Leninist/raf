@@ -1,0 +1,34 @@
+error: `negative` has goals that its tactic doesn't prove
+  --> ./wrong-negative.rt:12:1
+   |
+12 | pub fn negative(d:u64,a:u64,q:u64,e:u64)->u64
+   | ^
+      this-call : ThisCall
+      args : { d : ℕ; a : ℕ; q : ℕ; e : ℕ; }
+      requires : ⟦1 ≤ d × d ≤ 65535 × a ≤ d × q ≤ d * d × e ≤ 1⟧ where d = args.d, a = args.a, q = args.q, e = args.e
+      ranges : { d : args.d < (2 ^ 64); a : args.a < (2 ^ 64); q : args.q < (2 ^ 64); e : args.e < (2 ^ 64); }
+      if-e-eq0 : { is : args.e ≡ 0; }
+      -- no longer known: if-e-eq0
+      if-e-eq0 : { is : ¬ (args.e ≡ 0); }
+      -- no longer known: if-e-eq0
+      if-e-eq0 : { value : ℕ; branch :
+      | inl way
+        if-e-eq0 : { is : args.e ≡ 0; }
+        value-is : if-e-eq0.value ≡ (2 * args.a) * args.q
+      | inr way
+        if-e-eq0 : { is : ¬ (args.e ≡ 0); }
+        value-is : if-e-eq0.value ≡ ((args.d * args.d) * args.d) + ((2 * args.a) * args.q)
+      }
+      ranges-if-e-eq0 : { value : if-e-eq0.value < (2 ^ 64); }
+    goal returns-clause-exact, line 17 : ⟦result ≡ d * d * d * e + 2 * a * (d * d * e + q)⟧ where d = args.d, a = args.a, q = args.q, e = args.e, result = if-e-eq0.value
+    goal returns-clause-expanded, line 17 : ⟦result ≡ d * d * d * e + 2 * a * d * d * e + 2 * a * q⟧ where d = args.d, a = args.a, q = args.q, e = args.e, result = if-e-eq0.value
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.noprop_gradient.crate.needs use negative-returns-clause-exact-goal
+      pub negative-returns-clause-exact {𝓁} : negative-returns-clause-exact-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      negative-returns-clause-exact known = grind_qf
+
+found 1 error
