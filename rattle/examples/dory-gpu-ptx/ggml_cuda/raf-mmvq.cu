@@ -66,7 +66,8 @@ struct raf_cuda_driver {
 };
 
 struct raf_mmvq_slot {
-    CUcontext ctx = nullptr;
+    // Publish this key last; an acquire reader then sees complete immutable handles.
+    std::atomic<CUcontext> ctx{nullptr};
     CUmodule mod = nullptr;
     CUfunction fn_q6k_1row = nullptr;
     CUfunction fn_q6k_2row = nullptr;
@@ -78,6 +79,8 @@ struct raf_mmvq_slot {
 struct raf_mmvq_registry {
     std::mutex mu;
     raf_cuda_driver drv;
+    std::once_flag driver_once;
+    std::atomic<bool> driver_ready{false};
     std::array<raf_mmvq_slot, 16> slots{};
     std::atomic<uint64_t> q6k_calls{0};
     std::atomic<uint64_t> q8_0_calls{0};
@@ -111,27 +114,31 @@ int env_mode() {
 
 raf_mmvq_slot * get_slot_for_current_ctx() {
     auto & reg = registry();
-    if (!reg.drv.init()) return nullptr;
+    std::call_once(reg.driver_once, [&reg] {
+        const bool ok = reg.drv.init();
+        reg.driver_ready.store(ok, std::memory_order_release);
+    });
+    if (!reg.driver_ready.load(std::memory_order_acquire)) return nullptr;
     CUcontext cur = nullptr;
     if (reg.drv.ctx_get(&cur) != CUDA_SUCCESS || cur == nullptr) return nullptr;
 
     for (auto & s : reg.slots) {
-        if (s.ctx == cur) return s.failed ? nullptr : &s;
+        if (s.ctx.load(std::memory_order_acquire) == cur) return s.failed ? nullptr : &s;
     }
 
     std::lock_guard<std::mutex> lock(reg.mu);
     for (auto & s : reg.slots) {
-        if (s.ctx == cur) return s.failed ? nullptr : &s;
+        if (s.ctx.load(std::memory_order_acquire) == cur) return s.failed ? nullptr : &s;
     }
     for (auto & s : reg.slots) {
-        if (s.ctx == nullptr) {
-            s.ctx = cur;
+        if (s.ctx.load(std::memory_order_relaxed) == nullptr) {
             unsigned int opt_level = 3;
             CUjit_option opts[1] = { CU_JIT_OPTIMIZATION_LEVEL };
             void * vals[1] = { reinterpret_cast<void *>(static_cast<uintptr_t>(opt_level)) };
             CUresult r = reg.drv.mod_load(&s.mod, ggml_cuda_raf_mmvq_ptx(), 1, opts, vals);
             if (r != CUDA_SUCCESS) {
                 s.failed = true;
+                s.ctx.store(cur, std::memory_order_release);
                 std::fprintf(stderr, "RAF_MMVQ: cuModuleLoadDataEx failed (%d)\n", int(r));
                 std::fflush(stderr);
                 return nullptr;
@@ -141,6 +148,7 @@ raf_mmvq_slot * get_slot_for_current_ctx() {
                 reg.drv.mod_fn(&s.fn_q8_0_1row, s.mod, "raf_ggml_q8_0_dp4a_1row_4w") != CUDA_SUCCESS ||
                 reg.drv.mod_fn(&s.fn_q8_0_2row, s.mod, "raf_ggml_q8_0_dp4a_2row") != CUDA_SUCCESS) {
                 s.failed = true;
+                s.ctx.store(cur, std::memory_order_release);
                 std::fprintf(stderr, "RAF_MMVQ: cuModuleGetFunction failed\n");
                 std::fflush(stderr);
                 return nullptr;
@@ -148,6 +156,7 @@ raf_mmvq_slot * get_slot_for_current_ctx() {
             std::fprintf(stderr, "RAF_MMVQ: loaded pure-Rattle v2 SM75+ Q6_K/Q8_0 PTX (sha256=%s, mode=%d)\n",
                          ggml_cuda_raf_mmvq_ptx_sha256, env_mode());
             std::fflush(stderr);
+            s.ctx.store(cur, std::memory_order_release);
             return &s;
         }
     }
@@ -208,11 +217,12 @@ bool ggml_cuda_raf_mmvq_try_launch(
     auto & reg = registry();
     raf_mmvq_slot * slot = nullptr;
     if (capturing) {
-        if (!reg.drv.loaded || !reg.drv.ok) return false;
+        // Capture must never wait for initialization or load a module.
+        if (!reg.driver_ready.load(std::memory_order_acquire)) return false;
         CUcontext cur = nullptr;
         if (reg.drv.ctx_get(&cur) != CUDA_SUCCESS || !cur) return false;
         for (auto & s : reg.slots) {
-            if (s.ctx == cur) { slot = s.failed ? nullptr : &s; break; }
+            if (s.ctx.load(std::memory_order_acquire) == cur) { slot = s.failed ? nullptr : &s; break; }
         }
         if (!slot) return false;
     } else {
