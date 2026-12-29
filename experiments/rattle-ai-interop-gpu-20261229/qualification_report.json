@@ -1,0 +1,121 @@
+{
+  "ok": true,
+  "built_utc": "2026-12-29T16:43:42Z",
+  "host_arch": "aarch64",
+  "elapsed_s": 50.35,
+  "cubin_sha256": "638e333e734deb2111c9cb513f07507075e8d3d4bd5a677fabdd1a033dc63860",
+  "so_bytes": 71544,
+  "so_sha256": "199eb774e7ab9f79342620454df3d111354dd54f1be260f8c83ee2d7140eba54",
+  "antt_ptx_v2_plus_interop": {
+    "check_s": 4.09,
+    "report_tail": [
+      "    \"on_trust_by_module\": []",
+      "  },",
+      "  \"verdict\": \"accepted\"",
+      "}"
+    ],
+    "ffi_mutants_rejected": "4/4",
+    "ffi_mutants": {
+      "mutant1_misaligned_ptr": {
+        "desc": "Claims 16-byte alignment holds for misaligned address (16*16 + 2)",
+        "rejected": true,
+        "rc": 1,
+        "diag_excerpt": " + 2) \u2261 true`, but this has type `isAligned16 (16 * 16 + 2) \u2261 isAligned16 (16 * 16 + 2)`\n  computed as far as they go, the two types are `Path Bool false true` (expected) and `Path Bool false false` (found)\n  (to paste this, add: from std.Bool use Bool, false)"
+      },
+      "mutant2_alias_overlap": {
+        "desc": "Claims overlapping output [128, 384) and input [0, 256) are disjoint",
+        "rejected": true,
+        "rc": 1,
+        "diag_excerpt": "ool false true` (expected) and `Path Bool false false` (found)\n  expected type `intervalsDisjoint 0 256 128 256 \u2261 true`, but this has type `intervalsDisjoint 0 256 128 256 \u2261 intervalsDisjoint 0 256 128 256`\n  (to paste this, add: from std.Bool use Bool, false)"
+      },
+      "mutant3_floor_grid": {
+        "desc": "Uses floor division instead of ceiling division for launch grid on N=136 BF16x8 (block=16)",
+        "rejected": true,
+        "rc": 1,
+        "diag_excerpt": " Bool false false` (found)\n  expected type `leb 136 (divNat (divNat 136 8) 16 * 16 * 8) \u2261 true`, but this has type `leb 136 (divNat (divNat 136 8) 16 * 16 * 8) \u2261 leb 136 (divNat (divNat 136 8) 16 * 16 * 8)`\n  (to paste this, add: from std.Bool use Bool, false)"
+      },
+      "mutant4_unaligned_numel": {
+        "desc": "Claims numel=129 passes BF16x8 admitDBlockContract",
+        "rejected": true,
+        "rc": 1,
+        "diag_excerpt": "se false` (found)\n  expected type `admitDBlockContract 2 true 0 272 129 64 2 8 16 \u2261 true`, but this has type `admitDBlockContract 2 true 0 272 129 64 2 8 16 \u2261 admitDBlockContract 2 true 0 272 129 64 2 8 16`\n  (to paste this, add: from std.Bool use Bool, false)"
+      }
+    }
+  },
+  "rattle_cert_ffi_gate_arm64": {
+    "elf_bytes": 776,
+    "elf_sha256": "c48aa1d5f3238017619666b1f97fc96402ecdf1bf2f7549e6a250d906fadb33d",
+    "native_exit_code": 32,
+    "check_rc": 0,
+    "stdout_tail": [
+      "reused matching certified ELF; re-verified via rattle-cert check + native execution"
+    ]
+  },
+  "python_pytorch_numpy": {
+    "ok": true,
+    "torch": "2.14.1+cu130",
+    "numpy": "2.6.0",
+    "device": "Orin",
+    "numpy_dlpack_validated": {
+      "f32": {
+        "numel": 256,
+        "elem_bytes": 4,
+        "aligned_16b": true
+      },
+      "f16": {
+        "numel": 256,
+        "elem_bytes": 2,
+        "aligned_16b": true
+      },
+      "i8": {
+        "numel": 256,
+        "elem_bytes": 1,
+        "aligned_16b": true
+      },
+      "i64": {
+        "numel": 256,
+        "elem_bytes": 8,
+        "aligned_16b": true
+      }
+    },
+    "gpu_parity": {
+      "dblock_mix_bf16_max_diff": 0.015625,
+      "dblock_mix_f32_max_diff": 4.768e-07,
+      "gated_residual_bf16_max_diff": 0.007812,
+      "loop_mix_bf16_max_diff": 0.015625,
+      "euler_lerp_f32_max_diff": 2.384e-07,
+      "autograd_bwd_gpre_max_diff": 0.0,
+      "autograd_bwd_grec_max_diff": 0.0
+    },
+    "dblock_bf16_dlpack_avg_ms_512k": 0.2997,
+    "negative_guards_rejected": {
+      "alias_out_eq_hpre": "RAF_ERR_ALIAS_OVERLAP",
+      "alias_partial_slice": "RAF_ERR_ALIAS_OVERLAP",
+      "wrong_dtype_fp16": "RAF_ERR_DTYPE",
+      "cpu_numpy_to_cuda": "RAF_ERR_DEVICE",
+      "unaligned_numel_1025": "RAF_ERR_UNALIGNED_LEN",
+      "non_contiguous_view": "RAF_ERR_NON_CONTIGUOUS",
+      "shape_mismatch": "RAF_ERR_SHAPE_MISMATCH",
+      "broadcast_dim_bad": "RAF_ERR_BROADCAST_DIM",
+      "misaligned_offset_2B": "RAF_ERR_MISALIGNED_16B",
+      "bad_cubin_sha256": "RAF_ERR_CUBIN_HASH"
+    },
+    "negative_guards_passed": "10/10",
+    "total_c_abi_cuda_launches": 32
+  },
+  "cpp20_native_cuda": {
+    "ok": true,
+    "lang": "C++20",
+    "dblock_f32_max_diff": 3.232e-07,
+    "euler_f32_max_diff": 5.96e-08,
+    "negative_guards": "3/3",
+    "cuda_launches": 2
+  },
+  "rust_native_cuda": {
+    "ok": true,
+    "lang": "Rust",
+    "dblock_f32_max_diff": 1.487e-07,
+    "negative_guards": "3/3",
+    "cuda_launches": 1
+  }
+}

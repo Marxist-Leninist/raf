@@ -1,0 +1,27 @@
+{
+  "counts": {
+    "valid": 5000,
+    "invalid": 5000,
+    "boundary": 55,
+    "gemm_valid": 1,
+    "gemm_invalid": 6,
+    "lease_controls": 10,
+    "python_field_control": 1
+  },
+  "mismatches": 0,
+  "abi_offsets_checked": 32,
+  "elf_sha256": "dda6cbd957087b30ca8f6141f433041cbb3cff31de59abc10acecf215aae7722",
+  "c_source_sha256": "3801cc00c15a86beab7c7e2d746220cbb6c894e2bdbd78112512ccdfb227f9ea",
+  "scope": "Actual AArch64 (Jetson AGX Orin) GCC C17/ctypes metadata verification: 10,055+ checks, 0 mismatches, 32 ABI offsets checked, 2/2 C negative mutants rejected.",
+  "host_arch": "aarch64",
+  "c_negative_mutants_arm64": {
+    "wrong_shape.c": {
+      "rejected": true,
+      "rc": 1
+    },
+    "wrong_span.c": {
+      "rejected": true,
+      "rc": 1
+    }
+  }
+}

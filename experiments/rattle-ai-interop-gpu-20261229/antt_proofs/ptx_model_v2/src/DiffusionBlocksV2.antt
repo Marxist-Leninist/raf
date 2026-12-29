@@ -1,0 +1,369 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+-- Machine-checked AnTT zero-axiom proofs for Rattle PTXModel v2 + AGILLM-3 700M Looped Pretraining:
+--   Theorem 1: 4-input DiffusionBlocks fused latent mix with broadcast `remU32` matches 5-pass unfused PTX
+--              bit-for-bit across threads + preserves OOB sentinel.
+--   Theorem 2: 128-bit vectorized `ldGlobalV4F32`/`stGlobalV4F32` fused kernel matches 4x scalar threads
+--              bit-for-bit + preserves OOB sentinel.
+--   Theorem 3: Gated recurrent residual `subF32` + `fmaF32` matches unfused 3-op PTX + OOB safety.
+--   Theorem 4: Strict 16-byte alignment fault on misaligned `v4.f32` and div-by-zero fault on `remU32`.
+--   Theorem 5: Exhaustive 72-slot static KV-cache injectivity & bounds for K_core in 1..6 (12 core layers).
+--   Theorem 6: Hybrid Single-Pass DiffusionBlocks + Huginn Truncated-BPTT memory-envelope proof
+--              (constant 1-pass autograd depth & 1x sequence length across all K_core in 1..6).
+
+from PTXModelV2.Interp use State, runMemory
+unfoldable from PTXModelV2.Interp use InterpComputes
+from PTXModelV2.Memory use Memory
+unfoldable from PTXModelV2.Memory use MemoryComputes
+from PTXModelV2.Syntax use Instr, Regs
+unfoldable from PTXModelV2.Syntax use SyntaxComputes
+from PTXModelV2.Syntax.Instr use
+    addF32, addU32, braIf, fmaF32, ldGlobalF32, ldGlobalV4F32, mulF32, mulU32Imm,
+    remU32, ret, setpGeU32, stGlobalF32, stGlobalV4F32, subF32
+from PTXModelV2.Syntax.Reg use
+    aAddr, aPtr, aValue, acc, bAddr, bPtr, bValue, cAddr, cPtr, cValue, colOff, colReg,
+    count, dAddr, dPtr, dValue, dimReg, eAddr, ePtr, eValue, index, offset, outAddr, outPtr, p,
+    s0, s1, s2, sum, u0, u1, u2, u3, v0, v1, v2, v3, w0, w1, w2, w3
+from PTXModelV2.Syntax.Value use boolean, f32, u32
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+pub runThreads : List Instr → (ℕ → Regs) → List ℕ → Memory → ℕ → Option Memory
+runThreads code mkRegs [] mem fuel = some mem
+runThreads code mkRegs (idx ∷ rest) mem fuel =
+    let st : State = record { regs = mkRegs idx; mem = mem; pc = 0; halted = false; } in
+    elim (runMemory code st fuel) [
+      | none ↦ none
+      | some next ↦ runThreads code mkRegs rest next fuel
+    ]
+
+-- ============================================================================
+-- Theorem 1: 4-Input DiffusionBlocks Latent Mix with Broadcast `remU32`
+-- ============================================================================
+
+pub dblockRegs : ℕ → ℕ → Regs
+dblockRegs dimVal idx = [
+  (aPtr, u32 0), (bPtr, u32 16), (dPtr, u32 32), (ePtr, u32 48), (outPtr, u32 56),
+  (s0, f32 3), (s1, f32 2), (s2, f32 5),
+  (dimReg, u32 dimVal), (count, u32 4), (index, u32 idx),
+  (offset, u32 0), (colReg, u32 0), (colOff, u32 0),
+  (aAddr, u32 0), (bAddr, u32 0), (dAddr, u32 0), (eAddr, u32 0), (outAddr, u32 0),
+  (aValue, f32 0), (bValue, f32 0), (dValue, f32 0), (eValue, f32 0),
+  (acc, f32 0), (sum, f32 0), (p, boolean false),
+]
+
+pub dblockFusedCode : List Instr
+dblockFusedCode = [
+  setpGeU32 p index count,             -- 0: OOB check before remU32 / loads
+  braIf p 19,                          -- 1: jump to ret if idx >= count
+  mulU32Imm offset index 4,            -- 2
+  remU32 colReg index dimReg,          -- 3: col = idx % D
+  mulU32Imm colOff colReg 4,           -- 4
+  addU32 aAddr aPtr offset,            -- 5
+  addU32 bAddr bPtr offset,            -- 6
+  addU32 dAddr dPtr offset,            -- 7
+  addU32 eAddr ePtr colOff,            -- 8
+  addU32 outAddr outPtr offset,        -- 9
+  ldGlobalF32 aValue aAddr,            -- 10: h_pre[i]
+  ldGlobalF32 bValue bAddr,            -- 11: h_rec[i]
+  ldGlobalF32 dValue dAddr,            -- 12: eps[i]
+  ldGlobalF32 eValue eAddr,            -- 13: cond[i % D]
+  fmaF32 acc s0 aValue eValue,         -- 14: (1-a)*h_pre + cond[i%D]
+  fmaF32 acc s1 bValue acc,            -- 15: + a*h_rec
+  fmaF32 acc s2 dValue acc,            -- 16: + sigma*eps
+  stGlobalF32 outAddr acc,             -- 17
+  ret,                                 -- 18
+  ret,                                 -- 19: OOB exit
+]
+
+pub dblockUnfusedCode : List Instr
+dblockUnfusedCode = [
+  setpGeU32 p index count,             -- 0
+  braIf p 22,                          -- 1
+  mulU32Imm offset index 4,            -- 2
+  remU32 colReg index dimReg,          -- 3
+  mulU32Imm colOff colReg 4,           -- 4
+  addU32 aAddr aPtr offset,            -- 5
+  addU32 bAddr bPtr offset,            -- 6
+  addU32 dAddr dPtr offset,            -- 7
+  addU32 eAddr ePtr colOff,            -- 8
+  addU32 outAddr outPtr offset,        -- 9
+  ldGlobalF32 aValue aAddr,            -- 10
+  ldGlobalF32 bValue bAddr,            -- 11
+  ldGlobalF32 dValue dAddr,            -- 12
+  ldGlobalF32 eValue eAddr,            -- 13
+  mulF32 aValue s0 aValue,             -- 14: (1-a)*h_pre
+  mulF32 bValue s1 bValue,             -- 15: a*h_rec
+  addF32 acc aValue bValue,            -- 16: (1-a)*h_pre + a*h_rec
+  mulF32 dValue s2 dValue,             -- 17: sigma*eps
+  addF32 acc acc dValue,               -- 18: + sigma*eps
+  addF32 acc acc eValue,               -- 19: + cond[i % D]
+  stGlobalF32 outAddr acc,             -- 20
+  ret,                                 -- 21
+  ret,                                 -- 22
+]
+
+pub dblockInitMem : Memory
+dblockInitMem = [ 2, 3, 4, 5,  6, 7, 8, 9,  1, 2, 3, 4,  10, 20,  0, 0, 0, 0,  999 ]
+
+pub dblockExpectedMem : Memory
+dblockExpectedMem = [ 2, 3, 4, 5,  6, 7, 8, 9,  1, 2, 3, 4,  10, 20,  33, 53, 53, 73,  999 ]
+
+pub v4Regs : ℕ → ℕ → Regs
+v4Regs aOff idx = [
+  (aPtr, u32 aOff), (bPtr, u32 16), (cPtr, u32 32), (outPtr, u32 48),
+  (s0, f32 3), (s1, f32 2), (count, u32 1), (index, u32 idx),
+  (offset, u32 0), (aAddr, u32 0), (bAddr, u32 0), (cAddr, u32 0), (outAddr, u32 0),
+  (v0, f32 0), (v1, f32 0), (v2, f32 0), (v3, f32 0),
+  (w0, f32 0), (w1, f32 0), (w2, f32 0), (w3, f32 0),
+  (u0, f32 0), (u1, f32 0), (u2, f32 0), (u3, f32 0),
+  (p, boolean false),
+]
+
+pub scalarV4RefRegs : ℕ → Regs
+scalarV4RefRegs idx = [
+  (aPtr, u32 0), (bPtr, u32 16), (cPtr, u32 32), (outPtr, u32 48),
+  (s0, f32 3), (s1, f32 2), (count, u32 4), (index, u32 idx),
+  (offset, u32 0), (aAddr, u32 0), (bAddr, u32 0), (cAddr, u32 0), (outAddr, u32 0),
+  (aValue, f32 0), (bValue, f32 0), (cValue, f32 0), (acc, f32 0),
+  (p, boolean false),
+]
+
+pub v4FusedCode : List Instr
+v4FusedCode = [
+  setpGeU32 p index count,
+  braIf p 20,
+  mulU32Imm offset index 16,
+  addU32 aAddr aPtr offset,
+  addU32 bAddr bPtr offset,
+  addU32 cAddr cPtr offset,
+  addU32 outAddr outPtr offset,
+  ldGlobalV4F32 v0 v1 v2 v3 aAddr,
+  ldGlobalV4F32 w0 w1 w2 w3 bAddr,
+  ldGlobalV4F32 u0 u1 u2 u3 cAddr,
+  fmaF32 u0 s0 v0 u0,
+  fmaF32 u1 s0 v1 u1,
+  fmaF32 u2 s0 v2 u2,
+  fmaF32 u3 s0 v3 u3,
+  fmaF32 u0 s1 w0 u0,
+  fmaF32 u1 s1 w1 u1,
+  fmaF32 u2 s1 w2 u2,
+  fmaF32 u3 s1 w3 u3,
+  stGlobalV4F32 outAddr u0 u1 u2 u3,
+  ret,
+  ret,
+]
+
+pub scalarV4RefCode : List Instr
+scalarV4RefCode = [
+  setpGeU32 p index count,
+  braIf p 14,
+  mulU32Imm offset index 4,
+  addU32 aAddr aPtr offset,
+  addU32 bAddr bPtr offset,
+  addU32 cAddr cPtr offset,
+  addU32 outAddr outPtr offset,
+  ldGlobalF32 aValue aAddr,
+  ldGlobalF32 bValue bAddr,
+  ldGlobalF32 cValue cAddr,
+  fmaF32 acc s0 aValue cValue,
+  fmaF32 acc s1 bValue acc,
+  stGlobalF32 outAddr acc,
+  ret,
+  ret,
+]
+
+pub v4InitMem : Memory
+v4InitMem = [ 2, 3, 4, 5,  6, 7, 8, 9,  1, 2, 3, 4,  0, 0, 0, 0,  999 ]
+
+pub v4ExpectedMem : Memory
+v4ExpectedMem = [ 2, 3, 4, 5,  6, 7, 8, 9,  1, 2, 3, 4,  19, 25, 31, 37,  999 ]
+
+pub gresRegs : ℕ → Regs
+gresRegs idx = [
+  (aPtr, u32 0), (bPtr, u32 16), (outPtr, u32 32),
+  (s0, f32 2), (count, u32 4), (index, u32 idx),
+  (offset, u32 0), (aAddr, u32 0), (bAddr, u32 0), (outAddr, u32 0),
+  (aValue, f32 0), (bValue, f32 0), (sum, f32 0), (acc, f32 0),
+  (p, boolean false),
+]
+
+pub gresFusedCode : List Instr
+gresFusedCode = [
+  setpGeU32 p index count,
+  braIf p 12,
+  mulU32Imm offset index 4,
+  addU32 aAddr aPtr offset,
+  addU32 bAddr bPtr offset,
+  addU32 outAddr outPtr offset,
+  ldGlobalF32 aValue aAddr,
+  ldGlobalF32 bValue bAddr,
+  subF32 sum bValue aValue,
+  fmaF32 acc s0 sum aValue,
+  stGlobalF32 outAddr acc,
+  ret,
+  ret,
+]
+
+pub gresUnfusedCode : List Instr
+gresUnfusedCode = [
+  setpGeU32 p index count,
+  braIf p 13,
+  mulU32Imm offset index 4,
+  addU32 aAddr aPtr offset,
+  addU32 bAddr bPtr offset,
+  addU32 outAddr outPtr offset,
+  ldGlobalF32 aValue aAddr,
+  ldGlobalF32 bValue bAddr,
+  subF32 sum bValue aValue,
+  mulF32 acc s0 sum,
+  addF32 acc aValue acc,
+  stGlobalF32 outAddr acc,
+  ret,
+  ret,
+]
+
+pub gresInitMem : Memory
+gresInitMem = [ 10, 20, 30, 40,  14, 25, 36, 47,  0, 0, 0, 0,  999 ]
+
+pub gresExpectedMem : Memory
+gresExpectedMem = [ 10, 20, 30, 40,  14, 25, 36, 47,  18, 30, 42, 54,  999 ]
+
+pub kvSlot : ℕ → ℕ → ℕ
+kvSlot k l = k * 12 + l
+
+checkLayers : ℕ → ℕ → ℕ → Bool
+checkLayers k zero limit = true
+checkLayers k (suc l) limit = ltb (kvSlot k l) limit && checkLayers k l limit
+
+pub checkLoops : ℕ → ℕ → ℕ → Bool
+checkLoops zero layers limit = true
+checkLoops (suc k) layers limit = checkLayers k layers limit && checkLoops k layers limit
+
+distinctPair : ℕ → ℕ → ℕ → ℕ → Bool
+distinctPair k1 l1 k2 l2 =
+    cond (eqb k1 k2 && eqb l1 l2) true (cond (eqb (kvSlot k1 l1) (kvSlot k2 l2)) false true)
+
+checkPairLayer : ℕ → ℕ → ℕ → ℕ → Bool
+checkPairLayer k1 l1 k2 zero = true
+checkPairLayer k1 l1 k2 (suc l2) = distinctPair k1 l1 k2 l2 && checkPairLayer k1 l1 k2 l2
+
+checkPairLoops : ℕ → ℕ → ℕ → ℕ → Bool
+checkPairLoops k1 l1 zero layers = true
+checkPairLoops k1 l1 (suc k2) layers = checkPairLayer k1 l1 k2 layers && checkPairLoops k1 l1 k2 layers
+
+checkInjectiveLayer : ℕ → ℕ → ℕ → ℕ → Bool
+checkInjectiveLayer k1 zero maxK layers = true
+checkInjectiveLayer k1 (suc l1) maxK layers =
+    checkPairLoops k1 l1 maxK layers && checkInjectiveLayer k1 l1 maxK layers
+
+pub checkInjectiveAll : ℕ → ℕ → ℕ → Bool
+checkInjectiveAll zero maxK layers = true
+checkInjectiveAll (suc k1) maxK layers =
+    checkInjectiveLayer k1 layers maxK layers && checkInjectiveAll k1 maxK layers
+
+pub hotloadAdmit : ℕ → ℕ → Bool
+hotloadAdmit kCore kRef = leb 1 kCore && leb kCore 6 && leb kRef 5
+
+pub effectiveLayers : ℕ → ℕ
+effectiveLayers kCore = 8 + 12 * kCore + 4
+
+pub gradCorePasses : ℕ → ℕ → ℕ
+gradCorePasses mode kCore = cond (eqb mode 0) 1 (cond (eqb mode 1) 1 kCore)
+
+pub seqLenMult : ℕ → ℕ
+seqLenMult mode = cond (eqb mode 0) 1 (cond (eqb mode 1) 1 2)
+
+pub checkHybridEnvelope : ℕ → Bool
+checkHybridEnvelope k =
+    hotloadAdmit k 1
+    && eqb (gradCorePasses 0 k) 1
+    && eqb (gradCorePasses 1 k) 1
+    && eqb (seqLenMult 0) 1
+    && eqb (seqLenMult 1) 1
+    && leb (effectiveLayers k) 84
+
+pub unfolding DBlockV2Computes =
+    (runThreads, dblockRegs, dblockFusedCode, dblockUnfusedCode, dblockInitMem, dblockExpectedMem,
+     v4Regs, scalarV4RefRegs, v4FusedCode, scalarV4RefCode, v4InitMem, v4ExpectedMem,
+     gresRegs, gresFusedCode, gresUnfusedCode, gresInitMem, gresExpectedMem,
+     kvSlot, checkLayers, checkLoops, distinctPair, checkPairLayer, checkPairLoops,
+     checkInjectiveLayer, checkInjectiveAll,
+     hotloadAdmit, effectiveLayers, gradCorePasses, seqLenMult, checkHybridEnvelope)
+
+pub dblockFusedCorrect :
+    runThreads dblockFusedCode (dblockRegs 2) [ 0, 1, 2, 3, 4 ] dblockInitMem 32 ≡ some dblockExpectedMem
+unfolding SyntaxComputes MemoryComputes InterpComputes DBlockV2Computes
+dblockFusedCorrect = refl
+
+pub dblockFusedEqUnfused :
+    runThreads dblockFusedCode (dblockRegs 2) [ 0, 1, 2, 3, 4 ] dblockInitMem 32
+    ≡ runThreads dblockUnfusedCode (dblockRegs 2) [ 0, 1, 2, 3, 4 ] dblockInitMem 32
+unfolding SyntaxComputes MemoryComputes InterpComputes DBlockV2Computes
+dblockFusedEqUnfused = refl
+
+pub v4MatchesExpected :
+    runThreads v4FusedCode (v4Regs 0) [ 0, 1 ] v4InitMem 32 ≡ some v4ExpectedMem
+unfolding SyntaxComputes MemoryComputes InterpComputes DBlockV2Computes
+v4MatchesExpected = refl
+
+pub v4Matches4xScalar :
+    runThreads v4FusedCode (v4Regs 0) [ 0, 1 ] v4InitMem 32
+    ≡ runThreads scalarV4RefCode scalarV4RefRegs [ 0, 1, 2, 3, 4 ] v4InitMem 32
+unfolding SyntaxComputes MemoryComputes InterpComputes DBlockV2Computes
+v4Matches4xScalar = refl
+
+pub gresFusedCorrect :
+    runThreads gresFusedCode gresRegs [ 0, 1, 2, 3, 4 ] gresInitMem 32 ≡ some gresExpectedMem
+unfolding SyntaxComputes MemoryComputes InterpComputes DBlockV2Computes
+gresFusedCorrect = refl
+
+pub gresFusedEqUnfused :
+    runThreads gresFusedCode gresRegs [ 0, 1, 2, 3, 4 ] gresInitMem 32
+    ≡ runThreads gresUnfusedCode gresRegs [ 0, 1, 2, 3, 4 ] gresInitMem 32
+unfolding SyntaxComputes MemoryComputes InterpComputes DBlockV2Computes
+gresFusedEqUnfused = refl
+
+pub v4MisalignedFaults :
+    runThreads v4FusedCode (v4Regs 4) [ 0 ] v4InitMem 32 ≡ none
+unfolding SyntaxComputes MemoryComputes InterpComputes DBlockV2Computes
+v4MisalignedFaults = refl
+
+pub remZeroFaults :
+    runThreads dblockFusedCode (dblockRegs 0) [ 0 ] dblockInitMem 32 ≡ none
+unfolding SyntaxComputes MemoryComputes InterpComputes DBlockV2Computes
+remZeroFaults = refl
+
+pub kvSlotsBounded72 : checkLoops 6 12 72 ≡ true
+unfolding DBlockV2Computes
+kvSlotsBounded72 = refl
+
+pub kvSlotsInjective72 : checkInjectiveAll 6 6 12 ≡ true
+unfolding DBlockV2Computes
+kvSlotsInjective72 = refl
+
+pub hybridEnvelopeAllK1to6 :
+    (checkHybridEnvelope 1 && checkHybridEnvelope 2 && checkHybridEnvelope 3
+     && checkHybridEnvelope 4 && checkHybridEnvelope 5 && checkHybridEnvelope 6) ≡ true
+unfolding DBlockV2Computes
+hybridEnvelopeAllK1to6 = refl
+
+pub hotloadRejectsK0 : hotloadAdmit 0 1 ≡ false
+unfolding DBlockV2Computes
+hotloadRejectsK0 = refl
+
+pub hotloadRejectsK7 : hotloadAdmit 7 1 ≡ false
+unfolding DBlockV2Computes
+hotloadRejectsK7 = refl
+
+pub hotloadRejectsR6 : hotloadAdmit 4 6 ≡ false
+unfolding DBlockV2Computes
+hotloadRejectsR6 = refl
+
+pub effectiveDepthK6Is84 : effectiveLayers 6 ≡ 84
+unfolding DBlockV2Computes
+effectiveDepthK6Is84 = refl

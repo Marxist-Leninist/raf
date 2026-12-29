@@ -1,0 +1,9 @@
+from PTXModelV2.TensorInteropABI use divNat
+unfoldable from PTXModelV2.TensorInteropABI use InteropComputes
+from Prim.Native.Nat use ◌*◌
+from native.Bool use leb
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+pub bad_floor_grid : leb 136 ((divNat (divNat 136 8) 16) * 16 * 8) ≡ true
+unfolding InteropComputes
+bad_floor_grid = refl

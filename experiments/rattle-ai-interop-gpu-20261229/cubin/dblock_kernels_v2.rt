@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+// Rattle GPU Kernel Module (v2): AGILLM-3 700M Looped DiffusionBlocks + Boundary Replay
+// Compiled by rattle-ptx (SM87 Ampere backend) + verified by PTXModel v2 in AnTT.
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_dblock_latent_mix_v4_bf16(
+    out: *mut bf16,
+    h_pre: *const bf16,
+    h_rec: *const bf16,
+    eps: *const bf16,
+    cond: *const bf16,
+    alpha: f32,
+    one_minus_alpha: f32,
+    sigma: f32,
+    d: u32,
+    n: u32,
+)
+requires { (d > 0) && (d % 8 == 0) && (n % 8 == 0) && aligned16(out, h_pre, h_rec, eps, cond) }
+ensures  { forall i < n: out[i] == bf16_rn((one_minus_alpha * h_pre[i] + cond[i % d]) + alpha * h_rec[i] + sigma * eps[i]) }
+{
+    fused_dblock_mix_bf16x8(out, h_pre, h_rec, eps, cond, alpha, one_minus_alpha, sigma, d, n);
+}
+
+#[target(sm_87)]
+#[vec(4, f32)]
+gpu fn rattle_sm87_dblock_latent_mix_v4_f32(
+    out: *mut f32,
+    h_pre: *const f32,
+    h_rec: *const f32,
+    eps: *const f32,
+    cond: *const f32,
+    alpha: f32,
+    one_minus_alpha: f32,
+    sigma: f32,
+    d: u32,
+    n: u32,
+)
+requires { (d > 0) && (d % 4 == 0) && (n % 4 == 0) && aligned16(out, h_pre, h_rec, eps, cond) }
+ensures  { forall i < n: out[i] == fma(sigma, eps[i], fma(alpha, h_rec[i], fma(one_minus_alpha, h_pre[i], cond[i % d]))) }
+{
+    fused_dblock_mix_f32x4(out, h_pre, h_rec, eps, cond, alpha, one_minus_alpha, sigma, d, n);
+}
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_dblock_bwd_v4_bf16(
+    g_pre: *mut bf16,
+    g_rec: *mut bf16,
+    grad_out: *const bf16,
+    one_minus_alpha: f32,
+    alpha: f32,
+    n: u32,
+)
+requires { (n % 8 == 0) && aligned16(g_pre, g_rec, grad_out) }
+ensures  { forall i < n: (g_pre[i] == bf16_rn(one_minus_alpha * grad_out[i])) && (g_rec[i] == bf16_rn(alpha * grad_out[i])) }
+{
+    fused_dblock_bwd_bf16x8(g_pre, g_rec, grad_out, one_minus_alpha, alpha, n);
+}
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_gated_residual_v4_bf16(
+    out: *mut bf16,
+    h_prev: *const bf16,
+    h_new: *const bf16,
+    gamma: f32,
+    n: u32,
+)
+requires { (n % 8 == 0) && aligned16(out, h_prev, h_new) }
+ensures  { forall i < n: out[i] == bf16_rn(h_prev[i] + gamma * (h_new[i] - h_prev[i])) }
+{
+    fused_gated_res_bf16x8(out, h_prev, h_new, gamma, n);
+}
+
+#[target(sm_87)]
+#[vec(4, f32)]
+gpu fn rattle_sm87_gated_residual_v4_f32(
+    out: *mut f32,
+    h_prev: *const f32,
+    h_new: *const f32,
+    gamma: f32,
+    n: u32,
+)
+requires { (n % 4 == 0) && aligned16(out, h_prev, h_new) }
+ensures  { forall i < n: out[i] == fma(gamma, sub(h_new[i], h_prev[i]), h_prev[i]) }
+{
+    fused_gated_res_f32x4(out, h_prev, h_new, gamma, n);
+}
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_fused_loop_mix_bias_v4_bf16(
+    out: *mut bf16,
+    h_pre: *const bf16,
+    h_rec: *const bf16,
+    cond: *const bf16,
+    beta: f32,
+    one_minus_beta: f32,
+    d: u32,
+    n: u32,
+)
+requires { (d > 0) && (d % 8 == 0) && (n % 8 == 0) && aligned16(out, h_pre, h_rec, cond) }
+ensures  { forall i < n: out[i] == bf16_rn((one_minus_beta * h_pre[i] + cond[i % d]) + beta * h_rec[i]) }
+{
+    fused_loop_mix_bf16x8(out, h_pre, h_rec, cond, beta, one_minus_beta, d, n);
+}
+
+#[target(sm_87)]
+#[vec(4, f32)]
+gpu fn rattle_sm87_fused_loop_mix_bias_v4_f32(
+    out: *mut f32,
+    h_pre: *const f32,
+    h_rec: *const f32,
+    cond: *const f32,
+    beta: f32,
+    one_minus_beta: f32,
+    d: u32,
+    n: u32,
+)
+requires { (d > 0) && (d % 4 == 0) && (n % 4 == 0) && aligned16(out, h_pre, h_rec, cond) }
+ensures  { forall i < n: out[i] == fma(beta, h_rec[i], fma(one_minus_beta, h_pre[i], cond[i % d])) }
+{
+    fused_loop_mix_f32x4(out, h_pre, h_rec, cond, beta, one_minus_beta, d, n);
+}
+
+#[target(sm_87)]
+#[vec(4, f32)]
+gpu fn rattle_sm87_euler_lerp_v4_f32(
+    out: *mut f32,
+    a: *const f32,
+    b: *const f32,
+    r: f32,
+    one_minus_r: f32,
+    n: u32,
+)
+requires { (n % 4 == 0) && aligned16(out, a, b) }
+ensures  { forall i < n: out[i] == fma(r, a[i], mul(one_minus_r, b[i])) }
+{
+    fused_euler_lerp_f32x4(out, a, b, r, one_minus_r, n);
+}
