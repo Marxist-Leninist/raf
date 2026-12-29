@@ -454,7 +454,8 @@ pub struct Float2 {
 ///
 /// # Safety
 ///
-/// Each pointer leads to `n` aligned elements in the device's memory, and outputs do not alias inputs.
+/// Each pointer leads to `n` aligned elements in the device's memory; each output range is exclusively writable,
+/// mutually disjoint from the other output ranges, and does not overlap any input range.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vec_aggregates(
     f4_in: *const Float4,
