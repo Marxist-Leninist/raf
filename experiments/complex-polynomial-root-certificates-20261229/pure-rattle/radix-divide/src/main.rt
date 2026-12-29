@@ -1,0 +1,36 @@
+#![targets("x86_64-linux")]
+#![dialect(Rattle)]
+// Adapted from Rattle Preview 4 core arbitrary-length division (Apache-2.0).
+#[total]
+pub fn divide(limbs:&mut [u64],divisor:u64)->u128
+ requires {specs.limbs.AreLimbs limbs.old × (0 < divisor)}
+ ensures exact {specs.limbs.number limbs.new * divisor + result ≡ specs.limbs.number limbs.old}
+ ensures remainder {result < divisor}
+ ensures room {specs.limbs.Replaces limbs.old limbs.new}
+{
+ let (mut index,mut rest):(usize,u128)=(limbs.len(),0);
+ while index>0 {
+  index-=1;
+  let wide=rest * 0x1_0000_0000_0000_0000u128 + limbs[index] as u128;
+  limbs[index]=((wide / divisor as u128) % 0x1_0000_0000_0000_0000u128) as u64;
+  rest=wide % divisor as u128;
+ }
+ rest
+}
+fn main()->u8 {
+ let mut words=[u64::MAX,1u64];
+ let divisor=core::hint::black_box(2u64);
+ let rest=divide(&mut words,divisor);
+ if words[0]==u64::MAX && words[1]==0 && rest==1 {42}else{1}
+}
+#[test]
+fn divide_two_words() {
+ let mut words=[u64::MAX,1];
+ assert_eq!(divide(&mut words,2),1);
+ assert_eq!(words,[u64::MAX,0]);
+}
+#[test]
+fn divide_empty() {
+ let mut words:[u64;0]=[];
+ assert_eq!(divide(&mut words,1),0);
+}

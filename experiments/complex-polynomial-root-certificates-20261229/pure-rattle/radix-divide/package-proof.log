@@ -1,0 +1,10 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving radix_slice v0.1.0 (.)
+     Proving the program `radix_slice` as a whole
+note: the address space has no room for O3's tables, so the library isn't optimized, and the executable differs from one built with more room
+        Note `cargo-rattle status` will not count this proof: the folder of records ($XDG_CACHE_HOME) cannot be made: Read-only file system
+      Proved `radix_slice` (5 steps, 31.3s)
+        Made the proved program package-proof/prove/bin/radix_slice
+note: this proof is for no features (another feature set is another program).
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.
+note: `prove` ran no tests, and this package has 2 `#[test]` functions: a test that fails need not stop a proof. Run them with `cargo-rattle test`.

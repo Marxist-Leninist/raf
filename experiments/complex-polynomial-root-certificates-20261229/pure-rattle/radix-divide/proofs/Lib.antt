@@ -1,0 +1,34 @@
+pub mod LimbFacts
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.radix_slice.crate.needs use divide-loop-index-init-goal, divide-loop-index-preserved-goal, divide-returns-clause-exact-goal
+from Rattle.radix_slice.crate.proofs.LimbFacts use found, divides_on, IsDividing, value_below-zero, limb_weight-zero
+from native.Nat use div-add-mod, mod-lt
+from std.Path use refl, subst, ap, ◌∙◌
+from Prim.Native.Nat use ◌+◌, ◌/◌, ◌%◌, ◌*◌
+pub divide-loop-index-init {𝓁} : divide-loop-index-init-goal {𝓁}
+divide-loop-index-init it =
+  ((it.requires.0, refl), (omega, it.requires.1), rw it.len.ensures.value (omega only))
+pub divide-loop-index-preserved {𝓁} : divide-loop-index-preserved-goal {𝓁}
+divide-loop-index-preserved it =
+  let now = it.loop-index in
+  let known =
+    subst (λ i. IsDividing it.args.limbs.old now.limbs i now.rest it.args.divisor) {x = now.index}
+      {y = it.index.result + 1} omega now.invariant in
+  rw it.rest.is (
+    divides_on it.args.limbs.old now.limbs it.index.result now.rest it.args.divisor
+      (it.wide.result / it.args.divisor) (it.wide.result % it.args.divisor) omega
+      (mod-lt it.wide.result it.requires.1)
+      (rw (found now.limbs it.index.result it.element-limbs.is)
+        (div-add-mod it.wide.result it.args.divisor ∙ it.wide.is))
+      known)
+pub divide-returns-clause-exact {𝓁} : divide-returns-clause-exact-goal {𝓁}
+divide-returns-clause-exact it =
+  let now = it.loop-index in
+  let (room, (_, small), h) =
+    subst (λ i. IsDividing it.args.limbs.old now.limbs i now.rest it.args.divisor)
+      {x = now.index} {y = 0} omega now.invariant in
+  rw it.end-limbs (omega only (h, value_below-zero now.limbs,
+    ap (λ n. n * it.args.divisor) (value_below-zero now.limbs),
+    ap (λ n. now.rest * n) limb_weight-zero))

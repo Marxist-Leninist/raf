@@ -1,0 +1,12 @@
+    Checking the proof kit of <WORKSPACE>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux
+     Proving radix_slice v0.1.0 (.)
+error: record `Rattle.radix_slice.crate.needs.divide-known-6` has no field `rest`
+  --> proofs/Lib.antt:19:8
+   |
+19 |   rw it.rest.is (
+   |        ^^^^^
+      the fields that can be named here are `at-cast-wide`, `wide`, `at-overflow_mul-wide`, `element-limbs`, `ranges-limbs`, `at-overflow_sub-index`, `index`, `before`, `loop-index-test`, `ranges-loop-index`, `at-loop-index-init`, `loop-index`, `this-call`, `args`, `requires`, `target`, `target-width`, `wide_words`, `ranges`, `len`
+
+found 1 error
+error: the proof of `radix_slice` with its tests failed, so nothing is proved
+help: change the code, its contract or proofs/, then run `cargo-rattle prove` again
