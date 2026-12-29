@@ -1,0 +1,322 @@
+{
+  "schema": 1,
+  "date_utc": "2026-12-29T18:01:00Z",
+  "branch": "experiments/noprop-recurrent-denoiser-20261229",
+  "base_commit": "4d99307108003cb7592616b39e2cde38b4b765de",
+  "emitter_build": {
+    "host": "geth",
+    "source_tree": "Marxist-Leninist/raf@4d99307108003cb7592616b39e2cde38b4b765de (includes 8-line FP32 EX2 builtin in rattle/compiler/backend/ptx/src/builtins.rt)",
+    "seed_compiler": "rattle v0.1.0-preview.4 (x86_64-linux)",
+    "emit_ptx_bytes": 3981568,
+    "emit_ptx_sha256": "fa2b3ebbbb52d961c7287a20fed06bc6f5678d8863170dc37717b32cb86f1052",
+    "rattle_bodies_sha256": "4dc854da6e55a99b4ee4c0ca24ed1d954c5b0ea746f33e5a8beb97e38cea62c3"
+  },
+  "ptx_emission_and_abi_controls": {
+    "good_ex2": {
+      "ok": true,
+      "ptx_bytes": 438,
+      "ptx_sha256": "16505b318399f348896dbe3c5a44994b9d5e89649417f9140b6a1f8c6dc65049",
+      "emitted_instruction": "ex2.approx.f32 %f1, %f0;"
+    },
+    "negative_abi_controls_rejected": {
+      "wrong-ex2-arg": "rejected (exit != 0): error: the kernel `ex2_kernel` can't be compiled to PTX: it declares `rattle_gpu_ex2_approx_f32` with types other than its own",
+      "wrong-ex2-arity": "rejected (exit != 0): error: the kernel `ex2_kernel` can't be compiled to PTX: it declares `rattle_gpu_ex2_approx_f32` with types other than its own",
+      "wrong-ex2-result": "rejected (exit != 0): error: the kernel `ex2_kernel` can't be compiled to PTX: it declares `rattle_gpu_ex2_approx_f32` with types other than its own"
+    },
+    "raf_dblock_ce_mse_grad_f32": {
+      "ok": true,
+      "ptx_bytes": 5523,
+      "ptx_sha256": "41b0638fae20ae7cef94839c9271c18dd256aad0036b8b116a4e320df8fca7f9",
+      "ptx_version": "8.0",
+      "ptx_target": "sm_70",
+      "ex2_approx_f32_count": 2,
+      "div_rn_f32_count": 1
+    }
+  },
+  "ptxas_sm75_gtx1650": {
+    "host": "vast:67907896 (NVIDIA GeForce GTX 1650, sm_75, driver 595.91.07)",
+    "good_ex2": {
+      "ok": true,
+      "cubin_bytes": 3112,
+      "registers": 5,
+      "stack_bytes": 0,
+      "spill_bytes": 0,
+      "mufu_ex2_instructions": 1
+    },
+    "raf_dblock_ce_mse_grad_f32": {
+      "ok": true,
+      "cubin_bytes": 7592,
+      "registers": 26,
+      "stack_bytes": 0,
+      "spill_bytes": 0,
+      "mufu_ex2_instructions": 2
+    },
+    "live_ctx_note": "Skipped live CUDA context creation on vast:67907896 (CUDA_ERROR_OUT_OF_MEMORY=2: resident llama-server held 3684/4096 MiB VRAM); executed live on NVIDIA Jetson AGX Orin sm_87 instead without disturbing llama-server."
+  },
+  "live_gpu_execution_orin_sm87": {
+    "host": "jetson-agx-orin",
+    "good_ex2_ptx_sha256": "16505b318399f348896dbe3c5a44994b9d5e89649417f9140b6a1f8c6dc65049",
+    "raf_dblock_ce_mse_grad_f32_ptx_sha256": "41b0638fae20ae7cef94839c9271c18dd256aad0036b8b116a4e320df8fca7f9",
+    "ptxas_sm87": {
+      "good_ex2": {
+        "ok": true,
+        "cubin_bytes": 3624,
+        "cubin_sha256": "6924d53a59ed7b0e67af59706eb46dd7a4f967f4b868afd72c6e909bdcd496c2",
+        "mufu_ex2_instructions": 1,
+        "ptxas_verbose": "ptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function 'ex2_kernel' for 'sm_87'\nptxas info    : Function properties for ex2_kernel\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 10 registers, used 0 barriers, 368 bytes cmem[0]\nptxas info    : Compile time = 2.891 ms"
+      },
+      "raf_dblock_ce_mse_grad_f32": {
+        "ok": true,
+        "cubin_bytes": 7976,
+        "cubin_sha256": "3cbd04f64e38bc5d4b126a4ffda78e05a4c5f062d9dcb2c04252eaaeba07c97b",
+        "mufu_ex2_instructions": 2,
+        "ptxas_verbose": "ptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function 'raf_dblock_ce_mse_grad_f32' for 'sm_87'\nptxas info    : Function properties for raf_dblock_ce_mse_grad_f32\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 24 registers, used 0 barriers, 392 bytes cmem[0]\nptxas info    : Compile time = 17.365 ms"
+      }
+    },
+    "device": {
+      "name": "Orin",
+      "compute_capability": "8.7",
+      "cuda_driver_version": 13020
+    },
+    "good_ex2_hw": {
+      "cases": 12,
+      "max_rel_err": 1.0140796812594653e-07,
+      "all_ok": true,
+      "rows": [
+        {
+          "x": 0.0,
+          "gpu": 1.0,
+          "fp64_ref": 1.0,
+          "rel_err": 0.0
+        },
+        {
+          "x": 1.0,
+          "gpu": 2.0,
+          "fp64_ref": 2.0,
+          "rel_err": 0.0
+        },
+        {
+          "x": -1.0,
+          "gpu": 0.5,
+          "fp64_ref": 0.5,
+          "rel_err": 0.0
+        },
+        {
+          "x": 2.0,
+          "gpu": 4.0,
+          "fp64_ref": 4.0,
+          "rel_err": 0.0
+        },
+        {
+          "x": -2.0,
+          "gpu": 0.25,
+          "fp64_ref": 0.25,
+          "rel_err": 0.0
+        },
+        {
+          "x": 0.5,
+          "gpu": 1.4142135381698608,
+          "fp64_ref": 1.4142135623730951,
+          "rel_err": 1.7114271104158468e-08
+        },
+        {
+          "x": -0.5,
+          "gpu": 0.7071067094802856,
+          "fp64_ref": 0.7071067811865476,
+          "rel_err": 1.0140796812594653e-07
+        },
+        {
+          "x": 3.25,
+          "gpu": 9.513657569885254,
+          "fp64_ref": 9.513656920021768,
+          "rel_err": 6.830848444023818e-08
+        },
+        {
+          "x": -10.5,
+          "gpu": 0.0006905338959768414,
+          "fp64_ref": 0.0006905339660024879,
+          "rel_err": 1.0140796812594653e-07
+        },
+        {
+          "x": -46.16624069213867,
+          "gpu": 1.2664170859449757e-14,
+          "fp64_ref": 1.2664170959128853e-14,
+          "rel_err": 7.87095313389343e-09
+        },
+        {
+          "x": -46.0,
+          "gpu": 1.4210854715202004e-14,
+          "fp64_ref": 1.4210854715202004e-14,
+          "rel_err": 0.0
+        },
+        {
+          "x": 10.0,
+          "gpu": 1024.0,
+          "fp64_ref": 1024.0,
+          "rel_err": 0.0
+        }
+      ]
+    },
+    "ce_mse_hw_parity": {
+      "shapes_tested": 7,
+      "total_cells_verified": 1328159,
+      "global_max_abs_err_vs_fp64": 1.1377672426426955e-07,
+      "global_max_row_grad_sum_abs": 4.502262506256294e-06,
+      "results": [
+        {
+          "rows": 1,
+          "width": 1,
+          "cells": 1,
+          "status_all_1": true,
+          "max_abs_err_vs_fp64": 0.0,
+          "mean_abs_err_vs_fp64": 0.0,
+          "max_row_grad_sum_abs": 0.0,
+          "gpu_kernel_ms_shared_load": 0.0104,
+          "cpu_numpy_f32_ms": 0.0868
+        },
+        {
+          "rows": 1,
+          "width": 2,
+          "cells": 2,
+          "status_all_1": true,
+          "max_abs_err_vs_fp64": 9.507107601169906e-08,
+          "mean_abs_err_vs_fp64": 5.960464483090178e-08,
+          "max_row_grad_sum_abs": 1.1920928955078125e-07,
+          "gpu_kernel_ms_shared_load": 0.0104,
+          "cpu_numpy_f32_ms": 0.0773
+        },
+        {
+          "rows": 4,
+          "width": 7,
+          "cells": 28,
+          "status_all_1": true,
+          "max_abs_err_vs_fp64": 7.055243655962329e-08,
+          "mean_abs_err_vs_fp64": 8.732167346346488e-09,
+          "max_row_grad_sum_abs": 5.960464477539063e-08,
+          "gpu_kernel_ms_shared_load": 0.0127,
+          "cpu_numpy_f32_ms": 0.103
+        },
+        {
+          "rows": 16,
+          "width": 64,
+          "cells": 1024,
+          "status_all_1": true,
+          "max_abs_err_vs_fp64": 1.1377672426426955e-07,
+          "mean_abs_err_vs_fp64": 1.6879665093446052e-09,
+          "max_row_grad_sum_abs": 1.57155328306402e-07,
+          "gpu_kernel_ms_shared_load": 0.0329,
+          "cpu_numpy_f32_ms": 0.0991
+        },
+        {
+          "rows": 64,
+          "width": 256,
+          "cells": 16384,
+          "status_all_1": true,
+          "max_abs_err_vs_fp64": 8.444183308142783e-08,
+          "mean_abs_err_vs_fp64": 8.436193655479994e-10,
+          "max_row_grad_sum_abs": 6.377171596350095e-07,
+          "gpu_kernel_ms_shared_load": 0.1052,
+          "cpu_numpy_f32_ms": 0.3213
+        },
+        {
+          "rows": 256,
+          "width": 1024,
+          "cells": 262144,
+          "status_all_1": true,
+          "max_abs_err_vs_fp64": 8.121224559509699e-08,
+          "mean_abs_err_vs_fp64": 6.238147038763428e-10,
+          "max_row_grad_sum_abs": 1.5415662981688172e-06,
+          "gpu_kernel_ms_shared_load": 0.4561,
+          "cpu_numpy_f32_ms": 3.2981
+        },
+        {
+          "rows": 256,
+          "width": 4096,
+          "cells": 1048576,
+          "status_all_1": true,
+          "max_abs_err_vs_fp64": 8.382552940666699e-08,
+          "mean_abs_err_vs_fp64": 6.433064159166221e-10,
+          "max_row_grad_sum_abs": 4.502262506256294e-06,
+          "gpu_kernel_ms_shared_load": 7.7491,
+          "cpu_numpy_f32_ms": 13.8559
+        }
+      ]
+    },
+    "ce_mse_hw_guards": [
+      {
+        "case": "width_zero",
+        "expected_status": 2,
+        "got": [
+          2,
+          2
+        ],
+        "grad_untouched": true
+      },
+      {
+        "case": "width_gt_4096",
+        "expected_status": 2,
+        "got": [
+          2,
+          2
+        ],
+        "grad_untouched": true
+      },
+      {
+        "case": "target_oob",
+        "expected_status": 3,
+        "got": [
+          3,
+          3
+        ],
+        "grad_untouched": true
+      },
+      {
+        "case": "nan_inf_oob_mixed_with_valid",
+        "expected_status": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          1
+        ],
+        "got": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          1
+        ],
+        "bad_rows_grad_untouched": true
+      },
+      {
+        "case": "rows_zero",
+        "expected_status": 255,
+        "got": [
+          255,
+          255
+        ],
+        "grad_untouched": true
+      },
+      {
+        "case": "rows_gt_256",
+        "expected_status": 255,
+        "got": [
+          255,
+          255
+        ],
+        "grad_untouched": true
+      },
+      {
+        "case": "block_x_4_tid_guard",
+        "expected_status": 1,
+        "all_ok": true
+      }
+    ]
+  },
+  "honesty_notes": [
+    "PTX lowering and emit_ptx are unproved by Rattle's theorem checker (same boundary as compiler/cli/emit_ptx).",
+    "Jetson AGX Orin kernel latencies were measured while Jetson GPU was under concurrent 700M training load (not an isolated peak-throughput benchmark), and raf_dblock_ce_mse_grad_f32 intentionally launches block=(1,1,1) (one thread per row, 0 dynamic shared memory, 0 scratch/one-hot buffer)."
+  ]
+}

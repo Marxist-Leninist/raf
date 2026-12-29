@@ -1,0 +1,22 @@
+//
+// Written by rattle's emit_ptx. No theorem covers this code.
+//
+.version 8.0
+.target sm_70
+.address_size 64
+
+.visible .entry ex2_kernel(
+    .param .u64 ex2_kernel_param_0,
+    .param .u64 ex2_kernel_param_1
+)
+{
+    .reg .u64 %rd<2>;
+    .reg .f32 %f<2>;
+
+    ld.param.u64 %rd0, [ex2_kernel_param_0];
+    ld.param.u64 %rd1, [ex2_kernel_param_1];
+    ld.f32 %f0, [%rd0];
+    ex2.approx.f32 %f1, %f0;
+    st.f32 [%rd1], %f1;
+    ret;
+}

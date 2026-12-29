@@ -1,0 +1,1 @@
+error: the kernel `ex2_kernel` can't be compiled to PTX: it declares `rattle_gpu_ex2_approx_f32` with types other than its own
