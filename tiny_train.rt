@@ -1,0 +1,61 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rattle)]
+use std::io;
+
+fn scalar(bytes: &[u8], i: usize) -> f32 {
+    f32::from_bits(u32::from_le_bytes([bytes[i],bytes[i+1],bytes[i+2],bytes[i+3]]))
+}
+fn put(out:&mut [u8], i:usize, x:f32) {
+    let a=x.to_bits().to_le_bytes();
+    out[i]=a[0];out[i+1]=a[1];out[i+2]=a[2];out[i+3]=a[3];
+}
+#[unconfined]
+fn main()->u8 {
+    // Frame: mode, 4 signed int8 features, 4 f32 weight words, 1 f32 target.
+    let mut frame=[0u8;25];
+    let mut n=0usize;
+    while n<25 {
+        let got=match io::read(0,&mut frame[n..]) {Ok(g)=>g,Err(_)=>return 2};
+        if got==0 || got>25-n {return 2;}
+        n=n+got;
+    }
+    let mut extra=[0u8;1];
+    match io::read(0,&mut extra) {Ok(0)=>{},_=>return 2};
+    if frame[0]>1u8 {return 2;}
+    let mut x=[0.0f32;4];
+    let mut w=[0.0f32;4];
+    let mut k=0usize;
+    while k<4 {
+        let b=frame[1+k] as i32;
+        let signed=if b<128i32 {b} else {b-256i32};
+        if signed< -16i32 || signed>16i32 {return 2;}
+        x[k]=(signed as f32)*0.0625f32;
+        w[k]=scalar(&frame,5+k*4);
+        if !(w[k]>= -16.0f32 && w[k]<=16.0f32) {return 2;}
+        k=k+1;
+    }
+    let y=scalar(&frame,21);
+    if !(y>= -1.0f32 && y<=1.0f32) {return 2;}
+    let p=(w[0]*x[0]+w[1]*x[1])+w[2]*x[2]+w[3]*x[3];
+    let err=p-y;
+    if frame[0]==1u8 {
+        k=0;
+        while k<4 {
+            w[k]=w[k]-(err*x[k])*0.0625f32;
+            if !(w[k]>= -16.0f32 && w[k]<=16.0f32) {return 2;}
+            k=k+1;
+        }
+    }
+    let mut out=[0u8;20];
+    put(&mut out,0,p);
+    k=0;
+    while k<4 {put(&mut out,4+k*4,w[k]);k=k+1;}
+    let mut sent=0usize;
+    while sent<20 {
+        let got=match io::write(1,&out[sent..]) {Ok(g)=>g,Err(_)=>return 3};
+        if got==0 || got>20-sent {return 3;}
+        sent=sent+got;
+    }
+    0
+}

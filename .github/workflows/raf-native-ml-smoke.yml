@@ -1,0 +1,85 @@
+name: RAF numerical host compatibility
+on:
+  push:
+    branches: [experiments/macos-arm-ml-smoke-20261230]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  parity:
+    name: Native ${{ matrix.target }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: macos-15
+            target: macos
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record host
+        run: |
+          uname -sm
+          if [[ "${{ matrix.target }}" == macos ]]; then
+            test "$(uname -m)" = arm64
+            sw_vers
+            sysctl -n machdep.cpu.brand_string hw.memsize
+          else
+            test "$(uname -m)" = x86_64
+          fi
+          python3 --version
+      - name: Verify and unpack pinned Linux package
+        if: matrix.target == 'linux'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error --max-time 180 --max-filesize 400000000 \
+            https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.4/rattle-x86_64-linux.tar.xz -o linux.tar.xz
+          echo '28c8ecdd1abdf68c17d87b962b176458b3c00cf6e19b6eb7bab692b1baa77ef8  linux.tar.xz' | sha256sum -c -
+          tar -xJf linux.tar.xz
+          echo '92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570  rattle-x86_64-linux/rattle' | sha256sum -c -
+          echo "RATTLE_PACKAGE=$RUNNER_TEMP/rattle-x86_64-linux" >> "$GITHUB_ENV"
+      - name: Verify and unpack pinned upstream Mac CI package
+        if: matrix.target == 'macos'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          # Public upstream artifact from successful native archive test, no personal token.
+          curl --fail --location --silent --show-error --max-time 90 --max-filesize 50000000 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/rattle-foundation/rattle/actions/artifacts/18128729452/zip -o mac.zip
+          echo 'f832bc432804174c55afab18fd049a867886c732a0ee70e0c8c42cc0b9caa35e  mac.zip' | shasum -a 256 -c -
+          unzip -jo mac.zip rattle-aarch64-macos.tar.gz -d .
+          echo 'f8c15e727912e82982328bfe8207dfac9182e3d20cc7a80b336e7343b2d21156  rattle-aarch64-macos.tar.gz' | shasum -a 256 -c -
+          tar -xzf rattle-aarch64-macos.tar.gz
+          codesign --verify --verbose=2 rattle-aarch64-macos/rattle
+          echo "RATTLE_PACKAGE=$RUNNER_TEMP/rattle-aarch64-macos" >> "$GITHUB_ENV"
+      - name: Build real Rattle binary and run independent external oracle
+        run: |
+          set -euo pipefail
+          "$RATTLE_PACKAGE/rattle" --version
+          if [[ "${{ matrix.target }}" == linux ]]; then
+            bash "$RATTLE_PACKAGE/build.sh" "$PWD/tiny_train.rt" "$RUNNER_TEMP/tiny_train" --baseline --threads 1
+          else
+            bash "$RATTLE_PACKAGE/build.sh" "$PWD/tiny_train.rt" "$RUNNER_TEMP/tiny_train"
+          fi
+          python3 -B oracle.py "$RUNNER_TEMP/tiny_train" "${{ matrix.target }}" | tee "$RUNNER_TEMP/receipt.json"
+          python3 -B -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["trace_sha256"]=="5d079500de493b983ff5700119b389797ad3b1e5f25bce0c4eae5ccc4641effa"' "$RUNNER_TEMP/receipt.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: receipt-${{ matrix.target }}
+          path: ${{ runner.temp }}/receipt.json
+          retention-days: 7
+          if-no-files-found: error
