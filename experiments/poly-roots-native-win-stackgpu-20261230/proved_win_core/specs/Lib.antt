@@ -1,0 +1,102 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Formal specifications for radix-2^64 limb arithmetic, sign and determinant
+-- algebra, half-open positive-ray winding numbers, shared-edge cancellation,
+-- convex zero-exclusion, polynomial certificate degree conservation, and
+-- bounded 62-bit GPU contour-winding & Horner fail-closed domain guards.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, leb, length, ltb, true, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌,
+    ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+-- Sign encoding: 0 = zero, 1 = negative, 2 = positive.
+abbrev pub spec_sign_neg : ℕ → ℕ
+spec_sign_neg s = cond (eqb s 1) 2 (cond (eqb s 2) 1 0)
+
+abbrev pub spec_product_sign : ℕ → ℕ → ℕ
+spec_product_sign a b =
+    cond (eqb a 0) 0 (cond (eqb b 0) 0 (cond (eqb a b) 2 1))
+
+-- Exact sign of A - B given signs sa, sb in {0, 1, 2} and exact magnitude
+-- comparison mag_cmp in {0: |A| == |B|, 1: |A| < |B|, 2: |A| > |B|}.
+abbrev pub spec_diff_sign : ℕ → ℕ → ℕ → ℕ
+spec_diff_sign sa sb mag_cmp =
+    cond (eqb sa sb)
+      (cond (eqb sa 0) 0
+        (cond (eqb mag_cmp 0) 0
+          (cond (eqb sa 2)
+            (cond (eqb mag_cmp 1) 1 2)
+            (cond (eqb mag_cmp 1) 2 1))))
+      (cond (eqb sa 1) 1
+        (cond (eqb sb 1) 2
+          (cond (eqb sa 2) 2 1)))
+
+-- Exact sign of 2x2 determinant (ax * by) - (ay * bx).
+abbrev pub spec_det_sign : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+spec_det_sign s_ax s_by s_ay s_bx mag_cmp =
+    spec_diff_sign (spec_product_sign s_ax s_by) (spec_product_sign s_ay s_bx) mag_cmp
+
+-- Exact unsigned 128-bit magnitude comparison encoded as 0: ==, 1: <, 2: >.
+abbrev pub spec_cmp_u128 : ℕ → ℕ → ℕ
+spec_cmp_u128 a b = cond (ltb a b) 1 (cond (ltb b a) 2 0)
+
+-- Half-open positive real ray crossing rule:
+--   1 = upward crossing   (y0 <= 0 < y1 and det > 0)
+--   2 = downward crossing (y1 <= 0 < y0 and det < 0)
+--   0 = no crossing
+abbrev pub spec_ray_code : ℕ → ℕ → ℕ → ℕ
+spec_ray_code y0 y1 det =
+    cond (leb y0 1)
+      (cond (eqb y1 2) (cond (eqb det 2) 1 0) 0)
+      (cond (eqb y0 2)
+        (cond (leb y1 1) (cond (eqb det 1) 2 0) 0)
+        0)
+
+abbrev pub flip_ray_code : ℕ → ℕ
+flip_ray_code c = cond (eqb c 1) 2 (cond (eqb c 2) 1 0)
+
+abbrev pub count_up : List ℕ → ℕ
+count_up [] = 0
+count_up (x ∷ xs) = cond (eqb x 1) 1 0 + count_up xs
+
+abbrev pub count_down : List ℕ → ℕ
+count_down [] = 0
+count_down (x ∷ xs) = cond (eqb x 2) 1 0 + count_down xs
+
+abbrev pub flip_codes : List ℕ → List ℕ
+flip_codes [] = []
+flip_codes (x ∷ xs) = flip_ray_code x ∷ flip_codes xs
+
+abbrev pub spec_box_excludes_zero : ℕ → ℕ → ℕ → ℕ → ℕ
+spec_box_excludes_zero re_lo re_hi im_lo im_hi =
+    cond (eqb re_lo 2) 1
+      (cond (eqb re_hi 1) 1
+        (cond (eqb im_lo 2) 1
+          (cond (eqb im_hi 1) 1 0)))
+
+abbrev pub all_one : List ℕ → ℕ
+all_one [] = 1
+all_one (x ∷ xs) = cond (eqb x 1) (all_one xs) 0
+
+abbrev pub spec_rect_disjoint : ℕ → ℕ → ℕ
+spec_rect_disjoint x_sep y_sep = cond (eqb x_sep 1) 1 (cond (eqb y_sep 1) 1 0)
+
+abbrev pub rev_codes : List ℕ → List ℕ
+rev_codes [] = []
+rev_codes (x ∷ xs) = rev_codes xs ++ (x ∷ [])
+
+-- Fail-closed bounded GPU status taxonomy:
+--   1 = OK (verified on GPU), 2 = FALLBACK_CPU (out of 62-bit domain),
+--   3 = ZERO_NOT_EXCLUDED, 4 = INVALID (malformed sign/input code).
+abbrev pub spec_gpu_edge_status : ℕ → ℕ → ℕ → ℕ
+spec_gpu_edge_status signs_ok in_domain zero_excl =
+    cond (eqb signs_ok 1)
+      (cond (eqb in_domain 1)
+        (cond (eqb zero_excl 1) 1 3)
+        2)
+      4
+
+abbrev pub spec_gpu_delta : ℕ → ℕ → ℕ
+spec_gpu_delta status ray_c = cond (eqb status 1) ray_c 0

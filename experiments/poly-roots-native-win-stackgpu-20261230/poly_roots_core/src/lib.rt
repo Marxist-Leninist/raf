@@ -1,0 +1,614 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure `#![dialect(Rattle)]` (0 unsafe, 0 axioms) exact arbitrary-precision
+//! complex polynomial root solver, verifier, and bounded-GPU edge preparation
+//! library for native Windows CPU + `stack/gpu` execution.
+
+#![dialect(Rattle)]
+#![targets("x86_64-linux", "x86_64-windows")]
+
+mod bigint;
+mod json;
+mod poly;
+mod proved_core;
+mod solver;
+
+use bigint::{Gaussian, Nat, Rat};
+use json::{
+    decode_solve_input, decode_verify_input, format_certificate_output, format_unsupported,
+    format_verified, parse_json,
+};
+use poly::{enclosure, segment_ray_code, Poly};
+use proved_core::{
+    add_carry, all_segments_exclude_zero, box_excludes_zero_signs, cert_degree_step,
+    det_sign_from_cross, diff_sign_ordered, div_limb, mul_add, net_winding, product_sign,
+    ray_crossing_code, rect_disjoint_flags, shr1_limb, sign_neg, sub_borrow, winding_counts_slice,
+};
+use solver::{edge_point, isolate, rect_disjoint, verify, RectBox};
+
+const MAX_GPU_COORD_ABS: u64 = 4611686018427387903u64; // 2^62 - 1
+
+/// One contour edge prepared for native Windows `stack/gpu` RTX verification.
+#[derive(Clone, Drop)]
+pub struct PreparedEdge {
+    pub x0: i64,
+    pub y0: i64,
+    pub x1: i64,
+    pub y1: i64,
+    /// Bits 0..7: enclosure sign codes (re_lo, re_hi, im_lo, im_hi in PR #1216 encoding);
+    /// Bit 8: host_domain_ok (1 if all 4 scaled coords fit in |v| <= 2^62 - 1).
+    pub box_flags: u32,
+    pub contour_idx: usize,
+    pub host_domain_ok: bool,
+    /// Exact arbitrary-precision CPU fallback (populated when `!host_domain_ok`,
+    /// or evaluated cleanly via bigint when GPU reports STATUS_FALLBACK_CPU).
+    pub cpu_fallback_excl: u32,
+    pub cpu_fallback_code: u32,
+}
+
+/// Result of exact algebraic certificate validation + contour edge extraction.
+#[derive(Clone, Drop)]
+pub struct PreparedCert {
+    pub algebra_ok: bool,
+    pub total_contours: usize,
+    pub edges: Vec<PreparedEdge>,
+}
+
+fn nat_lcm(a: &Nat, b: &Nat) -> Nat {
+    if a.is_zero() || b.is_zero() {
+        return Nat::one();
+    }
+    let g = Nat::gcd(a.clone(), b.clone());
+    match a.div_rem(&g) {
+        Some((q, _)) => q.mul(b),
+        None => a.mul(b),
+    }
+}
+
+fn try_scale_rat_i64(r: &Rat, common_d: &Nat) -> Option<i64> {
+    let (scale, rem) = common_d.div_rem(&r.d)?;
+    if !rem.is_zero() {
+        return None;
+    }
+    let mag = r.n.mag.mul(&scale);
+    if mag.is_zero() {
+        return Some(0i64);
+    }
+    if mag.v.len() != 1 {
+        return None;
+    }
+    let limb = mag.limb(0);
+    if limb > MAX_GPU_COORD_ABS {
+        return None;
+    }
+    let v = limb as i64;
+    if r.n.neg { Some(-v) } else { Some(v) }
+}
+
+fn try_scale_edge_i64(za: &Gaussian, zb: &Gaussian) -> Option<(i64, i64, i64, i64)> {
+    let d1 = nat_lcm(&za.re.d, &za.im.d);
+    let d2 = nat_lcm(&zb.re.d, &zb.im.d);
+    let d = nat_lcm(&d1, &d2);
+    let x0 = try_scale_rat_i64(&za.re, &d)?;
+    let y0 = try_scale_rat_i64(&za.im, &d)?;
+    let x1 = try_scale_rat_i64(&zb.re, &d)?;
+    let y1 = try_scale_rat_i64(&zb.im, &d)?;
+    Some((x0, y0, x1, y1))
+}
+
+fn collect_contour_edges(
+    p: &Poly,
+    rbox: &RectBox,
+    edges: &[Vec<Rat>],
+    contour_idx: usize,
+    max_segments: u64,
+    out: &mut Vec<PreparedEdge>,
+) -> bool {
+    if edges.len() != 4 {
+        return false;
+    }
+    let cs = rbox.corners();
+    let mut total_segs: u64 = 0;
+    let mut side: usize = 0;
+    while side < 4 {
+        let a = match cs.get(side) {
+            Some(v) => v,
+            None => return false,
+        };
+        let next_side = match side.checked_add(1) {
+            Some(v) => v,
+            None => return false,
+        };
+        let b = match cs.get(next_side) {
+            Some(v) => v,
+            None => return false,
+        };
+        let ts = match edges.get(side) {
+            Some(v) => v,
+            None => return false,
+        };
+        if ts.len() < 2 {
+            return false;
+        }
+        let first = match ts.get(0) {
+            Some(v) => v,
+            None => return false,
+        };
+        let last = match ts.get(ts.len() - 1) {
+            Some(v) => v,
+            None => return false,
+        };
+        if !first.is_zero() || !last.is_one() {
+            return false;
+        }
+        let segs_this = (ts.len() - 1) as u64;
+        total_segs = match total_segs.checked_add(segs_this) {
+            Some(v) => v,
+            None => return false,
+        };
+        if total_segs > max_segments {
+            return false;
+        }
+        let mut i: usize = 0;
+        let lim = ts.len() - 1;
+        while i < lim {
+            let t = match ts.get(i) {
+                Some(v) => v,
+                None => return false,
+            };
+            let next_i = match i.checked_add(1) {
+                Some(v) => v,
+                None => return false,
+            };
+            let u = match ts.get(next_i) {
+                Some(v) => v,
+                None => return false,
+            };
+            if t.lt(&Rat::zero()) || !t.lt(u) || u.gt(&Rat::one()) {
+                return false;
+            }
+            let x = edge_point(a, b, t);
+            let y = edge_point(a, b, u);
+            let enc = match enclosure(p, &x, &y) {
+                Some(v) => v,
+                None => return false,
+            };
+            let s_re_lo = enc.re.lo.sign_code() as u32;
+            let s_re_hi = enc.re.hi.sign_code() as u32;
+            let s_im_lo = enc.im.lo.sign_code() as u32;
+            let s_im_hi = enc.im.hi.sign_code() as u32;
+
+            let za = p.eval_at(&x);
+            let zb = p.eval_at(&y);
+            match try_scale_edge_i64(&za, &zb) {
+                Some((x0, y0, x1, y1)) => {
+                    let flags = (s_re_lo & 3u32)
+                        | ((s_re_hi & 3u32) << 2)
+                        | ((s_im_lo & 3u32) << 4)
+                        | ((s_im_hi & 3u32) << 6)
+                        | (1u32 << 8);
+                    out.push(PreparedEdge {
+                        x0,
+                        y0,
+                        x1,
+                        y1,
+                        box_flags: flags,
+                        contour_idx,
+                        host_domain_ok: true,
+                        cpu_fallback_excl: 0u32,
+                        cpu_fallback_code: 0u32,
+                    });
+                }
+                None => {
+                    // Out of 62-bit GPU domain: pass host_domain_ok=0 to GPU so RTX
+                    // explicitly emits STATUS_FALLBACK_CPU (2), and carry exact bigint
+                    // arbitrary-precision CPU fallback verdict.
+                    let flags = (s_re_lo & 3u32)
+                        | ((s_re_hi & 3u32) << 2)
+                        | ((s_im_lo & 3u32) << 4)
+                        | ((s_im_hi & 3u32) << 6);
+                    let excl = enc.excludes_zero_flag() as u32;
+                    let code = segment_ray_code(&za, &zb) as u32;
+                    out.push(PreparedEdge {
+                        x0: 0i64,
+                        y0: 0i64,
+                        x1: 0i64,
+                        y1: 0i64,
+                        box_flags: flags,
+                        contour_idx,
+                        host_domain_ok: false,
+                        cpu_fallback_excl: excl,
+                        cpu_fallback_code: code,
+                    });
+                }
+            }
+            i = next_i;
+        }
+        side = next_side;
+    }
+    true
+}
+
+/// Validates ALL exact algebraic certificate obligations (schema, factors,
+/// square-free, pairwise coprime, exact product == monic(p), strict Cauchy
+/// bound, box bounds/width/height, pairwise open-interior disjointness, factor
+/// degree/multiplicity conservation) and extracts all contour edges for GPU
+/// verification with exact arbitrary-precision CPU fallback.
+pub fn prepare_verify_for_gpu(input_bytes: &[u8]) -> PreparedCert {
+    let invalid = PreparedCert {
+        algebra_ok: false,
+        total_contours: 0,
+        edges: Vec::new(),
+    };
+    let parsed = match parse_json(input_bytes) {
+        Some(j) => j,
+        None => return invalid,
+    };
+    let (raw_coeffs, cert) = match decode_verify_input(&parsed) {
+        Some(v) => v,
+        None => return invalid,
+    };
+    let p = Poly::trim(raw_coeffs);
+    if p.is_zero() {
+        return invalid;
+    }
+    if cert.schema != 1 || cert.bits > 4096 || cert.bound.is_zero() {
+        return invalid;
+    }
+    let n = p.degree();
+    let n_u64 = n as u64;
+    if n_u64 >= 4294967296u64 {
+        return invalid;
+    }
+    if n == 0 {
+        return PreparedCert {
+            algebra_ok: cert.factors.is_empty() && cert.roots.is_empty(),
+            total_contours: 0,
+            edges: Vec::new(),
+        };
+    }
+    if cert.factors.is_empty() {
+        return invalid;
+    }
+
+    let mut mseen: Vec<u64> = Vec::new();
+    let mut product = Poly::one();
+    let mut sf = Poly::one();
+    let mut degree_acc: u64 = 0;
+
+    let mut fi: usize = 0;
+    while fi < cert.factors.len() {
+        let fc = match cert.factors.get(fi) {
+            Some(v) => v,
+            None => return invalid,
+        };
+        let m = fc.multiplicity;
+        if m == 0 || m > n_u64 {
+            return invalid;
+        }
+        let mut mi: usize = 0;
+        while mi < mseen.len() {
+            if let Some(prev_m) = mseen.get(mi) {
+                if *prev_m == m {
+                    return invalid;
+                }
+            }
+            mi = match mi.checked_add(1) {
+                Some(v) => v,
+                None => return invalid,
+            };
+        }
+        mseen.push(m);
+
+        if fc.poly.coeffs.len() < 2 {
+            return invalid;
+        }
+        let lead = match fc.poly.leading() {
+            Some(c) => c,
+            None => return invalid,
+        };
+        if !lead.is_one() {
+            return invalid;
+        }
+        let g_sqf = match Poly::gcd(fc.poly.clone(), fc.poly.deriv()) {
+            Some(g) => g,
+            None => return invalid,
+        };
+        if !g_sqf.is_one() {
+            return invalid;
+        }
+
+        let mut pj: usize = 0;
+        while pj < fi {
+            if let Some(prev_fc) = cert.factors.get(pj) {
+                let g_pair = match Poly::gcd(fc.poly.clone(), prev_fc.poly.clone()) {
+                    Some(g) => g,
+                    None => return invalid,
+                };
+                if !g_pair.is_one() {
+                    return invalid;
+                }
+            }
+            pj = match pj.checked_add(1) {
+                Some(v) => v,
+                None => return invalid,
+            };
+        }
+
+        let f_deg = fc.poly.degree() as u64;
+        if f_deg > n_u64 || degree_acc > n_u64 {
+            return invalid;
+        }
+        degree_acc = cert_degree_step(degree_acc, f_deg, m, n_u64);
+        if degree_acc > n_u64 {
+            return invalid;
+        }
+        product = product.mul(&fc.poly.pow_u64(m));
+        sf = sf.mul(&fc.poly);
+
+        fi = match fi.checked_add(1) {
+            Some(v) => v,
+            None => return invalid,
+        };
+    }
+
+    if degree_acc != n_u64 {
+        return invalid;
+    }
+    let p_monic = match p.monic() {
+        Some(pm) => pm,
+        None => return invalid,
+    };
+    if product != p_monic {
+        return invalid;
+    }
+    match sf.strict_bound_check(&cert.bound) {
+        Some(true) => {}
+        _ => return invalid,
+    }
+    let ns = sf.degree();
+    if cert.roots.len() != ns {
+        return invalid;
+    }
+
+    let bound_rat = Rat::from_nat(cert.bound.clone());
+    let neg_bound = bound_rat.neg();
+    let max_width = Rat::inv_pow2(cert.bits as usize);
+
+    let mut fac_counts: Vec<usize> = Vec::new();
+    let mut k: usize = 0;
+    while k < cert.factors.len() {
+        fac_counts.push(0usize);
+        k = match k.checked_add(1) {
+            Some(v) => v,
+            None => return invalid,
+        };
+    }
+
+    let mut edges_out: Vec<PreparedEdge> = Vec::new();
+    let mut total_mult: u64 = 0;
+    let mut contour_idx: usize = 0;
+    let mut ri: usize = 0;
+    while ri < cert.roots.len() {
+        let root = match cert.roots.get(ri) {
+            Some(r) => r,
+            None => return invalid,
+        };
+        let fac_idx = root.factor;
+        let fc = match cert.factors.get(fac_idx) {
+            Some(f) => f,
+            None => return invalid,
+        };
+        if root.multiplicity != fc.multiplicity {
+            return invalid;
+        }
+        let b = &root.rbox;
+        if b.x0.lt(&neg_bound) || !b.x0.lt(&b.x1) || b.x1.gt(&bound_rat) {
+            return invalid;
+        }
+        if b.y0.lt(&neg_bound) || !b.y0.lt(&b.y1) || b.y1.gt(&bound_rat) {
+            return invalid;
+        }
+        if b.width().gt(&max_width) || b.height().gt(&max_width) {
+            return invalid;
+        }
+
+        let mut rj: usize = 0;
+        while rj < ri {
+            if let Some(prev_r) = cert.roots.get(rj) {
+                if !rect_disjoint(b, &prev_r.rbox) {
+                    return invalid;
+                }
+            }
+            rj = match rj.checked_add(1) {
+                Some(v) => v,
+                None => return invalid,
+            };
+        }
+
+        // Contour 2*ri: square-free product sf
+        if !collect_contour_edges(&sf, b, &root.edges, contour_idx, 3_000_000u64, &mut edges_out) {
+            return invalid;
+        }
+        contour_idx = match contour_idx.checked_add(1) {
+            Some(v) => v,
+            None => return invalid,
+        };
+        // Contour 2*ri + 1: attributed factor fc.poly
+        if !collect_contour_edges(
+            &fc.poly,
+            b,
+            &root.factor_edges,
+            contour_idx,
+            3_000_000u64,
+            &mut edges_out,
+        ) {
+            return invalid;
+        }
+        contour_idx = match contour_idx.checked_add(1) {
+            Some(v) => v,
+            None => return invalid,
+        };
+
+        if let Some(slot) = fac_counts.get_mut(fac_idx) {
+            *slot = match (*slot).checked_add(1) {
+                Some(v) => v,
+                None => return invalid,
+            };
+        }
+        total_mult = match total_mult.checked_add(root.multiplicity) {
+            Some(v) => v,
+            None => return invalid,
+        };
+        ri = match ri.checked_add(1) {
+            Some(v) => v,
+            None => return invalid,
+        };
+    }
+
+    if total_mult != n_u64 {
+        return invalid;
+    }
+    let mut fk: usize = 0;
+    while fk < cert.factors.len() {
+        let fc = match cert.factors.get(fk) {
+            Some(f) => f,
+            None => return invalid,
+        };
+        let cnt = match fac_counts.get(fk) {
+            Some(c) => *c,
+            None => return invalid,
+        };
+        if cnt != fc.poly.degree() {
+            return invalid;
+        }
+        fk = match fk.checked_add(1) {
+            Some(v) => v,
+            None => return invalid,
+        };
+    }
+
+    PreparedCert {
+        algebra_ok: true,
+        total_contours: contour_idx,
+        edges: edges_out,
+    }
+}
+
+pub fn dispatch_solve(input_bytes: &[u8]) -> (u8, String) {
+    let parsed = match parse_json(input_bytes) {
+        Some(j) => j,
+        None => {
+            return (
+                2,
+                format_unsupported("invalid JSON or unsupported coefficient"),
+            );
+        }
+    };
+    let req = match decode_solve_input(&parsed) {
+        Some(r) => r,
+        None => {
+            return (
+                2,
+                format_unsupported("coefficients must be exact rational numbers"),
+            );
+        }
+    };
+    match isolate(&req.coefficients, req.bits, req.max_work, None) {
+        Ok(cert) => (0, format_certificate_output(&req.coefficients, &cert)),
+        Err(e) => (2, format_unsupported(e.message())),
+    }
+}
+
+pub fn dispatch_verify(input_bytes: &[u8]) -> (u8, String) {
+    let parsed = match parse_json(input_bytes) {
+        Some(j) => j,
+        None => return (1, format_verified(false)),
+    };
+    let (coeffs, cert) = match decode_verify_input(&parsed) {
+        Some(v) => v,
+        None => return (1, format_verified(false)),
+    };
+    if verify(&coeffs, &cert) {
+        (0, format_verified(true))
+    } else {
+        (1, format_verified(false))
+    }
+}
+
+pub fn ray_cli(y0: u64, y1: u64, det: u64) -> u64 {
+    if y0 > 2 || y1 > 2 || det > 2 {
+        return 4;
+    }
+    ray_crossing_code(y0, y1, det)
+}
+
+pub fn run_core_self_test() -> u8 {
+    let (al, ah) = add_carry(u64::MAX, 0, 1);
+    let (sl, sb) = sub_borrow(0, 0, 1);
+    let (ml, mh) = mul_add(u64::MAX, u64::MAX, u64::MAX, u64::MAX);
+    let (dq, dr) = div_limb(1, 0, 2);
+    let (sq, sr) = shr1_limb(3, 1);
+    if al != 0 || ah != 1 || sl != u64::MAX || sb != 1 || ml != u64::MAX || mh != u64::MAX {
+        return 10;
+    }
+    if dq != 9223372036854775808u64 || dr != 0 || sq != 9223372036854775809u64 || sr != 1 {
+        return 11;
+    }
+    let codes = [1u64, 0u64, 2u64, 1u64, 0u64];
+    let (up, down) = winding_counts_slice(&codes);
+    let flags = [1u64, 1u64, 1u64];
+    if up != 2
+        || down != 1
+        || net_winding(up, down) != 1
+        || all_segments_exclude_zero(&flags) != 1
+    {
+        return 12;
+    }
+    if sign_neg(1) != 2 || product_sign(1, 2) != 1 || diff_sign_ordered(2, 2, 1) != 1 {
+        return 13;
+    }
+    if det_sign_from_cross(2, 2, 1, 2, 2) != 2 || ray_crossing_code(1, 2, 2) != 1 {
+        return 14;
+    }
+    if box_excludes_zero_signs(2, 2, 0, 0) != 1 || rect_disjoint_flags(0, 1) != 1 {
+        return 15;
+    }
+    if cert_degree_step(2, 3, 2, 10) != 8 {
+        return 16;
+    }
+
+    let (rc1, out1) = dispatch_solve(b"{\"coefficients\":[1,0,0,0,1],\"bits\":8}");
+    if rc1 != 0 {
+        return 20;
+    }
+    let (rc2, _) = dispatch_verify(out1.as_bytes());
+    if rc2 != 0 {
+        return 21;
+    }
+    let coeffs_g = vec![
+        Gaussian::from_pair(Rat::zero(), Rat::one()),
+        Gaussian::from_pair(Rat::from_i64(-1), Rat::from_i64(-1)),
+        Gaussian::one(),
+    ];
+    let mut cert_g = match isolate(&coeffs_g, 8, 500_000, None) {
+        Ok(c) => c,
+        Err(_) => return 22,
+    };
+    if cert_g.roots.len() != 2 || !verify(&coeffs_g, &cert_g) {
+        return 23;
+    }
+    if let Some(r0) = cert_g.roots.get_mut(0) {
+        r0.multiplicity = 2;
+    }
+    if verify(&coeffs_g, &cert_g) {
+        return 24;
+    }
+    let (rc_z, _) = dispatch_solve(b"{\"coefficients\":[0,0],\"bits\":8}");
+    let (rc_f, _) = dispatch_solve(b"{\"coefficients\":[1.5,1],\"bits\":8}");
+    if rc_z != 2 || rc_f != 2 {
+        return 25;
+    }
+    0
+}

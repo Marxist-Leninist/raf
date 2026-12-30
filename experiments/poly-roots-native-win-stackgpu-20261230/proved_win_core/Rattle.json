@@ -1,0 +1,10 @@
+{
+  "name": "poly_win_core",
+  "version": "0.1.0",
+  "crates": {
+    "poly_win_core": {
+      "path": ".",
+      "deps": ["core"]
+    }
+  }
+}

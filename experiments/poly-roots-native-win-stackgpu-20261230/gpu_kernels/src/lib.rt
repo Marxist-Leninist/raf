@@ -1,0 +1,372 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle NVIDIA GPU kernels for native Windows `stack/gpu` execution of
+//! bounded exact complex polynomial contour winding & Horner evaluation.
+//!
+//! Uses the exact canonical sign encoding of PR #1216 (`proved_core.rt` and
+//! `proved_win_core`): `0 = zero, 1 = negative, 2 = positive`.
+//! Every kernel is strictly fail-closed: any coordinate with `|v| > 2^62 - 1`
+//! (or Horner intermediate `|v| > 2^30`) writes `status = 2 (STATUS_FALLBACK_CPU)`
+//! and `code = 0`, signaling the native Windows host executable to evaluate that
+//! edge/contour with exact arbitrary-precision `bigint.rt` arithmetic.
+//!
+//! Trust boundary:
+//! - Emitted to PTX via native Windows `cargo-rattle.exe ptx --target sm_75`
+//!   (`emit_ptx.exe`). No theorem covers the PTX backend or `nvcuda.dll` driver;
+//!   the matching scalar algorithms & fail-closed status guards are proved natively
+//!   on Windows 11 in `proved_win_core/` (`x86_64-windows` MIR verdict, 0 axioms).
+
+#![targets("x86_64-windows")]
+
+unsafe extern "C" {
+    safe fn rattle_gpu_thread_index_x() -> u32;
+    safe fn rattle_gpu_block_index_x() -> u32;
+}
+
+const MAX_COORD_ABS: i64 = 4611686018427387903i64; // 2^62 - 1
+const MAX_HORNER_ABS: i64 = 1073741824i64;         // 2^30
+
+const STATUS_OK: u32 = 1u32;
+const STATUS_FALLBACK_CPU: u32 = 2u32;
+const STATUS_ZERO_NOT_EXCLUDED: u32 = 3u32;
+const STATUS_INVALID: u32 = 4u32;
+
+// Canonical PR #1216 sign encoding: 0 = zero, 1 = negative, 2 = positive.
+#[inline]
+fn i64_sign_code(v: i64) -> u32 {
+    if v < 0i64 {
+        1u32
+    } else if v > 0i64 {
+        2u32
+    } else {
+        0u32
+    }
+}
+
+// Monotonic ordering rank for sign codes: neg(1) -> 0, zero(0) -> 1, pos(2) -> 2.
+#[inline]
+fn sign_order_rank(s: u32) -> u32 {
+    if s == 1u32 {
+        0u32
+    } else if s == 0u32 {
+        1u32
+    } else {
+        2u32
+    }
+}
+
+#[inline]
+fn i64_in_coord_domain(v: i64) -> u32 {
+    if v >= -MAX_COORD_ABS && v <= MAX_COORD_ABS {
+        1u32
+    } else {
+        0u32
+    }
+}
+
+#[inline]
+fn i64_in_horner_domain(v: i64) -> u32 {
+    if v >= -MAX_HORNER_ABS && v <= MAX_HORNER_ABS {
+        1u32
+    } else {
+        0u32
+    }
+}
+
+#[inline]
+fn i64_abs_u64(v: i64) -> u64 {
+    if v < 0i64 {
+        (0i64.wrapping_sub(v)) as u64
+    } else {
+        v as u64
+    }
+}
+
+// Exact 64x64 -> 128-bit unsigned multiplication matching proved_win_core::mul_u64_wide_exact.
+#[inline]
+fn mul_u64_wide_hi(a: u64, b: u64) -> u64 {
+    let a_lo = a & 0xffffffffu64;
+    let a_hi = a >> 32u32;
+    let b_lo = b & 0xffffffffu64;
+    let b_hi = b >> 32u32;
+
+    let p0 = a_lo.wrapping_mul(b_lo);
+    let p1 = a_lo.wrapping_mul(b_hi);
+    let p2 = a_hi.wrapping_mul(b_lo);
+    let p3 = a_hi.wrapping_mul(b_hi);
+
+    let mid1 = (p0 >> 32u32)
+        .wrapping_add(p1 & 0xffffffffu64)
+        .wrapping_add(p2 & 0xffffffffu64);
+    let carry_hi = (mid1 >> 32u32)
+        .wrapping_add(p1 >> 32u32)
+        .wrapping_add(p2 >> 32u32);
+    p3.wrapping_add(carry_hi)
+}
+
+#[inline]
+fn mul_u64_wide_lo(a: u64, b: u64) -> u64 {
+    a.wrapping_mul(b)
+}
+
+// Exact comparison of (ahi, alo) vs (bhi, blo): 0 = eq, 1 = lt, 2 = gt.
+#[inline]
+fn cmp_u128_code(ahi: u64, alo: u64, bhi: u64, blo: u64) -> u32 {
+    if ahi < bhi {
+        1u32
+    } else if ahi > bhi {
+        2u32
+    } else if alo < blo {
+        1u32
+    } else if alo > blo {
+        2u32
+    } else {
+        0u32
+    }
+}
+
+#[inline]
+fn product_sign(a: u32, b: u32) -> u32 {
+    if a == 0u32 || b == 0u32 {
+        0u32
+    } else if a == b {
+        2u32
+    } else {
+        1u32
+    }
+}
+
+#[inline]
+fn diff_sign_ordered(sa: u32, sb: u32, mag_cmp: u32) -> u32 {
+    if sa == sb {
+        if sa == 0u32 || mag_cmp == 0u32 {
+            0u32
+        } else if sa == 2u32 {
+            if mag_cmp == 1u32 { 1u32 } else { 2u32 }
+        } else if mag_cmp == 1u32 {
+            2u32
+        } else {
+            1u32
+        }
+    } else if sa == 1u32 {
+        1u32
+    } else if sb == 1u32 {
+        2u32
+    } else if sa == 2u32 {
+        2u32
+    } else {
+        1u32
+    }
+}
+
+#[inline]
+fn det_sign_i64_exact(x0: i64, y0: i64, x1: i64, y1: i64) -> u32 {
+    let sx0 = i64_sign_code(x0);
+    let sy0 = i64_sign_code(y0);
+    let sx1 = i64_sign_code(x1);
+    let sy1 = i64_sign_code(y1);
+    let left = product_sign(sx0, sy1);
+    let right = product_sign(sy0, sx1);
+    if left != right || left == 0u32 {
+        diff_sign_ordered(left, right, 0u32)
+    } else {
+        let ax0 = i64_abs_u64(x0);
+        let ay1 = i64_abs_u64(y1);
+        let ay0 = i64_abs_u64(y0);
+        let ax1 = i64_abs_u64(x1);
+        let p1_hi = mul_u64_wide_hi(ax0, ay1);
+        let p1_lo = mul_u64_wide_lo(ax0, ay1);
+        let p2_hi = mul_u64_wide_hi(ay0, ax1);
+        let p2_lo = mul_u64_wide_lo(ay0, ax1);
+        let mag_cmp = cmp_u128_code(p1_hi, p1_lo, p2_hi, p2_lo);
+        diff_sign_ordered(left, right, mag_cmp)
+    }
+}
+
+#[inline]
+fn box_excludes_zero_signs(re_lo: u32, re_hi: u32, im_lo: u32, im_hi: u32) -> u32 {
+    if re_lo == 2u32 || re_hi == 1u32 || im_lo == 2u32 || im_hi == 1u32 {
+        1u32
+    } else {
+        0u32
+    }
+}
+
+// Canonical PR #1216 positive-ray crossing code: 0 = none, 1 = upward (+1), 2 = downward (-1).
+#[inline]
+fn ray_crossing_code(y0: u32, y1: u32, det: u32) -> u32 {
+    if y0 <= 1u32 && y1 == 2u32 && det == 2u32 {
+        1u32
+    } else if y0 == 2u32 && y1 <= 1u32 && det == 1u32 {
+        2u32
+    } else {
+        0u32
+    }
+}
+
+/// Kernel 1: Exact per-edge zero-exclusion, 124-bit determinant sign, and
+/// positive-ray winding code with strict fail-closed CPU fallback guard.
+///
+/// `box_flags[i]` bit layout (PR #1216 sign encoding: 0=zero, 1=neg, 2=pos):
+///   bits 0..1: s_re_lo
+///   bits 2..3: s_re_hi
+///   bits 4..5: s_im_lo
+///   bits 6..7: s_im_hi
+///   bit  8:    host_domain_ok (1 if host common-denom scaling fit in |v| <= 2^62 - 1)
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn poly_win_edge_winding(
+    x0_ptr: *const i64,
+    y0_ptr: *const i64,
+    x1_ptr: *const i64,
+    y1_ptr: *const i64,
+    box_flags_ptr: *const u32,
+    out_code_ptr: *mut u32,
+    out_det_sign_ptr: *mut u32,
+    out_status_ptr: *mut u32,
+    n_edges: u32,
+) {
+    let idx = rattle_gpu_block_index_x()
+        .wrapping_mul(256u32)
+        .wrapping_add(rattle_gpu_thread_index_x());
+    if idx >= n_edges {
+        return;
+    }
+    let i = idx as usize;
+    let x0 = unsafe { *x0_ptr.add(i) };
+    let y0 = unsafe { *y0_ptr.add(i) };
+    let x1 = unsafe { *x1_ptr.add(i) };
+    let y1 = unsafe { *y1_ptr.add(i) };
+    let flags = unsafe { *box_flags_ptr.add(i) };
+
+    let s_re_lo = flags & 3u32;
+    let s_re_hi = (flags >> 2u32) & 3u32;
+    let s_im_lo = (flags >> 4u32) & 3u32;
+    let s_im_hi = (flags >> 6u32) & 3u32;
+    let host_domain_ok = (flags >> 8u32) & 1u32;
+
+    if s_re_lo > 2u32
+        || s_re_hi > 2u32
+        || s_im_lo > 2u32
+        || s_im_hi > 2u32
+        || sign_order_rank(s_re_lo) > sign_order_rank(s_re_hi)
+        || sign_order_rank(s_im_lo) > sign_order_rank(s_im_hi)
+    {
+        unsafe {
+            *out_code_ptr.add(i) = 0u32;
+            *out_det_sign_ptr.add(i) = 0u32;
+            *out_status_ptr.add(i) = STATUS_INVALID;
+        }
+        return;
+    }
+
+    if host_domain_ok == 0u32
+        || i64_in_coord_domain(x0) == 0u32
+        || i64_in_coord_domain(y0) == 0u32
+        || i64_in_coord_domain(x1) == 0u32
+        || i64_in_coord_domain(y1) == 0u32
+    {
+        unsafe {
+            *out_code_ptr.add(i) = 0u32;
+            *out_det_sign_ptr.add(i) = 0u32;
+            *out_status_ptr.add(i) = STATUS_FALLBACK_CPU;
+        }
+        return;
+    }
+
+    let excl = box_excludes_zero_signs(s_re_lo, s_re_hi, s_im_lo, s_im_hi);
+    if excl == 0u32 || (x0 == 0i64 && y0 == 0i64) || (x1 == 0i64 && y1 == 0i64) {
+        unsafe {
+            *out_code_ptr.add(i) = 0u32;
+            *out_det_sign_ptr.add(i) = 0u32;
+            *out_status_ptr.add(i) = STATUS_ZERO_NOT_EXCLUDED;
+        }
+        return;
+    }
+
+    let sy0 = i64_sign_code(y0);
+    let sy1 = i64_sign_code(y1);
+    let det = det_sign_i64_exact(x0, y0, x1, y1);
+    let code = ray_crossing_code(sy0, sy1, det);
+    unsafe {
+        *out_code_ptr.add(i) = code;
+        *out_det_sign_ptr.add(i) = det;
+        *out_status_ptr.add(i) = STATUS_OK;
+    }
+}
+
+/// Kernel 2: Exact bounded Gaussian integer Horner evaluation
+/// `P(z) = sum_{k=0}^{n_coeffs-1} (c_re[k] + i c_im[k]) * (z_re + i z_im)^k`.
+/// Fail-closed: if any input or intermediate exceeds `|v| <= 2^30`, writes
+/// `status = STATUS_FALLBACK_CPU (2)` so host falls back to exact bigint CPU.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn poly_win_horner_eval(
+    c_re_ptr: *const i64,
+    c_im_ptr: *const i64,
+    n_coeffs: u32,
+    z_re_ptr: *const i64,
+    z_im_ptr: *const i64,
+    out_re_ptr: *mut i64,
+    out_im_ptr: *mut i64,
+    out_status_ptr: *mut u32,
+    n_points: u32,
+) {
+    let idx = rattle_gpu_block_index_x()
+        .wrapping_mul(256u32)
+        .wrapping_add(rattle_gpu_thread_index_x());
+    if idx >= n_points {
+        return;
+    }
+    let i = idx as usize;
+    if n_coeffs == 0u32 {
+        unsafe {
+            *out_re_ptr.add(i) = 0i64;
+            *out_im_ptr.add(i) = 0i64;
+            *out_status_ptr.add(i) = STATUS_OK;
+        }
+        return;
+    }
+    let zr = unsafe { *z_re_ptr.add(i) };
+    let zi = unsafe { *z_im_ptr.add(i) };
+    if i64_in_horner_domain(zr) == 0u32 || i64_in_horner_domain(zi) == 0u32 {
+        unsafe {
+            *out_re_ptr.add(i) = 0i64;
+            *out_im_ptr.add(i) = 0i64;
+            *out_status_ptr.add(i) = STATUS_FALLBACK_CPU;
+        }
+        return;
+    }
+
+    let mut acc_re = 0i64;
+    let mut acc_im = 0i64;
+    let mut k = n_coeffs;
+    while k > 0u32 {
+        k = k.wrapping_sub(1u32);
+        let ck = k as usize;
+        let cr = unsafe { *c_re_ptr.add(ck) };
+        let ci = unsafe { *c_im_ptr.add(ck) };
+        if i64_in_horner_domain(cr) == 0u32
+            || i64_in_horner_domain(ci) == 0u32
+            || i64_in_horner_domain(acc_re) == 0u32
+            || i64_in_horner_domain(acc_im) == 0u32
+        {
+            unsafe {
+                *out_re_ptr.add(i) = 0i64;
+                *out_im_ptr.add(i) = 0i64;
+                *out_status_ptr.add(i) = STATUS_FALLBACK_CPU;
+            }
+            return;
+        }
+        // Each operand satisfies |x| <= 2^30 -> |prod| <= 2^60, sum of 3 <= 3*2^60 < 2^62 (exact in i64).
+        let prod_re = acc_re.wrapping_mul(zr).wrapping_sub(acc_im.wrapping_mul(zi));
+        let prod_im = acc_re.wrapping_mul(zi).wrapping_add(acc_im.wrapping_mul(zr));
+        acc_re = prod_re.wrapping_add(cr);
+        acc_im = prod_im.wrapping_add(ci);
+    }
+
+    unsafe {
+        *out_re_ptr.add(i) = acc_re;
+        *out_im_ptr.add(i) = acc_im;
+        *out_status_ptr.add(i) = STATUS_OK;
+    }
+}

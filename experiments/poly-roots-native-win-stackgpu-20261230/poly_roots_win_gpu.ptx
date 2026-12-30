@@ -1,0 +1,842 @@
+//
+// Written by rattle's emit_ptx. No theorem covers this code.
+//
+.version 8.0
+.target sm_75
+.address_size 64
+
+.visible .entry poly_win_edge_winding(
+    .param .u64 poly_win_edge_winding_param_0,
+    .param .u64 poly_win_edge_winding_param_1,
+    .param .u64 poly_win_edge_winding_param_2,
+    .param .u64 poly_win_edge_winding_param_3,
+    .param .u64 poly_win_edge_winding_param_4,
+    .param .u64 poly_win_edge_winding_param_5,
+    .param .u64 poly_win_edge_winding_param_6,
+    .param .u64 poly_win_edge_winding_param_7,
+    .param .u32 poly_win_edge_winding_param_8
+)
+{
+    .reg .pred %p<80>;
+    .reg .u32 %r<33>;
+    .reg .u64 %rd<95>;
+
+    ld.param.u64 %rd0, [poly_win_edge_winding_param_0];
+    ld.param.u64 %rd1, [poly_win_edge_winding_param_1];
+    ld.param.u64 %rd2, [poly_win_edge_winding_param_2];
+    ld.param.u64 %rd3, [poly_win_edge_winding_param_3];
+    ld.param.u64 %rd4, [poly_win_edge_winding_param_4];
+    ld.param.u64 %rd5, [poly_win_edge_winding_param_5];
+    ld.param.u64 %rd6, [poly_win_edge_winding_param_6];
+    ld.param.u64 %rd7, [poly_win_edge_winding_param_7];
+    ld.param.u32 %r0, [poly_win_edge_winding_param_8];
+    mov.u32 %r1, %ctaid.x;
+    mul.lo.u32 %r2, %r1, 256;
+    mov.u32 %r3, %tid.x;
+    add.u32 %r4, %r2, %r3;
+    setp.ge.u32 %p0, %r4, %r0;
+    @!%p0 bra L1;
+    ret;
+L1:
+    cvt.u64.u32 %rd8, %r4;
+    mul.lo.u64 %rd10, %rd8, 8;
+    add.u64 %rd11, %rd0, %rd10;
+    ld.s64 %rd9, [%rd11];
+    mul.lo.u64 %rd13, %rd8, 8;
+    add.u64 %rd14, %rd1, %rd13;
+    ld.s64 %rd12, [%rd14];
+    mul.lo.u64 %rd16, %rd8, 8;
+    add.u64 %rd17, %rd2, %rd16;
+    ld.s64 %rd15, [%rd17];
+    mul.lo.u64 %rd19, %rd8, 8;
+    add.u64 %rd20, %rd3, %rd19;
+    ld.s64 %rd18, [%rd20];
+    mul.lo.u64 %rd21, %rd8, 4;
+    add.u64 %rd22, %rd4, %rd21;
+    ld.u32 %r5, [%rd22];
+    and.b32 %r6, %r5, 3;
+    shr.u32 %r7, %r5, 2;
+    and.b32 %r8, %r7, 3;
+    shr.u32 %r9, %r5, 4;
+    and.b32 %r10, %r9, 3;
+    shr.u32 %r11, %r5, 6;
+    and.b32 %r12, %r11, 3;
+    shr.u32 %r13, %r5, 8;
+    and.b32 %r14, %r13, 1;
+    setp.gt.u32 %p1, %r6, 2;
+    @!%p1 bra L3;
+    bra L4;
+L3:
+    setp.gt.u32 %p2, %r8, 2;
+    @!%p2 bra L5;
+    bra L6;
+L5:
+    setp.gt.u32 %p3, %r10, 2;
+    @!%p3 bra L7;
+    bra L8;
+L7:
+    setp.gt.u32 %p4, %r12, 2;
+    @!%p4 bra L9;
+    bra L10;
+L9:
+    setp.eq.u32 %p5, %r6, 1;
+    @!%p5 bra L11;
+    mov.u32 %r15, 0;
+    bra L12;
+L11:
+    setp.eq.u32 %p6, %r6, 0;
+    @!%p6 bra L13;
+    mov.u32 %r15, 1;
+    bra L14;
+L13:
+    mov.u32 %r15, 2;
+L14:
+L12:
+    setp.eq.u32 %p7, %r8, 1;
+    @!%p7 bra L15;
+    mov.u32 %r16, 0;
+    bra L16;
+L15:
+    setp.eq.u32 %p8, %r8, 0;
+    @!%p8 bra L17;
+    mov.u32 %r16, 1;
+    bra L18;
+L17:
+    mov.u32 %r16, 2;
+L18:
+L16:
+    setp.gt.u32 %p9, %r15, %r16;
+    @!%p9 bra L19;
+    bra L20;
+L19:
+    setp.eq.u32 %p10, %r10, 1;
+    @!%p10 bra L21;
+    mov.u32 %r17, 0;
+    bra L22;
+L21:
+    setp.eq.u32 %p11, %r10, 0;
+    @!%p11 bra L23;
+    mov.u32 %r17, 1;
+    bra L24;
+L23:
+    mov.u32 %r17, 2;
+L24:
+L22:
+    setp.eq.u32 %p12, %r12, 1;
+    @!%p12 bra L25;
+    mov.u32 %r18, 0;
+    bra L26;
+L25:
+    setp.eq.u32 %p13, %r12, 0;
+    @!%p13 bra L27;
+    mov.u32 %r18, 1;
+    bra L28;
+L27:
+    mov.u32 %r18, 2;
+L28:
+L26:
+    setp.gt.u32 %p14, %r17, %r18;
+    @!%p14 bra L29;
+    bra L30;
+L29:
+    setp.eq.u32 %p15, %r14, 0;
+    @!%p15 bra L32;
+    bra L33;
+L32:
+    setp.ge.s64 %p16, %rd9, -4611686018427387903;
+    @!%p16 bra L34;
+    bra L35;
+L34:
+    bra L31;
+L35:
+    setp.le.s64 %p17, %rd9, 4611686018427387903;
+    @!%p17 bra L36;
+    bra L37;
+L36:
+    bra L31;
+L37:
+    setp.ge.s64 %p18, %rd12, -4611686018427387903;
+    @!%p18 bra L38;
+    bra L39;
+L38:
+    bra L31;
+L39:
+    setp.le.s64 %p19, %rd12, 4611686018427387903;
+    @!%p19 bra L40;
+    bra L41;
+L40:
+    bra L31;
+L41:
+    setp.ge.s64 %p20, %rd15, -4611686018427387903;
+    @!%p20 bra L42;
+    bra L43;
+L42:
+    bra L31;
+L43:
+    setp.le.s64 %p21, %rd15, 4611686018427387903;
+    @!%p21 bra L44;
+    bra L45;
+L44:
+    bra L31;
+L45:
+    setp.ge.s64 %p22, %rd18, -4611686018427387903;
+    @!%p22 bra L46;
+    bra L47;
+L46:
+    bra L31;
+L47:
+    setp.le.s64 %p23, %rd18, 4611686018427387903;
+    @!%p23 bra L48;
+    bra L49;
+L48:
+    bra L31;
+L49:
+    setp.eq.u32 %p24, %r6, 2;
+    @!%p24 bra L51;
+    bra L52;
+L51:
+    setp.eq.u32 %p25, %r8, 1;
+    @!%p25 bra L53;
+    bra L54;
+L53:
+    setp.eq.u32 %p26, %r10, 2;
+    @!%p26 bra L55;
+    bra L56;
+L55:
+    setp.eq.u32 %p27, %r12, 1;
+    @!%p27 bra L57;
+    bra L58;
+L57:
+    mov.u32 %r19, 0;
+    bra L50;
+L58:
+L56:
+L54:
+L52:
+    mov.u32 %r19, 1;
+L50:
+    setp.eq.u32 %p28, %r19, 0;
+    @!%p28 bra L62;
+    bra L60;
+L62:
+    setp.eq.s64 %p29, %rd9, 0;
+    @!%p29 bra L63;
+    bra L64;
+L63:
+    bra L61;
+L64:
+    setp.eq.s64 %p30, %rd12, 0;
+    @!%p30 bra L65;
+    bra L60;
+L65:
+L61:
+    setp.eq.s64 %p31, %rd15, 0;
+    @!%p31 bra L66;
+    bra L67;
+L66:
+    bra L59;
+L67:
+    setp.eq.s64 %p32, %rd18, 0;
+    @!%p32 bra L68;
+    bra L69;
+L68:
+    bra L59;
+L69:
+L60:
+    mul.lo.u64 %rd23, %rd8, 4;
+    add.u64 %rd24, %rd5, %rd23;
+    st.u32 [%rd24], 0;
+    mul.lo.u64 %rd25, %rd8, 4;
+    add.u64 %rd26, %rd6, %rd25;
+    st.u32 [%rd26], 0;
+    mul.lo.u64 %rd27, %rd8, 4;
+    add.u64 %rd28, %rd7, %rd27;
+    st.u32 [%rd28], 3;
+    ret;
+L59:
+    setp.lt.s64 %p33, %rd12, 0;
+    @!%p33 bra L70;
+    mov.u32 %r20, 1;
+    bra L71;
+L70:
+    setp.gt.s64 %p34, %rd12, 0;
+    @!%p34 bra L72;
+    mov.u32 %r20, 2;
+    bra L73;
+L72:
+    mov.u32 %r20, 0;
+L73:
+L71:
+    setp.lt.s64 %p35, %rd18, 0;
+    @!%p35 bra L74;
+    mov.u32 %r21, 1;
+    bra L75;
+L74:
+    setp.gt.s64 %p36, %rd18, 0;
+    @!%p36 bra L76;
+    mov.u32 %r21, 2;
+    bra L77;
+L76:
+    mov.u32 %r21, 0;
+L77:
+L75:
+    setp.lt.s64 %p37, %rd9, 0;
+    @!%p37 bra L78;
+    mov.u32 %r22, 1;
+    bra L79;
+L78:
+    setp.gt.s64 %p38, %rd9, 0;
+    @!%p38 bra L80;
+    mov.u32 %r22, 2;
+    bra L81;
+L80:
+    mov.u32 %r22, 0;
+L81:
+L79:
+    setp.lt.s64 %p39, %rd12, 0;
+    @!%p39 bra L82;
+    mov.u32 %r23, 1;
+    bra L83;
+L82:
+    setp.gt.s64 %p40, %rd12, 0;
+    @!%p40 bra L84;
+    mov.u32 %r23, 2;
+    bra L85;
+L84:
+    mov.u32 %r23, 0;
+L85:
+L83:
+    setp.lt.s64 %p41, %rd15, 0;
+    @!%p41 bra L86;
+    mov.u32 %r24, 1;
+    bra L87;
+L86:
+    setp.gt.s64 %p42, %rd15, 0;
+    @!%p42 bra L88;
+    mov.u32 %r24, 2;
+    bra L89;
+L88:
+    mov.u32 %r24, 0;
+L89:
+L87:
+    setp.lt.s64 %p43, %rd18, 0;
+    @!%p43 bra L90;
+    mov.u32 %r25, 1;
+    bra L91;
+L90:
+    setp.gt.s64 %p44, %rd18, 0;
+    @!%p44 bra L92;
+    mov.u32 %r25, 2;
+    bra L93;
+L92:
+    mov.u32 %r25, 0;
+L93:
+L91:
+    setp.eq.u32 %p45, %r22, 0;
+    @!%p45 bra L95;
+    bra L96;
+L95:
+    setp.eq.u32 %p46, %r25, 0;
+    @!%p46 bra L97;
+    bra L98;
+L97:
+    setp.eq.u32 %p47, %r22, %r25;
+    @!%p47 bra L99;
+    mov.u32 %r26, 2;
+    bra L94;
+L99:
+    mov.u32 %r26, 1;
+    bra L94;
+L100:
+L98:
+L96:
+    mov.u32 %r26, 0;
+L94:
+    setp.eq.u32 %p48, %r23, 0;
+    @!%p48 bra L102;
+    bra L103;
+L102:
+    setp.eq.u32 %p49, %r24, 0;
+    @!%p49 bra L104;
+    bra L105;
+L104:
+    setp.eq.u32 %p50, %r23, %r24;
+    @!%p50 bra L106;
+    mov.u32 %r27, 2;
+    bra L101;
+L106:
+    mov.u32 %r27, 1;
+    bra L101;
+L107:
+L105:
+L103:
+    mov.u32 %r27, 0;
+L101:
+    setp.ne.u32 %p51, %r26, %r27;
+    @!%p51 bra L109;
+    bra L110;
+L109:
+    setp.eq.u32 %p52, %r26, 0;
+    @!%p52 bra L111;
+    bra L112;
+L111:
+    setp.lt.s64 %p53, %rd9, 0;
+    @!%p53 bra L113;
+    sub.s64 %rd29, 0, %rd9;
+    mov.u64 %rd30, %rd29;
+    bra L114;
+L113:
+    mov.u64 %rd30, %rd9;
+L114:
+    setp.lt.s64 %p54, %rd18, 0;
+    @!%p54 bra L115;
+    sub.s64 %rd31, 0, %rd18;
+    mov.u64 %rd32, %rd31;
+    bra L116;
+L115:
+    mov.u64 %rd32, %rd18;
+L116:
+    setp.lt.s64 %p55, %rd12, 0;
+    @!%p55 bra L117;
+    sub.s64 %rd33, 0, %rd12;
+    mov.u64 %rd34, %rd33;
+    bra L118;
+L117:
+    mov.u64 %rd34, %rd12;
+L118:
+    setp.lt.s64 %p56, %rd15, 0;
+    @!%p56 bra L119;
+    sub.s64 %rd35, 0, %rd15;
+    mov.u64 %rd36, %rd35;
+    bra L120;
+L119:
+    mov.u64 %rd36, %rd15;
+L120:
+    and.b64 %rd37, %rd30, 4294967295;
+    shr.u64 %rd38, %rd30, 32;
+    and.b64 %rd39, %rd32, 4294967295;
+    shr.u64 %rd40, %rd32, 32;
+    mul.lo.u64 %rd41, %rd37, %rd39;
+    mul.lo.u64 %rd42, %rd37, %rd40;
+    mul.lo.u64 %rd43, %rd38, %rd39;
+    mul.lo.u64 %rd44, %rd38, %rd40;
+    shr.u64 %rd45, %rd41, 32;
+    and.b64 %rd46, %rd42, 4294967295;
+    add.u64 %rd47, %rd45, %rd46;
+    and.b64 %rd48, %rd43, 4294967295;
+    add.u64 %rd49, %rd47, %rd48;
+    shr.u64 %rd50, %rd49, 32;
+    shr.u64 %rd51, %rd42, 32;
+    add.u64 %rd52, %rd50, %rd51;
+    shr.u64 %rd53, %rd43, 32;
+    add.u64 %rd54, %rd52, %rd53;
+    add.u64 %rd55, %rd44, %rd54;
+    mul.lo.u64 %rd56, %rd30, %rd32;
+    and.b64 %rd57, %rd34, 4294967295;
+    shr.u64 %rd58, %rd34, 32;
+    and.b64 %rd59, %rd36, 4294967295;
+    shr.u64 %rd60, %rd36, 32;
+    mul.lo.u64 %rd61, %rd57, %rd59;
+    mul.lo.u64 %rd62, %rd57, %rd60;
+    mul.lo.u64 %rd63, %rd58, %rd59;
+    mul.lo.u64 %rd64, %rd58, %rd60;
+    shr.u64 %rd65, %rd61, 32;
+    and.b64 %rd66, %rd62, 4294967295;
+    add.u64 %rd67, %rd65, %rd66;
+    and.b64 %rd68, %rd63, 4294967295;
+    add.u64 %rd69, %rd67, %rd68;
+    shr.u64 %rd70, %rd69, 32;
+    shr.u64 %rd71, %rd62, 32;
+    add.u64 %rd72, %rd70, %rd71;
+    shr.u64 %rd73, %rd63, 32;
+    add.u64 %rd74, %rd72, %rd73;
+    add.u64 %rd75, %rd64, %rd74;
+    mul.lo.u64 %rd76, %rd34, %rd36;
+    setp.lt.u64 %p57, %rd55, %rd75;
+    @!%p57 bra L121;
+    mov.u32 %r28, 1;
+    bra L122;
+L121:
+    setp.gt.u64 %p58, %rd55, %rd75;
+    @!%p58 bra L123;
+    mov.u32 %r28, 2;
+    bra L124;
+L123:
+    setp.lt.u64 %p59, %rd56, %rd76;
+    @!%p59 bra L125;
+    mov.u32 %r28, 1;
+    bra L126;
+L125:
+    setp.gt.u64 %p60, %rd56, %rd76;
+    @!%p60 bra L127;
+    mov.u32 %r28, 2;
+    bra L128;
+L127:
+    mov.u32 %r28, 0;
+L128:
+L126:
+L124:
+L122:
+    setp.eq.u32 %p61, %r26, %r27;
+    @!%p61 bra L129;
+    setp.eq.u32 %p62, %r26, 0;
+    @!%p62 bra L131;
+    bra L132;
+L131:
+    setp.eq.u32 %p63, %r28, 0;
+    @!%p63 bra L133;
+    bra L134;
+L133:
+    setp.eq.u32 %p64, %r26, 2;
+    @!%p64 bra L135;
+    setp.eq.u32 %p65, %r28, 1;
+    @!%p65 bra L136;
+    mov.u32 %r29, 1;
+    bra L130;
+L136:
+    mov.u32 %r29, 2;
+    bra L130;
+L137:
+    bra L138;
+L135:
+    setp.eq.u32 %p66, %r28, 1;
+    @!%p66 bra L139;
+    mov.u32 %r29, 2;
+    bra L130;
+L139:
+    mov.u32 %r29, 1;
+    bra L130;
+L140:
+L138:
+L134:
+L132:
+    mov.u32 %r29, 0;
+L130:
+    bra L141;
+L129:
+    setp.eq.u32 %p67, %r26, 1;
+    @!%p67 bra L142;
+    mov.u32 %r29, 1;
+    bra L143;
+L142:
+    setp.eq.u32 %p68, %r27, 1;
+    @!%p68 bra L144;
+    mov.u32 %r29, 2;
+    bra L145;
+L144:
+    setp.eq.u32 %p69, %r26, 2;
+    @!%p69 bra L146;
+    mov.u32 %r29, 2;
+    bra L147;
+L146:
+    mov.u32 %r29, 1;
+L147:
+L145:
+L143:
+L141:
+    mov.u32 %r30, %r29;
+    bra L108;
+L112:
+L110:
+    setp.eq.u32 %p70, %r26, %r27;
+    @!%p70 bra L148;
+    mov.u32 %r31, 0;
+    bra L149;
+L148:
+    setp.eq.u32 %p71, %r26, 1;
+    @!%p71 bra L150;
+    mov.u32 %r31, 1;
+    bra L151;
+L150:
+    setp.eq.u32 %p72, %r27, 1;
+    @!%p72 bra L152;
+    mov.u32 %r31, 2;
+    bra L153;
+L152:
+    setp.eq.u32 %p73, %r26, 2;
+    @!%p73 bra L154;
+    mov.u32 %r31, 2;
+    bra L155;
+L154:
+    mov.u32 %r31, 1;
+L155:
+L153:
+L151:
+L149:
+    mov.u32 %r30, %r31;
+L108:
+    setp.le.u32 %p74, %r20, 1;
+    @!%p74 bra L158;
+    bra L159;
+L158:
+    bra L157;
+L159:
+    setp.eq.u32 %p75, %r21, 2;
+    @!%p75 bra L160;
+    bra L161;
+L160:
+    bra L157;
+L161:
+    setp.eq.u32 %p76, %r30, 2;
+    @!%p76 bra L162;
+    bra L163;
+L162:
+    bra L157;
+L163:
+    mov.u32 %r32, 1;
+    bra L156;
+L157:
+    setp.eq.u32 %p77, %r20, 2;
+    @!%p77 bra L165;
+    bra L166;
+L165:
+    bra L164;
+L166:
+    setp.le.u32 %p78, %r21, 1;
+    @!%p78 bra L167;
+    bra L168;
+L167:
+    bra L164;
+L168:
+    setp.eq.u32 %p79, %r30, 1;
+    @!%p79 bra L169;
+    bra L170;
+L169:
+    bra L164;
+L170:
+    mov.u32 %r32, 2;
+    bra L156;
+L164:
+    mov.u32 %r32, 0;
+L156:
+    mul.lo.u64 %rd77, %rd8, 4;
+    add.u64 %rd78, %rd5, %rd77;
+    st.u32 [%rd78], %r32;
+    mul.lo.u64 %rd79, %rd8, 4;
+    add.u64 %rd80, %rd6, %rd79;
+    st.u32 [%rd80], %r30;
+    mul.lo.u64 %rd81, %rd8, 4;
+    add.u64 %rd82, %rd7, %rd81;
+    st.u32 [%rd82], 1;
+    ret;
+L33:
+L31:
+    mul.lo.u64 %rd83, %rd8, 4;
+    add.u64 %rd84, %rd5, %rd83;
+    st.u32 [%rd84], 0;
+    mul.lo.u64 %rd85, %rd8, 4;
+    add.u64 %rd86, %rd6, %rd85;
+    st.u32 [%rd86], 0;
+    mul.lo.u64 %rd87, %rd8, 4;
+    add.u64 %rd88, %rd7, %rd87;
+    st.u32 [%rd88], 2;
+    ret;
+L30:
+L20:
+L10:
+L8:
+L6:
+L4:
+    mul.lo.u64 %rd89, %rd8, 4;
+    add.u64 %rd90, %rd5, %rd89;
+    st.u32 [%rd90], 0;
+    mul.lo.u64 %rd91, %rd8, 4;
+    add.u64 %rd92, %rd6, %rd91;
+    st.u32 [%rd92], 0;
+    mul.lo.u64 %rd93, %rd8, 4;
+    add.u64 %rd94, %rd7, %rd93;
+    st.u32 [%rd94], 4;
+    ret;
+L2:
+    ret;
+}
+
+.visible .entry poly_win_horner_eval(
+    .param .u64 poly_win_horner_eval_param_0,
+    .param .u64 poly_win_horner_eval_param_1,
+    .param .u32 poly_win_horner_eval_param_2,
+    .param .u64 poly_win_horner_eval_param_3,
+    .param .u64 poly_win_horner_eval_param_4,
+    .param .u64 poly_win_horner_eval_param_5,
+    .param .u64 poly_win_horner_eval_param_6,
+    .param .u64 poly_win_horner_eval_param_7,
+    .param .u32 poly_win_horner_eval_param_8
+)
+{
+    .reg .pred %p<15>;
+    .reg .u32 %r<8>;
+    .reg .u64 %rd<53>;
+
+    ld.param.u64 %rd0, [poly_win_horner_eval_param_0];
+    ld.param.u64 %rd1, [poly_win_horner_eval_param_1];
+    ld.param.u32 %r0, [poly_win_horner_eval_param_2];
+    ld.param.u64 %rd2, [poly_win_horner_eval_param_3];
+    ld.param.u64 %rd3, [poly_win_horner_eval_param_4];
+    ld.param.u64 %rd4, [poly_win_horner_eval_param_5];
+    ld.param.u64 %rd5, [poly_win_horner_eval_param_6];
+    ld.param.u64 %rd6, [poly_win_horner_eval_param_7];
+    ld.param.u32 %r1, [poly_win_horner_eval_param_8];
+    mov.u32 %r2, %ctaid.x;
+    mul.lo.u32 %r3, %r2, 256;
+    mov.u32 %r4, %tid.x;
+    add.u32 %r5, %r3, %r4;
+    setp.ge.u32 %p0, %r5, %r1;
+    @!%p0 bra L1;
+    ret;
+L1:
+    cvt.u64.u32 %rd7, %r5;
+    setp.eq.u32 %p1, %r0, 0;
+    @!%p1 bra L2;
+    mul.lo.u64 %rd8, %rd7, 8;
+    add.u64 %rd9, %rd4, %rd8;
+    st.s64 [%rd9], 0;
+    mul.lo.u64 %rd10, %rd7, 8;
+    add.u64 %rd11, %rd5, %rd10;
+    st.s64 [%rd11], 0;
+    mul.lo.u64 %rd12, %rd7, 4;
+    add.u64 %rd13, %rd6, %rd12;
+    st.u32 [%rd13], 1;
+    ret;
+L2:
+    mul.lo.u64 %rd15, %rd7, 8;
+    add.u64 %rd16, %rd2, %rd15;
+    ld.s64 %rd14, [%rd16];
+    mul.lo.u64 %rd18, %rd7, 8;
+    add.u64 %rd19, %rd3, %rd18;
+    ld.s64 %rd17, [%rd19];
+    setp.ge.s64 %p2, %rd14, -1073741824;
+    @!%p2 bra L5;
+    bra L6;
+L5:
+    bra L4;
+L6:
+    setp.le.s64 %p3, %rd14, 1073741824;
+    @!%p3 bra L7;
+    bra L8;
+L7:
+    bra L4;
+L8:
+    setp.ge.s64 %p4, %rd17, -1073741824;
+    @!%p4 bra L9;
+    bra L10;
+L9:
+    bra L4;
+L10:
+    setp.le.s64 %p5, %rd17, 1073741824;
+    @!%p5 bra L11;
+    bra L12;
+L11:
+    bra L4;
+L12:
+    mov.s64 %rd20, 0;
+    mov.s64 %rd21, 0;
+    mov.u32 %r6, %r0;
+L14:
+    setp.gt.u32 %p6, %r6, 0;
+    @!%p6 bra L15;
+    bra L16;
+L15:
+    bra L13;
+L16:
+    sub.u32 %r7, %r6, 1;
+    mov.u32 %r6, %r7;
+    cvt.u64.u32 %rd22, %r7;
+    mul.lo.u64 %rd24, %rd22, 8;
+    add.u64 %rd25, %rd0, %rd24;
+    ld.s64 %rd23, [%rd25];
+    mul.lo.u64 %rd27, %rd22, 8;
+    add.u64 %rd28, %rd1, %rd27;
+    ld.s64 %rd26, [%rd28];
+    setp.ge.s64 %p7, %rd23, -1073741824;
+    @!%p7 bra L18;
+    bra L19;
+L18:
+    bra L17;
+L19:
+    setp.le.s64 %p8, %rd23, 1073741824;
+    @!%p8 bra L20;
+    bra L21;
+L20:
+    bra L17;
+L21:
+    setp.ge.s64 %p9, %rd26, -1073741824;
+    @!%p9 bra L22;
+    bra L23;
+L22:
+    bra L17;
+L23:
+    setp.le.s64 %p10, %rd26, 1073741824;
+    @!%p10 bra L24;
+    bra L25;
+L24:
+    bra L17;
+L25:
+    setp.ge.s64 %p11, %rd20, -1073741824;
+    @!%p11 bra L26;
+    bra L27;
+L26:
+    bra L17;
+L27:
+    setp.le.s64 %p12, %rd20, 1073741824;
+    @!%p12 bra L28;
+    bra L29;
+L28:
+    bra L17;
+L29:
+    setp.ge.s64 %p13, %rd21, -1073741824;
+    @!%p13 bra L30;
+    bra L31;
+L30:
+    bra L17;
+L31:
+    setp.le.s64 %p14, %rd21, 1073741824;
+    @!%p14 bra L32;
+    bra L33;
+L32:
+    bra L17;
+L33:
+    mul.lo.s64 %rd29, %rd20, %rd14;
+    mul.lo.s64 %rd30, %rd21, %rd17;
+    sub.s64 %rd31, %rd29, %rd30;
+    mul.lo.s64 %rd32, %rd20, %rd17;
+    mul.lo.s64 %rd33, %rd21, %rd14;
+    add.s64 %rd34, %rd32, %rd33;
+    add.s64 %rd20, %rd31, %rd23;
+    add.s64 %rd21, %rd34, %rd26;
+    bra L14;
+L17:
+    mul.lo.u64 %rd35, %rd7, 8;
+    add.u64 %rd36, %rd4, %rd35;
+    st.s64 [%rd36], 0;
+    mul.lo.u64 %rd37, %rd7, 8;
+    add.u64 %rd38, %rd5, %rd37;
+    st.s64 [%rd38], 0;
+    mul.lo.u64 %rd39, %rd7, 4;
+    add.u64 %rd40, %rd6, %rd39;
+    st.u32 [%rd40], 2;
+    ret;
+L13:
+    mul.lo.u64 %rd41, %rd7, 8;
+    add.u64 %rd42, %rd4, %rd41;
+    st.s64 [%rd42], %rd20;
+    mul.lo.u64 %rd43, %rd7, 8;
+    add.u64 %rd44, %rd5, %rd43;
+    st.s64 [%rd44], %rd21;
+    mul.lo.u64 %rd45, %rd7, 4;
+    add.u64 %rd46, %rd6, %rd45;
+    st.u32 [%rd46], 1;
+    ret;
+L4:
+    mul.lo.u64 %rd47, %rd7, 8;
+    add.u64 %rd48, %rd4, %rd47;
+    st.s64 [%rd48], 0;
+    mul.lo.u64 %rd49, %rd7, 8;
+    add.u64 %rd50, %rd5, %rd49;
+    st.s64 [%rd50], 0;
+    mul.lo.u64 %rd51, %rd7, 4;
+    add.u64 %rd52, %rd6, %rd51;
+    st.u32 [%rd52], 2;
+    ret;
+L3:
+    ret;
+}

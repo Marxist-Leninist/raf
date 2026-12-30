@@ -1,0 +1,10 @@
+{
+  "name": "poly_roots_win_gpu_kernels",
+  "version": "0.1.0",
+  "crates": {
+    "poly_roots_win_gpu_kernels": {
+      "path": ".",
+      "deps": ["core"]
+    }
+  }
+}

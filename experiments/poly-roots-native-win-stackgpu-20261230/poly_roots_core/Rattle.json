@@ -1,0 +1,10 @@
+{
+  "name": "poly_roots_core",
+  "version": "0.1.0",
+  "crates": {
+    "poly_roots_core": {
+      "path": ".",
+      "deps": ["std"]
+    }
+  }
+}

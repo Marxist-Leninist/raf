@@ -1,0 +1,363 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle formally proved core combining all 16 polynomial-root arithmetic,
+//! determinant, winding, zero-exclusion, disjointness, and degree kernels with
+//! 6 bounded exact GPU wide-multiply & fail-closed domain-guard kernels.
+//!
+//! Proved natively on Windows 11 (`x86_64-windows` MIR verdict, 0 axioms, 0 unsafe).
+
+#![dialect(Rattle)]
+#![targets("x86_64-linux", "x86_64-windows")]
+
+// =========================================================================
+// 1. Radix-2^64 arbitrary-precision limb kernels
+// =========================================================================
+
+#[total]
+pub fn add_carry(a: u64, b: u64, c: u64) -> (u64, u64)
+    requires { c ≤ 1 }
+    ensures exact { result.0 + result.1 * 2 ^ 64 ≡ a + b + c }
+    ensures carry { result.1 ≤ 1 }
+{
+    let wide = a as u128 + b as u128 + c as u128;
+    (
+        (wide % 0x1_0000_0000_0000_0000u128) as u64,
+        (wide / 0x1_0000_0000_0000_0000u128) as u64,
+    )
+}
+
+#[total]
+pub fn sub_borrow(a: u64, b: u64, c: u64) -> (u64, u64)
+    requires { c ≤ 1 }
+    ensures exact { result.0 + b + c ≡ a + result.1 * 2 ^ 64 }
+    ensures borrow { result.1 ≤ 1 }
+{
+    let wide = (a as u128 + 0x1_0000_0000_0000_0000u128) - (b as u128 + c as u128);
+    let lo = (wide % 0x1_0000_0000_0000_0000u128) as u64;
+    let borrow = if wide < 0x1_0000_0000_0000_0000u128 { 1 } else { 0 };
+    (lo, borrow)
+}
+
+#[total]
+pub fn mul_add(a: u64, b: u64, c: u64, d: u64) -> (u64, u64)
+    ensures exact { result.0 + result.1 * 2 ^ 64 ≡ a * b + c + d }
+{
+    let wide = a as u128 * b as u128 + c as u128 + d as u128;
+    (
+        (wide % 0x1_0000_0000_0000_0000u128) as u64,
+        (wide / 0x1_0000_0000_0000_0000u128) as u64,
+    )
+}
+
+#[total]
+pub fn div_limb(hi: u64, lo: u64, d: u64) -> (u64, u64)
+    requires { 0 < d × hi < d }
+    ensures exact { result.0 * d + result.1 ≡ hi * 2 ^ 64 + lo }
+    ensures quotient { result.0 ≡ (hi * 2 ^ 64 + lo) / d }
+    ensures remainder { result.1 < d × result.1 ≡ (hi * 2 ^ 64 + lo) % d }
+{
+    let wide = (hi as u128) * 0x1_0000_0000_0000_0000u128 + lo as u128;
+    ((wide / d as u128) as u64, (wide % d as u128) as u64)
+}
+
+#[total]
+pub fn shr1_limb(lo: u64, hi_bit: u64) -> (u64, u64)
+    requires { hi_bit ≤ 1 }
+    ensures exact { result.0 * 2 + result.1 ≡ hi_bit * 2 ^ 64 + lo }
+    ensures bit { result.1 ≤ 1 }
+{
+    let wide = (hi_bit as u128) * 0x1_0000_0000_0000_0000u128 + lo as u128;
+    ((wide / 2u128) as u64, (wide % 2u128) as u64)
+}
+
+// =========================================================================
+// 2. Sign & determinant algebra (0=zero, 1=neg, 2=pos)
+// =========================================================================
+
+#[total]
+pub fn sign_neg(s: u64) -> u64
+    requires { s ≤ 2 }
+    ensures exact { result ≡ specs.spec_sign_neg s }
+    ensures bound { result ≤ 2 }
+{
+    if s == 1 {
+        2
+    } else if s == 2 {
+        1
+    } else {
+        0
+    }
+}
+
+#[total]
+pub fn product_sign(a: u64, b: u64) -> u64
+    requires { a ≤ 2 × b ≤ 2 }
+    ensures exact { result ≡ specs.spec_product_sign a b }
+    ensures bound { result ≤ 2 }
+{
+    if a == 0 {
+        return 0;
+    }
+    if b == 0 {
+        return 0;
+    }
+    if a == b { 2 } else { 1 }
+}
+
+#[total]
+pub fn diff_sign_ordered(sa: u64, sb: u64, mag_cmp: u64) -> u64
+    requires { sa ≤ 2 × sb ≤ 2 × mag_cmp ≤ 2 }
+    ensures exact { result ≡ specs.spec_diff_sign sa sb mag_cmp }
+    ensures bound { result ≤ 2 }
+{
+    if sa == sb {
+        if sa == 0 {
+            return 0;
+        }
+        if mag_cmp == 0 {
+            return 0;
+        }
+        if sa == 2 {
+            if mag_cmp == 1 { 1 } else { 2 }
+        } else if mag_cmp == 1 {
+            2
+        } else {
+            1
+        }
+    } else if sa == 1 {
+        1
+    } else if sb == 1 {
+        2
+    } else if sa == 2 {
+        2
+    } else {
+        1
+    }
+}
+
+#[total]
+pub fn det_sign_from_cross(s_ax: u64, s_by: u64, s_ay: u64, s_bx: u64, mag_cmp: u64) -> u64
+    requires { s_ax ≤ 2 × s_by ≤ 2 × s_ay ≤ 2 × s_bx ≤ 2 × mag_cmp ≤ 2 }
+    ensures exact { result ≡ specs.spec_det_sign s_ax s_by s_ay s_bx mag_cmp }
+    ensures bound { result ≤ 2 }
+{
+    let left = product_sign(s_ax, s_by);
+    let right = product_sign(s_ay, s_bx);
+    diff_sign_ordered(left, right, mag_cmp)
+}
+
+// =========================================================================
+// 3. Half-open positive-ray winding checker
+// =========================================================================
+
+#[total]
+pub fn ray_crossing_code(y0: u64, y1: u64, det: u64) -> u64
+    requires { y0 ≤ 2 × y1 ≤ 2 × det ≤ 2 }
+    ensures exact { result ≡ specs.spec_ray_code y0 y1 det }
+    ensures bound { result ≤ 2 }
+{
+    if y0 <= 1 && y1 == 2 && det == 2 {
+        return 1;
+    }
+    if y0 == 2 && y1 <= 1 && det == 1 {
+        return 2;
+    }
+    0
+}
+
+#[total]
+pub fn net_winding(up: u64, down: u64) -> u64
+    requires { down ≤ up }
+    ensures exact { result + down ≡ up }
+    ensures bound { result ≤ up }
+{
+    up - down
+}
+
+#[total]
+pub fn winding_counts_slice(codes: &[u64]) -> (u64, u64)
+    ensures up_exact { result.0 ≡ specs.count_up codes.now }
+    ensures down_exact { result.1 ≡ specs.count_down codes.now }
+    ensures up_bound { result.0 ≤ length codes.now }
+    ensures down_bound { result.1 ≤ length codes.now }
+{
+    let mut up: u64 = 0;
+    let mut down: u64 = 0;
+    let mut i: usize = 0;
+    while i < codes.len() {
+        let c = codes[i];
+        if c == 1 {
+            up += 1;
+        } else if c == 2 {
+            down += 1;
+        }
+        i += 1;
+    }
+    (up, down)
+}
+
+// =========================================================================
+// 4. Convex zero-exclusion, box disjointness & degree conservation
+// =========================================================================
+
+#[total]
+pub fn box_excludes_zero_signs(re_lo: u64, re_hi: u64, im_lo: u64, im_hi: u64) -> u64
+    requires { re_lo ≤ 2 × re_hi ≤ 2 × im_lo ≤ 2 × im_hi ≤ 2 }
+    ensures exact { result ≡ specs.spec_box_excludes_zero re_lo re_hi im_lo im_hi }
+    ensures bound { result ≤ 1 }
+{
+    if re_lo == 2 || re_hi == 1 || im_lo == 2 || im_hi == 1 {
+        1
+    } else {
+        0
+    }
+}
+
+#[total]
+pub fn all_segments_exclude_zero(flags: &[u64]) -> u64
+    ensures exact { result ≡ specs.all_one flags.now }
+    ensures bound { result ≤ 1 }
+{
+    let mut i: usize = 0;
+    while i < flags.len() {
+        if flags[i] != 1 {
+            return 0;
+        }
+        i += 1;
+    }
+    1
+}
+
+#[total]
+pub fn rect_disjoint_flags(x_sep: u64, y_sep: u64) -> u64
+    requires { x_sep ≤ 1 × y_sep ≤ 1 }
+    ensures exact { result ≡ specs.spec_rect_disjoint x_sep y_sep }
+    ensures bound { result ≤ 1 }
+{
+    if x_sep == 1 || y_sep == 1 { 1 } else { 0 }
+}
+
+#[total]
+pub fn cert_degree_step(acc: u64, factor_deg: u64, mult: u64, max_deg: u64) -> u64
+    requires { acc ≤ max_deg × max_deg < 4294967296 × factor_deg ≤ max_deg × mult ≤ max_deg }
+    ensures within { acc + factor_deg * mult ≤ max_deg → result ≡ acc + factor_deg * mult }
+    ensures overflow { max_deg < acc + factor_deg * mult → result ≡ max_deg + 1 }
+{
+    let term = factor_deg * mult;
+    let total = acc + term;
+    if total <= max_deg { total } else { max_deg + 1 }
+}
+
+// =========================================================================
+// 5. Bounded GPU exact 64x64->128 wide multiply & fail-closed domain guards
+//    (exact match to the PTX kernels emitted by emit_ptx --target sm_75)
+// =========================================================================
+
+/// Pure u64 32-bit-limb wide multiply matching the PTX kernel (zero u128).
+/// Proves exact mathematical identity hi * 2^64 + lo == a * b with zero overflow.
+#[total]
+pub fn mul_u64_wide_exact(a: u64, b: u64) -> (u64, u64)
+    ensures exact { result.0 * 2 ^ 64 + result.1 ≡ a * b }
+{
+    let base: u64 = 4294967296u64;
+    let a_lo = a % base;
+    let a_hi = a / base;
+    let b_lo = b % base;
+    let b_hi = b / base;
+
+    let p0 = a_lo * b_lo;
+    let p1 = a_lo * b_hi;
+    let p2 = a_hi * b_lo;
+    let p3 = a_hi * b_hi;
+
+    let mid1 = (p0 / base) + (p1 % base) + (p2 % base);
+    let lo = (p0 % base) + (mid1 % base) * base;
+    let carry_hi = (mid1 / base) + (p1 / base) + (p2 / base);
+    let hi = p3 + carry_hi;
+    (hi, lo)
+}
+
+/// Exact comparison of two unsigned 128-bit integers (ahi, alo) vs (bhi, blo):
+/// 0 = equal, 1 = less than, 2 = greater than.
+#[total]
+pub fn cmp_u128_code(ahi: u64, alo: u64, bhi: u64, blo: u64) -> u64
+    ensures exact { result ≡ specs.spec_cmp_u128 (ahi * 2 ^ 64 + alo) (bhi * 2 ^ 64 + blo) }
+    ensures bound { result ≤ 2 }
+{
+    if ahi < bhi {
+        1
+    } else if ahi > bhi {
+        2
+    } else if alo < blo {
+        1
+    } else if alo > blo {
+        2
+    } else {
+        0
+    }
+}
+
+/// Bounded GPU coordinate domain guard: |coord| <= 2^62 - 1 = 4611686018427387903.
+#[total]
+pub fn gpu_coord_in_domain(mag: u64) -> u64
+    ensures in_dom { mag ≤ 4611686018427387903 → result ≡ 1 }
+    ensures out_dom { 4611686018427387903 < mag → result ≡ 0 }
+    ensures bound { result ≤ 1 }
+{
+    if mag <= 4611686018427387903u64 { 1 } else { 0 }
+}
+
+/// Bounded GPU Horner domain guard: |val| <= 2^30 = 1073741824.
+#[total]
+pub fn gpu_horner_in_domain(mag: u64) -> u64
+    ensures in_dom { mag ≤ 1073741824 → result ≡ 1 }
+    ensures out_dom { 1073741824 < mag → result ≡ 0 }
+    ensures bound { result ≤ 1 }
+{
+    if mag <= 1073741824u64 { 1 } else { 0 }
+}
+
+/// Fail-closed GPU edge status classification:
+///   1 = STATUS_OK, 2 = STATUS_FALLBACK_CPU, 3 = STATUS_ZERO_NOT_EXCLUDED, 4 = STATUS_INVALID.
+#[total]
+pub fn gpu_edge_status_code(signs_ok: u64, in_domain: u64, zero_excl: u64) -> u64
+    requires { signs_ok ≤ 1 × in_domain ≤ 1 × zero_excl ≤ 1 }
+    ensures exact { result ≡ specs.spec_gpu_edge_status signs_ok in_domain zero_excl }
+    ensures fail_closed { result ≡ 1 → (signs_ok ≡ 1 × in_domain ≡ 1 × zero_excl ≡ 1) }
+    ensures range { 1 ≤ result × result ≤ 4 }
+{
+    if signs_ok != 1 {
+        return 4;
+    }
+    if in_domain != 1 {
+        return 2;
+    }
+    if zero_excl != 1 {
+        return 3;
+    }
+    1
+}
+
+/// Gated GPU winding code output: non-OK status emits 0 (no silent contribution).
+#[total]
+pub fn gpu_winding_delta(status: u64, ray_c: u64) -> u64
+    requires { 1 ≤ status × status ≤ 4 × ray_c ≤ 2 }
+    ensures exact { result ≡ specs.spec_gpu_delta status ray_c }
+    ensures bound { result ≤ 2 }
+{
+    if status == 1 { ray_c } else { 0 }
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let (_lo, c) = add_carry(18446744073709551615u64, 1u64, 0u64);
+    let (hi, lo) = mul_u64_wide_exact(4611686018427387903u64, 4611686018427387903u64);
+    let cmp = cmp_u128_code(hi, lo, hi, lo);
+    let det = det_sign_from_cross(2u64, 2u64, 1u64, 2u64, 2u64);
+    let rc = ray_crossing_code(1u64, 2u64, det);
+    let st = gpu_edge_status_code(1u64, gpu_coord_in_domain(4611686018427387903u64), 1u64);
+    let d = gpu_winding_delta(st, rc);
+    if c == 1 && cmp == 0 && d == 1 { 0 } else { 1 }
+}

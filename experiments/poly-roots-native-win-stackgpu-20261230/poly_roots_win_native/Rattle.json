@@ -1,0 +1,29 @@
+{
+  "name": "poly_roots_win_native",
+  "version": "0.1.0",
+  "crates": {
+    "poly_roots_win_native": {
+      "path": ".",
+      "deps": [
+        "std",
+        "gpu",
+        "gpu_core",
+        "poly_roots_core"
+      ]
+    }
+  },
+  "packages": {
+    "gpu": {
+      "version": "0.1.0",
+      "path": "../../../stack/gpu"
+    },
+    "gpu_core": {
+      "version": "0.1.0",
+      "path": "../../../stack/gpu-core"
+    },
+    "poly_roots_core": {
+      "version": "0.1.0",
+      "path": "../poly_roots_core"
+    }
+  }
+}

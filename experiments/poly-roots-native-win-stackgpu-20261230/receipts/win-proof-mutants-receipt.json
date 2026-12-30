@@ -1,0 +1,35 @@
+{
+  "total": 4,
+  "rejected": 4,
+  "all_rejected": true,
+  "results": [
+    {
+      "mutant": "m1_add_carry_dropped",
+      "returncode": 1,
+      "verdict_written": false,
+      "rejected": true,
+      "elapsed_s": 24.62
+    },
+    {
+      "mutant": "m2_mul_u64_wide_dropped_carry",
+      "returncode": 1,
+      "verdict_written": false,
+      "rejected": true,
+      "elapsed_s": 24.59
+    },
+    {
+      "mutant": "m3_gpu_coord_domain_off_by_one",
+      "returncode": 1,
+      "verdict_written": false,
+      "rejected": true,
+      "elapsed_s": 23.62
+    },
+    {
+      "mutant": "m4_gpu_status_silent_bypass_overflow",
+      "returncode": 1,
+      "verdict_written": false,
+      "rejected": true,
+      "elapsed_s": 23.17
+    }
+  ]
+}
