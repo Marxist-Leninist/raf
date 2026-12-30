@@ -1,0 +1,4 @@
+#![targets("x86_64-linux")]
+#![dialect(Rattle)]
+mod json;
+fn main()->u8 { json::smoke() }

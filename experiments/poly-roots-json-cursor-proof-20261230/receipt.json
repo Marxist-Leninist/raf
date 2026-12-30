@@ -1,0 +1,72 @@
+{
+ "compiler_sha256": "92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570",
+ "frozen_base": "8858553cf6ec7995d9985cd2a27a6ad37c0c812f",
+ "full_source_patch_sha256": "d859b365c4cd498728cd2431aca7c37be67349af324b3f68410ec138b6d8f304",
+ "initial_attempts": {
+  "exact_two_open_goals": {
+   "rc": 101,
+   "sampled_group_rss_kib": 718396,
+   "seconds": 14.040842974999975,
+   "stop": null
+  },
+  "import_placement": {
+   "rc": 101,
+   "sampled_group_rss_kib": 586572,
+   "seconds": 8.285809451999967,
+   "stop": null
+  }
+ },
+ "mutants": {
+  "accept_nonmatching_literal": {
+   "failed_goal": "json-impl-Parser-a-parse_literal returns-clause-exact",
+   "receipt": {
+    "rc": 101,
+    "sampled_group_rss_kib": 709348,
+    "seconds": 12.249495582000009,
+    "stop": null
+   },
+   "source_sha256": "328a85fff2da0082858d7bc342229ecb53698b881b79a0d800b18dc6b478c4d1"
+  },
+  "no_bump": {
+   "failed_goal": "json-impl-Parser-a-bump returns-clause-cursor",
+   "receipt": {
+    "rc": 101,
+    "sampled_group_rss_kib": 698120,
+    "seconds": 11.552381410000066,
+    "stop": null
+   },
+   "source_sha256": "5d3ff6271ebe53e474dcdfadd412ba7131a6acf43cc2f150806bee26852c1f6e"
+  }
+ },
+ "oracle": {
+  "bad_advance": 16600,
+  "bad_bump": 96642,
+  "bad_match": 45230,
+  "bad_skip": 55224,
+  "comparisons": 197478,
+  "literal_accept": 21209,
+  "literal_reject": 176269
+ },
+ "ordinary_theorem_sha256": "01021ee2fb97f539833e392dbcf746589fae1b4fce99d65ff365df164eef8617",
+ "preview4_release": "v0.1.0-preview.4",
+ "proof_sha256": "74b487632bc6bc162ea6ff96fadef4a76c4e7ddaf0a987f4610c250ee647cbb1",
+ "proved_elf_exit": 42,
+ "proved_elf_sha256": "e597e0cadc8fa48869ae923f2ad0e667cf849103f75e54de40c91345d3b2a4b1",
+ "receipt": {
+  "rc": 0,
+  "sampled_group_rss_kib": 920532,
+  "seconds": 22.449855078999974,
+  "stop": null
+ },
+ "scope": "isolated extraction of exact Parser method bodies and original slice kernels; full package proof and user solver CLI requalification not rerun",
+ "source_sha256": "3475e81928e22f553a04e2809e5612212917fcdbffc97818a1f84f66bcae51e7",
+ "spec_sha256": "7b4c911d3b16527f894cef70b465050627b45c73da52c40ffba1f1294ba1b834",
+ "tests_theorem_sha256": "e524cf3c2c53532d1b4543d08439f2215b6321290b84f1f96b1a39510bc3ae74",
+ "unit_test": {
+  "rc": 0,
+  "sampled_group_rss_kib": 65500,
+  "seconds": 1.0129150999999865,
+  "stop": null
+ },
+ "unit_test_passed": 1
+}

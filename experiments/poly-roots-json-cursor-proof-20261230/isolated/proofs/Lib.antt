@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Json
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, at_bound
+from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, peek_none_outside, literal_slice_equiv
+pub ruleset default_tactic = (auto, drop_next, at_bound, ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, peek_none_outside, literal_slice_equiv)
+

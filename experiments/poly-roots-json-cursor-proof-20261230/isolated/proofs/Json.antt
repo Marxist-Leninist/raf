@@ -1,0 +1,81 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Zero-axiom machine-checked theorems for RFC 8259 JSON lexical/escape/number
+-- contracts and helper lemmas for loop invariants in src/json.rt.
+
+from native.List use get_elem?, take
+from std.Option use none
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, leb, length, ltb, true, ℕ,
+    ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, at_bound
+from Rattle.poly_roots.specs.Json use
+    spec_is_ws, spec_is_digit, spec_is_nonzero_digit, spec_all_digits,
+    spec_strict_nat_bytes, spec_strict_int_bytes, spec_pos_nat_bytes,
+    spec_hex_nibble, spec_decode_hex4, spec_is_high_surrogate, spec_is_low_surrogate,
+    spec_decode_surrogate_pair, spec_simple_escape, spec_needs_json_escape,
+    spec_ws_prefix_len, spec_bytes_eq, spec_peek
+
+-- Theorem 9: whitespace prefix length is bounded by slice length and skipping is idempotent.
+pub ws_prefix_len_bound : (bs : List ℕ) → spec_ws_prefix_len bs ≤ length bs
+ws_prefix_len_bound [] = grind
+ws_prefix_len_bound (b ∷ bs) = grind (ws_prefix_len_bound bs)
+
+pub ws_prefix_len_idempotent : (bs : List ℕ) → spec_ws_prefix_len (drop (spec_ws_prefix_len bs) bs) ≡ 0
+ws_prefix_len_idempotent [] = grind
+ws_prefix_len_idempotent (b ∷ bs) = grind (ws_prefix_len_idempotent bs)
+
+-- Theorem 10: byte-slice equality is reflexive, symmetric, and implies equal length.
+pub bytes_eq_refl : (xs : List ℕ) → spec_bytes_eq xs xs ≡ true
+bytes_eq_refl [] = grind
+bytes_eq_refl (x ∷ xs) = grind (bytes_eq_refl xs)
+
+pub bytes_eq_sym : (xs ys : List ℕ) → spec_bytes_eq xs ys ≡ spec_bytes_eq ys xs
+bytes_eq_sym [] [] = grind
+bytes_eq_sym [] (y ∷ ys) = grind
+bytes_eq_sym (x ∷ xs) [] = grind
+bytes_eq_sym (x ∷ xs) (y ∷ ys) = grind (bytes_eq_sym xs ys)
+
+pub bytes_eq_length : (xs ys : List ℕ) → spec_bytes_eq xs ys ≡ true → length xs ≡ length ys
+bytes_eq_length [] [] h = grind
+bytes_eq_length [] (y ∷ ys) h = grind
+bytes_eq_length (x ∷ xs) [] h = grind
+bytes_eq_length (x ∷ xs) (y ∷ ys) h = grind (bytes_eq_length xs ys)
+
+pub bytes_eq_diff_len : (xs ys : List ℕ) → length xs ≢ length ys → spec_bytes_eq xs ys ≡ false
+bytes_eq_diff_len [] [] h = grind
+bytes_eq_diff_len [] (y ∷ ys) h = grind
+bytes_eq_diff_len (x ∷ xs) [] h = grind
+bytes_eq_diff_len (x ∷ xs) (y ∷ ys) h = grind (bytes_eq_diff_len xs ys)
+
+-- Helper lemmas for slice drop invariants in src/json.rt.
+pub drop_zero_list : (xs : List ℕ) → drop 0 xs ≡ xs
+drop_zero_list [] = grind
+drop_zero_list (x ∷ xs) = grind
+
+pub drop_one_cons : (x : ℕ) → (xs : List ℕ) → drop 1 (x ∷ xs) ≡ xs
+drop_one_cons x xs = grind
+
+pub drop_all_nil_json : (xs : List ℕ) → drop (length xs) xs ≡ []
+drop_all_nil_json [] = grind
+drop_all_nil_json (x ∷ xs) = grind (drop_all_nil_json xs)
+
+pub drop_length_eq : (i : ℕ) → (xs : List ℕ) → i ≤ length xs → length (drop i xs) ≡ length xs - i
+drop_length_eq zero xs h = grind (drop_zero_list xs)
+drop_length_eq (suc i) [] h = grind
+drop_length_eq (suc i) (x ∷ xs) h = grind (drop_length_eq i xs)
+
+
+-- Cursor look-up and mathematical slice normalization.
+pub peek_none_outside : (bs : List ℕ) → (i : ℕ) → spec_peek bs i ≡ none → length bs ≤ i
+peek_none_outside [] i h = grind
+peek_none_outside (b ∷ bs) zero h = grind
+peek_none_outside (b ∷ bs) (suc i) h = grind (peek_none_outside bs i h)
+
+pub literal_slice_equiv : (bs : List ℕ) → (i n : ℕ) → drop i (take (i + n) bs) ≡ take n (drop i bs)
+literal_slice_equiv [] i n = grind
+literal_slice_equiv (b ∷ bs) zero n = grind
+literal_slice_equiv (b ∷ bs) (suc i) n = grind (literal_slice_equiv bs i n)

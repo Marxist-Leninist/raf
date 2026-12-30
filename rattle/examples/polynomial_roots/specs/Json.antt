@@ -4,6 +4,8 @@
 -- Formal RFC 8259 lexical, escape, UTF-16 surrogate, strict integer/rational,
 -- whitespace-skipping, and byte-slice equality specifications for src/json.rt.
 
+from native.List use get_elem?
+from RattleGenerated.Prelude use Option, take, drop
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, eqb, false, leb, length, ltb, true, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌,
@@ -108,3 +110,17 @@ spec_bytes_eq [] [] = true
 spec_bytes_eq [] (_ ∷ _) = false
 spec_bytes_eq (_ ∷ _) [] = false
 spec_bytes_eq (a ∷ as_) (b ∷ bs) = cond (eqb a b) (spec_bytes_eq as_ bs) false
+
+-- Exact conditional cursor semantics on arbitrary finite byte lists.
+abbrev pub spec_peek : List ℕ → ℕ → Option ℕ
+spec_peek bs i = get_elem? bs i
+abbrev pub spec_bump_pos : List ℕ → ℕ → ℕ
+spec_bump_pos bs i = cond (ltb i (length bs)) (i + 1) i
+abbrev pub spec_skip_pos : List ℕ → ℕ → ℕ
+spec_skip_pos bs i = cond (leb i (length bs)) (i + spec_ws_prefix_len (drop i bs)) i
+abbrev pub spec_literal_matches : List ℕ → ℕ → List ℕ → Bool
+spec_literal_matches bs i lit =
+    cond (leb (i + length lit) (length bs))
+      (spec_bytes_eq (drop i (take (i + length lit) bs)) lit) false
+abbrev pub spec_literal_pos : ℕ → List ℕ → Bool → ℕ
+spec_literal_pos i lit success = cond success (i + length lit) i

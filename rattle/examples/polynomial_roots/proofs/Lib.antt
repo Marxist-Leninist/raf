@@ -21,7 +21,7 @@ pub mod MathBridge
 pub mod Solver
 pub mod ArithBridge
 from ArithBridge use box_zero_free_of_excl, poly_is_one_eval_ne_zero
-from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq
+from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, peek_none_outside, literal_slice_equiv
 
 from Rattle.core.specs.Lemmas.Auto use auto
 pub from Rattle.poly_roots.crate.proofs.NatCore use *
@@ -101,4 +101,4 @@ counts_match_len_ne (_ ∷ _) [] _ = grind
 counts_match_len_ne (c ∷ cs) (d ∷ ds) h =
     grind (counts_match_len_ne cs ds (λ e. h (ap suc e)))
 
-pub ruleset default_tactic = (auto, drop_next, drop_all_nil, at_bound, count_up_append, count_down_append, all_one_append, ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, counts_match_len_ne, box_zero_free_of_excl, poly_is_one_eval_ne_zero)
+pub ruleset default_tactic = (auto, drop_next, drop_all_nil, at_bound, count_up_append, count_down_append, all_one_append, ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, peek_none_outside, literal_slice_equiv, counts_match_len_ne, box_zero_free_of_excl, poly_is_one_eval_ne_zero)

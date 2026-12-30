@@ -1,0 +1,177 @@
+--- a/rattle/examples/polynomial_roots/src/json.rt
++++ b/rattle/examples/polynomial_roots/src/json.rt
+@@ -220,24 +220,39 @@
+ }
+ 
+ impl<'a> Parser<'a> {
+-    fn new(bytes: &'a [u8]) -> Parser<'a> {
++    #[total]
++    fn new(bytes: &'a [u8]) -> Parser<'a>
++        ensures exact { result.pos ≡ 0 × result.bytes.now ≡ bytes.now }
++    {
+         Parser { bytes, pos: 0 }
+     }
+ 
+-    fn peek(&self) -> Option<u8> {
++    #[total]
++    fn peek(&self) -> Option<u8>
++        ensures exact { result ≡ specs.spec_peek self.now.bytes.now self.now.pos }
++    {
+         match self.bytes.get(self.pos) {
+             Some(b) => Some(*b),
+             None => None,
+         }
+     }
+ 
+-    fn bump(&mut self) -> Option<u8> {
++    #[total]
++    fn bump(&mut self) -> Option<u8>
++        ensures exact { result ≡ specs.spec_peek self.old.bytes.now self.old.pos }
++        ensures cursor { self.new.pos ≡ specs.spec_bump_pos self.old.bytes.now self.old.pos }
++        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
++    {
+         let b = self.peek()?;
+         self.pos = self.pos.checked_add(1)?;
+         Some(b)
+     }
+ 
+-    fn skip_ws(&mut self) {
++    #[total]
++    fn skip_ws(&mut self)
++        ensures cursor { self.new.pos ≡ specs.spec_skip_pos self.old.bytes.now self.old.pos }
++        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
++    {
+         if self.pos <= self.bytes.len() {
+             self.pos = skip_ws_offset(self.bytes, self.pos);
+         }
+@@ -408,7 +423,12 @@
+         Some(Json::IntNum(s))
+     }
+ 
+-    fn parse_literal(&mut self, lit: &[u8]) -> bool {
++    #[total]
++    fn parse_literal(&mut self, lit: &[u8]) -> bool
++        ensures exact { result ≡ specs.spec_literal_matches self.old.bytes.now self.old.pos lit.now }
++        ensures cursor { self.new.pos ≡ specs.spec_literal_pos self.old.pos lit.now result }
++        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
++    {
+         let Some(end) = self.pos.checked_add(lit.len()) else {
+             return false;
+         };
+@@ -1054,3 +1074,24 @@
+     let err_json = format_unsupported("bad \"quote\" \\ slash\nline");
+     assert!(parse_json(err_json.as_bytes()).is_some());
+ }
++
++#[test]
++fn test_parser_cursor_contracts() {
++    let mut p = Parser::new(b"  null");
++    p.skip_ws();
++    assert!(!p.parse_literal(b"nulx"));
++    assert_eq!(p.pos,2);
++    assert!(p.parse_literal(b"null"));
++    assert_eq!(p.pos,6);
++    let mut q=Parser::new(b"");
++    assert!(q.parse_literal(b""));
++    assert!(q.peek().is_none());
++    assert!(q.bump().is_none());
++    assert!(!q.parse_literal(b"x"));
++    q.pos=usize::MAX;
++    assert!(q.peek().is_none());
++    assert!(q.bump().is_none());
++    q.skip_ws();
++    assert!(!q.parse_literal(b""));
++    assert_eq!(q.pos,usize::MAX);
++}
+--- a/rattle/examples/polynomial_roots/specs/Json.antt
++++ b/rattle/examples/polynomial_roots/specs/Json.antt
+@@ -4,6 +4,8 @@
+ -- Formal RFC 8259 lexical, escape, UTF-16 surrogate, strict integer/rational,
+ -- whitespace-skipping, and byte-slice equality specifications for src/json.rt.
+ 
++from native.List use get_elem?
++from RattleGenerated.Prelude use Option, take, drop
+ from Prim.Native.Nat use suc, zero
+ from RattleGenerated.Prelude use
+     Bool, List, [], cond, eqb, false, leb, length, ltb, true, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌,
+@@ -108,3 +110,17 @@
+ spec_bytes_eq [] (_ ∷ _) = false
+ spec_bytes_eq (_ ∷ _) [] = false
+ spec_bytes_eq (a ∷ as_) (b ∷ bs) = cond (eqb a b) (spec_bytes_eq as_ bs) false
++
++-- Exact conditional cursor semantics on arbitrary finite byte lists.
++abbrev pub spec_peek : List ℕ → ℕ → Option ℕ
++spec_peek bs i = get_elem? bs i
++abbrev pub spec_bump_pos : List ℕ → ℕ → ℕ
++spec_bump_pos bs i = cond (ltb i (length bs)) (i + 1) i
++abbrev pub spec_skip_pos : List ℕ → ℕ → ℕ
++spec_skip_pos bs i = cond (leb i (length bs)) (i + spec_ws_prefix_len (drop i bs)) i
++abbrev pub spec_literal_matches : List ℕ → ℕ → List ℕ → Bool
++spec_literal_matches bs i lit =
++    cond (leb (i + length lit) (length bs))
++      (spec_bytes_eq (drop i (take (i + length lit) bs)) lit) false
++abbrev pub spec_literal_pos : ℕ → List ℕ → Bool → ℕ
++spec_literal_pos i lit success = cond success (i + length lit) i
+--- a/rattle/examples/polynomial_roots/specs/Lib.antt
++++ b/rattle/examples/polynomial_roots/specs/Lib.antt
+@@ -14,7 +14,7 @@
+     spec_strict_nat_bytes, spec_strict_int_bytes, spec_pos_nat_bytes,
+     spec_hex_nibble, spec_decode_hex4, spec_is_high_surrogate, spec_is_low_surrogate,
+     spec_decode_surrogate_pair, spec_simple_escape, spec_needs_json_escape,
+-    spec_ws_prefix_len, spec_bytes_eq
++    spec_ws_prefix_len, spec_bytes_eq, spec_peek, spec_bump_pos, spec_skip_pos, spec_literal_matches, spec_literal_pos
+ 
+ from Prim.Native.Nat use suc, zero
+ from RattleGenerated.Prelude use
+--- a/rattle/examples/polynomial_roots/proofs/Json.antt
++++ b/rattle/examples/polynomial_roots/proofs/Json.antt
+@@ -4,6 +4,8 @@
+ -- Zero-axiom machine-checked theorems for RFC 8259 JSON lexical/escape/number
+ -- contracts and helper lemmas for loop invariants in src/json.rt.
+ 
++from native.List use get_elem?, take
++from std.Option use none
+ from Prim.Native.Nat use suc, zero
+ from RattleGenerated.Prelude use
+     Bool, List, [], cond, drop, eqb, false, leb, length, ltb, true, ℕ,
+@@ -15,7 +17,7 @@
+     spec_strict_nat_bytes, spec_strict_int_bytes, spec_pos_nat_bytes,
+     spec_hex_nibble, spec_decode_hex4, spec_is_high_surrogate, spec_is_low_surrogate,
+     spec_decode_surrogate_pair, spec_simple_escape, spec_needs_json_escape,
+-    spec_ws_prefix_len, spec_bytes_eq
++    spec_ws_prefix_len, spec_bytes_eq, spec_peek
+ 
+ -- Theorem 1: hex nibble decoder is bounded by 16.
+ pub hex_nibble_bound : (b : ℕ) → spec_hex_nibble b ≤ 16
+@@ -134,3 +136,14 @@
+ drop_length_eq zero xs h = grind (drop_zero_list xs)
+ drop_length_eq (suc i) [] h = grind
+ drop_length_eq (suc i) (x ∷ xs) h = grind (drop_length_eq i xs)
++
++-- Cursor look-up and mathematical slice normalization.
++pub peek_none_outside : (bs : List ℕ) → (i : ℕ) → spec_peek bs i ≡ none → length bs ≤ i
++peek_none_outside [] i h = grind
++peek_none_outside (b ∷ bs) zero h = grind
++peek_none_outside (b ∷ bs) (suc i) h = grind (peek_none_outside bs i h)
++
++pub literal_slice_equiv : (bs : List ℕ) → (i n : ℕ) → drop i (take (i + n) bs) ≡ take n (drop i bs)
++literal_slice_equiv [] i n = grind
++literal_slice_equiv (b ∷ bs) zero n = grind
++literal_slice_equiv (b ∷ bs) (suc i) n = grind (literal_slice_equiv bs i n)
+--- a/rattle/examples/polynomial_roots/proofs/Lib.antt
++++ b/rattle/examples/polynomial_roots/proofs/Lib.antt
+@@ -21,7 +21,7 @@
+ pub mod Solver
+ pub mod ArithBridge
+ from ArithBridge use box_zero_free_of_excl, poly_is_one_eval_ne_zero
+-from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq
++from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, peek_none_outside, literal_slice_equiv
+ 
+ from Rattle.core.specs.Lemmas.Auto use auto
+ pub from Rattle.poly_roots.crate.proofs.NatCore use *
+@@ -101,4 +101,4 @@
+ counts_match_len_ne (c ∷ cs) (d ∷ ds) h =
+     grind (counts_match_len_ne cs ds (λ e. h (ap suc e)))
+ 
+-pub ruleset default_tactic = (auto, drop_next, drop_all_nil, at_bound, count_up_append, count_down_append, all_one_append, ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, counts_match_len_ne, box_zero_free_of_excl, poly_is_one_eval_ne_zero)
++pub ruleset default_tactic = (auto, drop_next, drop_all_nil, at_bound, count_up_append, count_down_append, all_one_append, ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, peek_none_outside, literal_slice_equiv, counts_match_len_ne, box_zero_free_of_excl, poly_is_one_eval_ne_zero)

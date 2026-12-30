@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget, drop, length, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.poly_roots.crate.given use json-skip_ws_offset-given, json-bytes_eq_slice-given
+from Rattle.poly_roots.specs.Json use spec_ws_prefix_len, spec_bytes_eq
+
+abbrev pub json-skip_ws_offset {𝓁} : json-skip_ws_offset-given {𝓁, _}
+json-skip_ws_offset = record {
+  loop-i = λ now.
+    (now.start ≤ now.i)
+    × (now.i ≤ length now.bytes.now)
+    × (now.i + spec_ws_prefix_len (drop now.i now.bytes.now)
+       ≡ now.start + spec_ws_prefix_len (drop now.start now.bytes.now));
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub json-bytes_eq_slice {𝓁} : json-bytes_eq_slice-given {𝓁, _}
+json-bytes_eq_slice = record {
+  loop-i = λ now.
+    (now.i ≤ length now.a.now)
+    × (length now.a.now ≡ length now.b.now)
+    × (spec_bytes_eq now.a.now now.b.now
+       ≡ spec_bytes_eq (drop now.i now.a.now) (drop now.i now.b.now));
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+

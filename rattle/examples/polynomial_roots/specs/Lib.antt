@@ -14,7 +14,7 @@ pub from Rattle.poly_roots.specs.Json use
     spec_strict_nat_bytes, spec_strict_int_bytes, spec_pos_nat_bytes,
     spec_hex_nibble, spec_decode_hex4, spec_is_high_surrogate, spec_is_low_surrogate,
     spec_decode_surrogate_pair, spec_simple_escape, spec_needs_json_escape,
-    spec_ws_prefix_len, spec_bytes_eq
+    spec_ws_prefix_len, spec_bytes_eq, spec_peek, spec_bump_pos, spec_skip_pos, spec_literal_matches, spec_literal_pos
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use

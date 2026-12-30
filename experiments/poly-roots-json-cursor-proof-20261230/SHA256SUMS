@@ -1,0 +1,12 @@
+fd323da77c85971e88b553ef9e5929ebce036c8d9806757b98d0511bba9454cf  ./README.md
+d859b365c4cd498728cd2431aca7c37be67349af324b3f68410ec138b6d8f304  ./final.patch
+fe4490fb975b066f39c5b9e529dae5b97563522a0c2db9e1f0d082afcf586e39  ./isolated/Rattle.json
+ab5ca455d8bb865c627daa907f9df5e749b78ce4bfc2393a35c4265a79d38cfe  ./isolated/proofs/Invariants.antt
+74b487632bc6bc162ea6ff96fadef4a76c4e7ddaf0a987f4610c250ee647cbb1  ./isolated/proofs/Json.antt
+4ac269bd28527b6df6e34db2a46e1c1864f0e7308fcb7a3372e7d9f39e9df94d  ./isolated/proofs/Lib.antt
+7b4c911d3b16527f894cef70b465050627b45c73da52c40ffba1f1294ba1b834  ./isolated/specs/Json.antt
+0ae9430effdb466ebd7a46d5f0998f861ab58a6b8479cc04f96524ef99d88ecf  ./isolated/specs/Lib.antt
+3475e81928e22f553a04e2809e5612212917fcdbffc97818a1f84f66bcae51e7  ./isolated/src/json.rt
+fdfe2e23d5a4bee81c50af00ff371833718e09f443f017e6506eb8a856577d94  ./isolated/src/main.rt
+03394e705fb354bc277ebcc8952de79f6f4eb836719caede642f83f418f5165b  ./oracle.py
+4405c92683e138a34ab231c4a52f640322532efffa9fb238ef056348a301c733  ./receipt.json

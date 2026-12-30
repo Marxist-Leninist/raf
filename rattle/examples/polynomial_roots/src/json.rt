@@ -220,24 +220,39 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    fn new(bytes: &'a [u8]) -> Parser<'a> {
+    #[total]
+    fn new(bytes: &'a [u8]) -> Parser<'a>
+        ensures exact { result.pos ≡ 0 × result.bytes.now ≡ bytes.now }
+    {
         Parser { bytes, pos: 0 }
     }
 
-    fn peek(&self) -> Option<u8> {
+    #[total]
+    fn peek(&self) -> Option<u8>
+        ensures exact { result ≡ specs.spec_peek self.now.bytes.now self.now.pos }
+    {
         match self.bytes.get(self.pos) {
             Some(b) => Some(*b),
             None => None,
         }
     }
 
-    fn bump(&mut self) -> Option<u8> {
+    #[total]
+    fn bump(&mut self) -> Option<u8>
+        ensures exact { result ≡ specs.spec_peek self.old.bytes.now self.old.pos }
+        ensures cursor { self.new.pos ≡ specs.spec_bump_pos self.old.bytes.now self.old.pos }
+        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
+    {
         let b = self.peek()?;
         self.pos = self.pos.checked_add(1)?;
         Some(b)
     }
 
-    fn skip_ws(&mut self) {
+    #[total]
+    fn skip_ws(&mut self)
+        ensures cursor { self.new.pos ≡ specs.spec_skip_pos self.old.bytes.now self.old.pos }
+        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
+    {
         if self.pos <= self.bytes.len() {
             self.pos = skip_ws_offset(self.bytes, self.pos);
         }
@@ -408,7 +423,12 @@ impl<'a> Parser<'a> {
         Some(Json::IntNum(s))
     }
 
-    fn parse_literal(&mut self, lit: &[u8]) -> bool {
+    #[total]
+    fn parse_literal(&mut self, lit: &[u8]) -> bool
+        ensures exact { result ≡ specs.spec_literal_matches self.old.bytes.now self.old.pos lit.now }
+        ensures cursor { self.new.pos ≡ specs.spec_literal_pos self.old.pos lit.now result }
+        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
+    {
         let Some(end) = self.pos.checked_add(lit.len()) else {
             return false;
         };
@@ -1053,4 +1073,25 @@ fn test_json_rfc8259_escapes_and_strict_numbers() {
     // 5. format_unsupported always produces parseable JSON even with quotes/backslashes/newlines
     let err_json = format_unsupported("bad \"quote\" \\ slash\nline");
     assert!(parse_json(err_json.as_bytes()).is_some());
+}
+
+#[test]
+fn test_parser_cursor_contracts() {
+    let mut p = Parser::new(b"  null");
+    p.skip_ws();
+    assert!(!p.parse_literal(b"nulx"));
+    assert_eq!(p.pos,2);
+    assert!(p.parse_literal(b"null"));
+    assert_eq!(p.pos,6);
+    let mut q=Parser::new(b"");
+    assert!(q.parse_literal(b""));
+    assert!(q.peek().is_none());
+    assert!(q.bump().is_none());
+    assert!(!q.parse_literal(b"x"));
+    q.pos=usize::MAX;
+    assert!(q.peek().is_none());
+    assert!(q.bump().is_none());
+    q.skip_ws();
+    assert!(!q.parse_literal(b""));
+    assert_eq!(q.pos,usize::MAX);
 }

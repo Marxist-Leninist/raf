@@ -1,0 +1,141 @@
+#[total]
+pub fn is_json_ws(b: u8) -> bool
+    ensures exact { result ≡ specs.spec_is_ws b }
+{
+    b == b' ' || b == b'\t' || b == b'\n' || b == b'\r'
+}
+
+#[total]
+pub fn skip_ws_offset(bytes: &[u8], start: usize) -> usize
+    requires { start ≤ length bytes.now }
+    ensures exact { result ≡ start + specs.spec_ws_prefix_len (drop start bytes.now) }
+    ensures bound { start ≤ result × result ≤ length bytes.now }
+{
+    let mut i: usize = start;
+    while i < bytes.len() {
+        if !is_json_ws(bytes[i]) {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+#[total]
+pub fn bytes_eq_slice(a: &[u8], b: &[u8]) -> bool
+    ensures exact { result ≡ specs.spec_bytes_eq a.now b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[derive(Drop)]
+struct Parser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Parser<'a> {
+    #[total]
+    fn new(bytes: &'a [u8]) -> Parser<'a>
+        ensures exact { result.pos ≡ 0 × result.bytes.now ≡ bytes.now }
+    {
+        Parser { bytes, pos: 0 }
+    }
+
+    #[total]
+    fn peek(&self) -> Option<u8>
+        ensures exact { result ≡ specs.spec_peek self.now.bytes.now self.now.pos }
+    {
+        match self.bytes.get(self.pos) {
+            Some(b) => Some(*b),
+            None => None,
+        }
+    }
+
+    #[total]
+    fn bump(&mut self) -> Option<u8>
+        ensures exact { result ≡ specs.spec_peek self.old.bytes.now self.old.pos }
+        ensures cursor { self.new.pos ≡ specs.spec_bump_pos self.old.bytes.now self.old.pos }
+        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
+    {
+        let b = self.peek()?;
+        self.pos = self.pos.checked_add(1)?;
+        Some(b)
+    }
+
+    #[total]
+    fn skip_ws(&mut self)
+        ensures cursor { self.new.pos ≡ specs.spec_skip_pos self.old.bytes.now self.old.pos }
+        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
+    {
+        if self.pos <= self.bytes.len() {
+            self.pos = skip_ws_offset(self.bytes, self.pos);
+        }
+    }
+
+    #[total]
+    fn parse_literal(&mut self, lit: &[u8]) -> bool
+        ensures exact { result ≡ specs.spec_literal_matches self.old.bytes.now self.old.pos lit.now }
+        ensures cursor { self.new.pos ≡ specs.spec_literal_pos self.old.pos lit.now result }
+        ensures bytes { self.new.bytes.now ≡ self.old.bytes.now }
+    {
+        let Some(end) = self.pos.checked_add(lit.len()) else {
+            return false;
+        };
+        if end > self.bytes.len() {
+            return false;
+        }
+        if bytes_eq_slice(&self.bytes[self.pos..end], lit) {
+            self.pos = end;
+            true
+        } else {
+            false
+        }
+    }
+
+}
+
+pub fn smoke() -> u8 {
+    let bytes = b" \ttruex";
+    let mut p = Parser::new(bytes);
+    p.skip_ws();
+    let start = core::hint::black_box(p.pos);
+    p.pos = start;
+    if p.pos != 2 || p.peek() != Some(b't') || !p.parse_literal(b"true") { return 1; }
+    if p.pos != 6 || p.parse_literal(b"false") || p.pos != 6 { return 2; }
+    if p.bump() != Some(b'x') || p.pos != 7 || p.bump().is_some() || p.pos != 7 { return 3; }
+    if !p.parse_literal(b"") || p.pos != 7 { return 4; }
+    42
+}
+#[test]
+fn cursor_cases() {
+    assert_eq!(smoke(), 42);
+    let mut p = Parser::new(b"  null");
+    p.skip_ws();
+    assert!(!p.parse_literal(b"nulx"));
+    assert_eq!(p.pos,2);
+    assert!(p.parse_literal(b"null"));
+    assert_eq!(p.pos,6);
+    let mut q=Parser::new(b"");
+    assert!(q.parse_literal(b""));
+    assert!(q.peek().is_none());
+    assert!(q.bump().is_none());
+    assert!(!q.parse_literal(b"x"));
+    q.pos=usize::MAX;
+    assert!(q.peek().is_none());
+    assert!(q.bump().is_none());
+    q.skip_ws();
+    assert!(!q.parse_literal(b""));
+    assert_eq!(q.pos,usize::MAX);
+}
+
