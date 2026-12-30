@@ -1,0 +1,20 @@
+{
+  "raf-factor-fold-20261230": {
+    "receipt": {
+      "rc": 0,
+      "seconds": 19.789622404,
+      "sampled_group_rss_kib": 884320,
+      "stop": null
+    },
+    "log": "    Checking the proof kit of <workspace>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux\n     Proving poly_roots v0.1.0 (.)\n     Proving the program `poly_roots` as a whole\nnote: the address space has no room for O3's tables, so the library isn't optimized, and the executable differs from one built with more room\n      Proved `poly_roots` (5 steps, 11.8s)\n        Made the proved program package-proof/prove/bin/poly_roots\nnote: this proof is for no features (another feature set is another program).\nnote: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.\n"
+  },
+  "raf-factor-fold-mutant-20261230": {
+    "receipt": {
+      "rc": 101,
+      "seconds": 11.563927008999997,
+      "sampled_group_rss_kib": 669924,
+      "stop": null
+    },
+    "log": "    Checking the proof kit of <workspace>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux\n     Proving poly_roots v0.1.0 (.)\nerror: as printed, the two types differ only where one has `factor_eval_right f (suc n)` (expected), right after `factor_eval_prefix f (suc n) ≡`\n  --> proofs/FactorAssembly.antt:63:5\n   |\n63 |     prefix_shift f n ∙ ap (gauss_mul (f zero)) (prefix_right_equivalent (λ i. f (suc i)) n)\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n      and the other has `gauss_mul (f 0) (factor_eval_right (λ i. f (suc i)) n)` (found)\n      computed as far as they go, the two types differ only where one has `(factor_eval_right (λ i. f (suc i)) n)`\n      (expected) and the other has `record {re = Q.◌+◌ (Q.◌*◌ (f 0).re (factor_eval_right (λ i. f (suc i)) n).re) (Q.neg (Q.◌…[145 bytes]…*◌ (f 0).im (factor_eval_right (λ i. f (suc i)) n).re)}`\n      (found)\n      expected type `factor_eval_prefix f (suc n) ≡ factor_eval_right f (suc n)`, but this has type `factor_eval_prefix f (suc n) ≡ gauss_mul (f 0) (factor_eval_right (λ i. f (suc i)) n)`\n      `factor_eval_right (λ i. f (suc i)) n` computes no further: `factor_eval_right` matches on `n`\n\nfound 1 error\nerror: the proof of `poly_roots` failed, so nothing is proved\nhelp: change the code, its contract or proofs/, then run `cargo-rattle prove` again\n"
+  }
+}

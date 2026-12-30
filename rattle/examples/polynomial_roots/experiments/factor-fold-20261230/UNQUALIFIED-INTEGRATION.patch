@@ -1,0 +1,104 @@
+--- a/rattle/examples/polynomial_roots/src/solver.rt
++++ b/rattle/examples/polynomial_roots/src/solver.rt
+@@ -19,7 +19,7 @@
+ 
+ ghost {
+     from Rattle.poly_roots.specs.Arith use
+-        Gauss, gauss_eqb, gauss_one, gauss_zero, list_map, mk_gauss, nat_val, poly_deriv,
++        Gauss, gauss_pow, factor_eval_prefix, poly_scale_div, gauss_eqb, gauss_one, gauss_zero, list_map, mk_gauss, nat_val, poly_deriv,
+         poly_eval, q_eqb, q_frac, q_ltb, q_nat, q_neg, q_one, q_sub, q_zero, rat_val_raw,
+         seg_box_contains
+ };
+@@ -1459,6 +1459,16 @@
+     n_u64: u64,
+ ) -> Option<(Poly, Poly)>
+     requires { n_u64 < 4294967296 }
++    ensures products_exact {
++        elim result [
++            None ↦ ⊤
++          | Some pair ↦
++              ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) pair.0.coeffs) z ≡
++                  factor_eval_prefix (λ j. elim (get_elem? factors.now j) [ none ↦ gauss_one | some fc ↦ gauss_pow (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) fc.poly.coeffs) z) fc.multiplicity ]) (length factors.now))
++              × ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) pair.1.coeffs) z ≡
++                  factor_eval_prefix (λ j. elim (get_elem? factors.now j) [ none ↦ gauss_one | some fc ↦ poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) fc.poly.coeffs) z ]) (length factors.now))
++        ]
++    }
+     ensures sound {
+         elim result [
+             None ↦ ⊤
+@@ -1717,6 +1727,21 @@
+     Some(total_mult)
+ }
+ 
++/// Successful equality checks identify the exact monic scaling, not merely a degree match.
++fn product_matches_monic(p: &Poly, product: &Poly) -> bool
++    ensures sound {
++        result ≡ true → (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) product.now.coeffs) ≡
++            poly_scale_div (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) p.now.coeffs)
++                (get_or (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) p.now.coeffs) (length p.now.coeffs - 1) gauss_zero)
++    }
++{
++    let p_monic = match p.monic() {
++        Some(pm) => pm,
++        None => return false,
++    };
++    *product == p_monic
++}
++
+ pub(crate) fn verify(raw_coeffs: &[Gaussian], cert: &Certificate) -> bool
+     ensures header_ok {
+         result ≡ true →
+@@ -1949,11 +1974,7 @@
+         Some(pair) => pair,
+         None => return false,
+     };
+-    let p_monic = match p.monic() {
+-        Some(pm) => pm,
+-        None => return false,
+-    };
+-    if product != p_monic {
++    if !product_matches_monic(&p, &product) {
+         return false;
+     }
+ 
+--- a/rattle/examples/polynomial_roots/proofs/Invariants.antt
++++ b/rattle/examples/polynomial_roots/proofs/Invariants.antt
+@@ -60,7 +60,7 @@
+ from Rattle.poly_roots.specs use count_up, count_down, all_one
+ from Rattle.alloc.specs.Vec use All
+ from Rattle.poly_roots.specs.Arith use
+-    Gauss, box_contains, cauchy_l1_strict, gauss_add, gauss_div, gauss_eqb, gauss_mul, gauss_one, gauss_pow,
++    Gauss, factor_eval_prefix, box_contains, cauchy_l1_strict, gauss_add, gauss_div, gauss_eqb, gauss_mul, gauss_one, gauss_pow,
+     gauss_sub, gauss_zero, list_drop, list_map, mk_gauss, nat_dvd, nat_val, poly_canonical,
+     poly_deriv, poly_eval, poly_l1_sum_prefix, poly_prefix_eval, poly_scale_div, q_nat, q_pow,
+     q_eqb, q_one, q_zero, rat_val_raw, seg_box_contains
+@@ -1072,6 +1072,8 @@
+ solver-verify_factors_and_build_products = record {
+   loop-fi = λ now.
+     (now.fi ≤ length now.factors.now)
++    × ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.product.coeffs) z ≡ factor_eval_prefix (λ j. elim (get_elem? now.factors.now j) [ none ↦ gauss_one | some fc ↦ gauss_pow (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) fc.poly.coeffs) z) fc.multiplicity ]) now.fi)
++    × ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.sf.coeffs) z ≡ factor_eval_prefix (λ j. elim (get_elem? now.factors.now j) [ none ↦ gauss_one | some fc ↦ poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) fc.poly.coeffs) z ]) now.fi)
+     × ((i : ℕ) → i < now.fi →
+         elim (get_elem? now.factors.now i) [
+             none ↦ ⊤
+@@ -1131,6 +1133,8 @@
+   loop-pj = λ now.
+     (now.fi < length now.factors.now)
+     × (now.pj ≤ now.fi)
++    × ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.product.coeffs) z ≡ factor_eval_prefix (λ j. elim (get_elem? now.factors.now j) [ none ↦ gauss_one | some fc ↦ gauss_pow (poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) fc.poly.coeffs) z) fc.multiplicity ]) now.fi)
++    × ((z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) now.sf.coeffs) z ≡ factor_eval_prefix (λ j. elim (get_elem? now.factors.now j) [ none ↦ gauss_one | some fc ↦ poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) fc.poly.coeffs) z ]) now.fi)
+     × ((i : ℕ) → i < now.fi →
+         elim (get_elem? now.factors.now i) [
+             none ↦ ⊤
+--- a/rattle/examples/polynomial_roots/specs/Arith.antt
++++ b/rattle/examples/polynomial_roots/specs/Arith.antt
+@@ -302,3 +302,9 @@
+ poly_l1_sum_prefix cs b (suc k) =
+     Q.◌+◌ (poly_l1_sum_prefix cs b k) (Q.◌*◌ (gauss_l1 (get_or cs k gauss_zero)) (Q.◌^◌ b k))
+ 
++-- Left-associated factor product through the first n factors, with the
++-- index evaluator supplied by the caller's immutable factor slice.
++abbrev pub factor_eval_prefix : (ℕ → Gauss) → ℕ → Gauss
++factor_eval_prefix _ zero = gauss_one
++factor_eval_prefix f (suc n) = gauss_mul (factor_eval_prefix f n) (f n)
++

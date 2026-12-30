@@ -1,0 +1,27 @@
+{
+  "tests": 2058,
+  "weighted": 1372,
+  "distinct": 1282,
+  "mutant_rejected": {
+    "omit": 1274,
+    "swap": 1282,
+    "stale": 1299
+  },
+  "witness": {
+    "factors": [
+      {
+        "poly": "z+1",
+        "m": 1
+      },
+      {
+        "poly": "z+2",
+        "m": 2
+      }
+    ],
+    "z": "1",
+    "weighted": "18",
+    "sf": "6",
+    "omittedLast": "2",
+    "staleLast": "4"
+  }
+}

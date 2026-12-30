@@ -1,0 +1,63 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.poly_roots.specs.Arith use Gauss, gauss_mul,gauss_one,gauss_zero,mk_gauss,ℚ,factor_eval_prefix
+use native.Rat as Q
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Linear use over
+from reals.Solver.RatSolve use fold-//, reify
+from reals.Solver.Poly use alike
+from reals.Solver.Ring use ring
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+fold_q_sub : (x y : ℚ) → Q.◌-◌ x y ≡ Q.◌+◌ x (Q.neg y)
+fold_q_sub _ _ = refl
+
+pub gauss_eq : {a b : Gauss} → a.re ≡ b.re → a.im ≡ b.im → a ≡ b
+gauss_eq er ei = ap₂ mk_gauss er ei
+
+pub gauss_mul_one_l : (a : Gauss) → gauss_mul gauss_one a ≡ a
+gauss_mul_one_l a = gauss_eq (g0 a.re a.im) (g1 a.re a.im)
+  where
+    g0 : (x y : ℚ) → Q.◌-◌ (Q.◌*◌ Q.𝟙 x) (Q.◌*◌ Q.𝟘 y) ≡ x
+    g0 = over ℚ_algebra 2 _ λ ρ. simp (fold_q_sub, reify, fold-// ρ) (ring ℚ_algebra _ _ _ unfold alike in tt)
+    g1 : (x y : ℚ) → Q.◌+◌ (Q.◌*◌ Q.𝟙 y) (Q.◌*◌ Q.𝟘 x) ≡ y
+    g1 = over ℚ_algebra 2 _ λ ρ. simp (fold_q_sub, reify, fold-// ρ) (ring ℚ_algebra _ _ _ unfold alike in tt)
+
+pub gauss_mul_one_r : (a : Gauss) → gauss_mul a gauss_one ≡ a
+gauss_mul_one_r a = gauss_eq (g0 a.re a.im) (g1 a.re a.im)
+  where
+    g0 : (x y : ℚ) → Q.◌-◌ (Q.◌*◌ x Q.𝟙) (Q.◌*◌ y Q.𝟘) ≡ x
+    g0 = over ℚ_algebra 2 _ λ ρ. simp (fold_q_sub, reify, fold-// ρ) (ring ℚ_algebra _ _ _ unfold alike in tt)
+    g1 : (x y : ℚ) → Q.◌+◌ (Q.◌*◌ x Q.𝟘) (Q.◌*◌ y Q.𝟙) ≡ y
+    g1 = over ℚ_algebra 2 _ λ ρ. simp (fold_q_sub, reify, fold-// ρ) (ring ℚ_algebra _ _ _ unfold alike in tt)
+
+pub gauss_mul_assoc : (a b c : Gauss) → gauss_mul (gauss_mul a b) c ≡ gauss_mul a (gauss_mul b c)
+gauss_mul_assoc a b c = gauss_eq (g0 a.re a.im b.re b.im c.re c.im) (g1 a.re a.im b.re b.im c.re c.im)
+  where
+    g0 : (ar ai br bi cr ci : ℚ)
+        → Q.◌-◌ (Q.◌*◌ (Q.◌-◌ (Q.◌*◌ ar br) (Q.◌*◌ ai bi)) cr) (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ ar bi) (Q.◌*◌ ai br)) ci)
+          ≡ Q.◌-◌ (Q.◌*◌ ar (Q.◌-◌ (Q.◌*◌ br cr) (Q.◌*◌ bi ci))) (Q.◌*◌ ai (Q.◌+◌ (Q.◌*◌ br ci) (Q.◌*◌ bi cr)))
+    g0 = over ℚ_algebra 6 _ λ ρ. simp (fold_q_sub, reify, fold-// ρ) (ring ℚ_algebra _ _ _ unfold alike in tt)
+    g1 : (ar ai br bi cr ci : ℚ)
+        → Q.◌+◌ (Q.◌*◌ (Q.◌-◌ (Q.◌*◌ ar br) (Q.◌*◌ ai bi)) ci) (Q.◌*◌ (Q.◌+◌ (Q.◌*◌ ar bi) (Q.◌*◌ ai br)) cr)
+          ≡ Q.◌+◌ (Q.◌*◌ ar (Q.◌+◌ (Q.◌*◌ br ci) (Q.◌*◌ bi cr))) (Q.◌*◌ ai (Q.◌-◌ (Q.◌*◌ br cr) (Q.◌*◌ bi ci)))
+    g1 = over ℚ_algebra 6 _ λ ρ. simp (fold_q_sub, reify, fold-// ρ) (ring ℚ_algebra _ _ _ unfold alike in tt)
+
+
+-- Independently specified right-associated recursive product.
+abbrev factor_eval_right : (ℕ → Gauss) → ℕ → Gauss
+factor_eval_right _ zero = gauss_one
+factor_eval_right f (suc n) = gauss_mul (f zero) (factor_eval_right (λ i. f (suc i)) n)
+
+pub prefix_shift : (f : ℕ → Gauss) (n : ℕ) →
+    factor_eval_prefix f (suc n) ≡ gauss_mul (f zero) (factor_eval_prefix (λ i. f (suc i)) n)
+prefix_shift f zero = gauss_mul_one_l (f zero) ∙ sym (gauss_mul_one_r (f zero))
+prefix_shift f (suc n) =
+    ap (λ x. gauss_mul x (f (suc n))) (prefix_shift f n)
+    ∙ gauss_mul_assoc (f zero) (factor_eval_prefix (λ i. f (suc i)) n) (f (suc n))
+
+pub prefix_right_equivalent : (f : ℕ → Gauss) (n : ℕ) →
+    factor_eval_prefix f n ≡ factor_eval_right f n
+prefix_right_equivalent f zero = refl
+prefix_right_equivalent f (suc n) =
+    prefix_shift f n ∙ ap (gauss_mul (f zero)) (prefix_right_equivalent (λ i. f (suc i)) n)

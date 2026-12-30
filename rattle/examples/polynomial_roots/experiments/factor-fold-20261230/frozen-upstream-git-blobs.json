@@ -1,0 +1,31 @@
+{
+  "commit": "8858553cf6ec7995d9985cd2a27a6ad37c0c812f",
+  "files": {
+    "Rattle.json": "d2657b95013474153cc73ea9ebd70ef430199647",
+    "src/solver.rt": "c80d459136972865279d8a9b9d4549fc7505cbbe",
+    "src/poly.rt": "69757024458af85a262fab060168355af03d7f83",
+    "src/bigint.rt": "eac87dc6d61dd428e5dd084d270136f6545d7546",
+    "src/proved_core.rt": "de19e1d01a50abdfc09be7fbfc740080ffe9e8dc",
+    "src/main.rt": "ff5b506b4644ce1242d572831e4a97a22dd7b41e",
+    "src/json.rt": "0874dac34e8bd5de86a2d88bd52740b743edd557",
+    "specs/Arith.antt": "16ea99f69740787d54d490213a8cca21e321b07f",
+    "specs/Solver.antt": "30c0996635f2011693acf35e72cbba0a3bcb88a3",
+    "specs/Lib.antt": "a94d66d714b6b39f18ce826aac2d754cb47e2d77",
+    "specs/Json.antt": "3211d20abe3b3f0f9fddc8015224bcbea183663d",
+    "specs/MathBridge.antt": "1eaa6f26f6dfc71a7b89d99ffa79cb8c08d0129b",
+    "proofs/ArithBridge.antt": "6b8bf14c25c36de72d76d1ad27dbdcc4540c29a1",
+    "proofs/Invariants.antt": "7afc3dd201b95645f27fea854cb9d977231cf295",
+    "proofs/Lib.antt": "180064212f98840f73c5edf61476ad8413c7d8cb",
+    "proofs/Arith.antt": "1e3cda6d0ea7963b05c7ae0bb5c8eb53853fdff0",
+    "proofs/NatCore.antt": "6308124258c37894b43d329dc7c16fd9e6fa879e",
+    "proofs/NatOps.antt": "5e0434e1f8cae6ae9bc6162c6f185555dfee271c",
+    "proofs/NatBits.antt": "d5dfba708713afea9f5a2b3512ec534421d9c15e",
+    "proofs/RatArith.antt": "b13cfb7354c088626264716fff59e12e568b6dec",
+    "proofs/IntRatGauss.antt": "85aa39a2aee98d5621314dc38ef1f263c912831d",
+    "proofs/PolyArith.antt": "c59e5ab5883bbed40fd1765b0b268374932bbfd2",
+    "proofs/PolyProofs.antt": "6d9399369aca8131c7606a79b35999f5137ba596",
+    "proofs/Json.antt": "91e10ac95b6d15df1fd3aaf2ce6c90123da69739",
+    "proofs/MathBridge.antt": "615af43feee68e2ebad6926da7dce52f382cfc46",
+    "proofs/Solver.antt": "9eb503c629d2d57f2303dbdd81230c2d0b709156"
+  }
+}
