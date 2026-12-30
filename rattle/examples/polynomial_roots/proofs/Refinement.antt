@@ -1,0 +1,157 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Refinement ⦃this_target : ThisTarget⦄ where
+
+from Rattle.poly_roots.crate.needs use solver-check_segment_enclosure-returns-clause-refinement-goal
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.poly_roots.specs use count_down, count_up, spec_ray_code
+from Rattle.poly_roots.specs.Arith use
+    Gauss, box_contains, box_excludes_zero_pred, gauss_det, poly_eval, rat_sign, seg_box_contains
+from Rattle.poly_roots.specs.Refinement use codes, crossing, encloses, inside, stable
+from Rattle.poly_roots.crate.proofs.Arith use
+    q_le_max_left, q_le_max_right, q_min_le_left, q_min_le_right,
+    q_mul_le_of_nonneg, q_mul_le_of_nonpos
+from Rattle.poly_roots.crate.proofs.RatArith use
+    q_leb_false, q_leb_true, rat_cmp_eq_sub_sign, rat_cmp_to_gtb, rat_cmp_to_ltb
+from native.Bool use eqb
+use native.Rat as Q
+from native.Rat use ℚ
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- In a zero-free image box a chord straddling the real axis either
+-- crosses the positive ray, or all its real parts are negative. The
+-- left edge of the common box decides which, for both orientations.
+abbrev positive : ℚ → Bool
+positive x = eqb (rat_sign x) 2
+
+abbrev level : ℚ → Gauss → ℕ
+level l a = cond (positive l) (cond (positive a.im) 1 0) 0
+
+straddle : (l r d u : ℚ) (a b : Gauss)
+    → box_excludes_zero_pred l r d u
+    → box_contains l r d u a → box_contains l r d u b
+    → Q.◌≤◌ a.im Q.𝟘 → Q.◌<◌ Q.𝟘 b.im
+    → (positive (gauss_det a b) ≡ positive l)
+      × (eqb (rat_sign (gauss_det b a)) 1 ≡ positive l)
+straddle l r d u a b free ha hb ya yb =
+    let v = Q.◌*◌ a.im b.re in
+    let w = Q.◌*◌ a.re b.im in
+    let same : Q.leb w v ≡ Q.leb l Q.𝟘 =
+        elim (Q.≤_dec l Q.𝟘) [
+        | inl left ↦
+            let right : Q.◌<◌ r Q.𝟘 = λ h.
+                  free ((left, h), (Q.≤_trans _ a.im _ ha.1.0 ya,
+                      Q.≤_trans _ b.im _ (Q.total _ _ yb) hb.1.1)) in
+            let ar = Q.≤_trans _ r _ ha.0.1 (Q.total _ _ right) in
+            let br = Q.≤_trans _ r _ hb.0.1 (Q.total _ _ right) in
+            let w0 : Q.◌≤◌ w Q.𝟘 =
+                  Q.≤_trans _ _ _ (q_mul_le_of_nonneg _ _ _ ar (Q.total _ _ yb))
+                      (Q.≤_of_≡ _ _ (Q.zero-mul b.im)) in
+            let v0 : Q.◌≤◌ Q.𝟘 v =
+                  Q.≤_trans _ _ _ (Q.≤_of_≡ _ _ (sym (Q.zero-mul b.re)))
+                      (q_mul_le_of_nonpos _ _ _ ya br) in
+            q_leb_true w v (Q.≤_trans w Q.𝟘 v w0 v0) ∙ sym (q_leb_true l Q.𝟘 left)
+        | inr left ↦
+            let ar = Q.<_of_<_of_≤ _ l _ left ha.0.0 in
+            let br = Q.<_of_<_of_≤ _ l _ left hb.0.0 in
+            let v0 : Q.◌≤◌ v Q.𝟘 =
+                  Q.≤_trans _ _ _ (q_mul_le_of_nonneg _ _ _ ya (Q.total _ _ br))
+                      (Q.≤_of_≡ _ _ (Q.zero-mul b.re)) in
+            q_leb_false w v (Q.<_of_≤_of_< v Q.𝟘 w v0 (Q.mul-pos _ _ ar yb))
+                ∙ sym (q_leb_false l Q.𝟘 left)
+        ] in
+    let up : positive (gauss_det a b) ≡ Q.ltb v w =
+        ap (λ n. eqb n 2) (sym (rat_cmp_eq_sub_sign w v)) ∙ rat_cmp_to_gtb w v in
+    let down : eqb (rat_sign (gauss_det b a)) 1 ≡ Q.ltb v w =
+        ap (λ n. eqb n 1) (sym (rat_cmp_eq_sub_sign (Q.◌*◌ b.re a.im) (Q.◌*◌ b.im a.re)))
+        ∙ rat_cmp_to_ltb (Q.◌*◌ b.re a.im) (Q.◌*◌ b.im a.re)
+        ∙ (rw (Q.mul_comm b.re a.im, Q.mul_comm b.im a.re) refl) in
+    let ray = ap not same ∙ sym (rat_cmp_to_gtb l Q.𝟘) in
+    (up ∙ ray, down ∙ ray)
+
+nonpositive_sign : (x : ℚ) → Q.◌≤◌ x Q.𝟘 → rat_sign x ≤ 1
+nonpositive_sign x hx =
+    let p : positive x ≡ false = rat_cmp_to_gtb x Q.𝟘 ∙ ap not (q_leb_true x Q.𝟘 hx) in
+    let bound : rat_sign x ≤ 2 = grind in
+    grind only (bound, p)
+
+positive_sign : (x : ℚ) → Q.◌<◌ Q.𝟘 x → rat_sign x ≡ 2
+positive_sign x hx =
+    let p : positive x ≡ true = rat_cmp_to_gtb x Q.𝟘 ∙ ap not (q_leb_false x Q.𝟘 hx) in
+    grind only p
+
+-- Half-open endpoints: equality to zero belongs to the lower side.
+abbrev step : ℕ → ℕ → ℕ → Bool → Type 0
+step i j k enabled =
+    count_up [ spec_ray_code i j k ] + cond enabled (cond (eqb i 2) 1 0) 0
+    ≡ count_down [ spec_ray_code i j k ] + cond enabled (cond (eqb j 2) 1 0) 0
+
+balance : (l r d u : ℚ) (a b : Gauss)
+    → box_excludes_zero_pred l r d u
+    → box_contains l r d u a → box_contains l r d u b
+    → count_up [ crossing a b ] + level l a ≡ count_down [ crossing a b ] + level l b
+balance l r d u a b free ha hb =
+    elim (Q.≤_dec a.im Q.𝟘) [
+    | inl ya ↦ elim (Q.≤_dec b.im Q.𝟘) [
+      | inl yb ↦ low _ _ _ _ (nonpositive_sign a.im ya) (nonpositive_sign b.im yb)
+      | inr yb ↦ up _ _ _ _ (nonpositive_sign a.im ya) (positive_sign b.im yb)
+          (straddle l r d u a b free ha hb ya yb).0
+      ]
+    | inr ya ↦ elim (Q.≤_dec b.im Q.𝟘) [
+      | inl yb ↦ down _ _ _ _ (positive_sign a.im ya) (nonpositive_sign b.im yb)
+          (straddle l r d u b a free hb ha yb ya).1
+      | inr yb ↦ high _ _ _ _ (positive_sign a.im ya) (positive_sign b.im yb)
+      ]
+    ]
+  where
+    low : (i j k : ℕ) (e : Bool) → i ≤ 1 → j ≤ 1 → step i j k e
+    low i j k e h g = grind
+    high : (i j k : ℕ) (e : Bool) → i ≡ 2 → j ≡ 2 → step i j k e
+    high i j k e h g = grind
+    up : (i j k : ℕ) (e : Bool) → i ≤ 1 → j ≡ 2 → eqb k 2 ≡ e → step i j k e
+    up i j k e h g f = grind
+    down : (i j k : ℕ) (e : Bool) → i ≡ 2 → j ≤ 1 → eqb k 1 ≡ e → step i j k e
+    down i j k e h g f = grind
+
+-- A single image box works for every inserted point. The potential at
+-- each intermediate vertex cancels, including repeated points and turns.
+path_balance : (l r d u : ℚ) (p : List Gauss) (a b x : Gauss) (zs : List Gauss)
+    → box_excludes_zero_pred l r d u → encloses l r d u p a b
+    → seg_box_contains a b x → inside a b zs → seg_box_contains a b b
+    → count_up (codes p x zs b) + level l (poly_eval p x)
+      ≡ count_down (codes p x zs b) + level l (poly_eval p b)
+path_balance l r d u p a b x [] free enc hx _ hb =
+    balance l r d u (poly_eval p x) (poly_eval p b) free (enc x hx) (enc b hb)
+path_balance l r d u p a b x (z ∷ zs) free enc hx (hz, rest) hb =
+    let edge = balance l r d u (poly_eval p x) (poly_eval p z) free (enc x hx) (enc z hz) in
+    let tail = path_balance l r d u p a b z zs free enc hz rest hb in
+    omega only (edge, tail)
+
+pub refinement : (l r d u : ℚ) (p : List Gauss) (a b : Gauss)
+    → box_excludes_zero_pred l r d u → encloses l r d u p a b → stable p a b
+refinement l r d u p a b free enc =
+    ((l, r, d, u, free, enc), λ zs hz.
+    let ha : seg_box_contains a b a =
+          ((q_min_le_left a.re b.re, q_le_max_left a.re b.re),
+           (q_min_le_left a.im b.im, q_le_max_left a.im b.im)) in
+    let hb : seg_box_contains a b b =
+          ((q_min_le_right a.re b.re, q_le_max_right a.re b.re),
+           (q_min_le_right a.im b.im, q_le_max_right a.im b.im)) in
+    let path = path_balance l r d u p a b a zs free enc ha hz hb in
+    let direct = balance l r d u (poly_eval p a) (poly_eval p b) free (enc a ha) (enc b hb) in
+    omega only (path, direct))
+
+pub solver-check_segment_enclosure-returns-clause-refinement {ℓ} : solver-check_segment_enclosure-returns-clause-refinement-goal {ℓ}
+solver-check_segment_enclosure-returns-clause-refinement it h =
+    elim it.match-enclosure.branch [
+    | inl ok ↦
+        let enc = rw ok.in-Some.is at it.enclosure.ensures.sound in
+        let flag : ok.excludes_zero_flag.result ≡ 1 = grind only (ok.value-is, h) in
+        refinement _ _ _ _ _ _ _ (ok.excludes_zero_flag.ensures.sound flag) enc
+    | inr missing ↦ absurd (grind only (missing.value-is, h))
+    ]

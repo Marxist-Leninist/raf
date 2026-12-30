@@ -6,17 +6,50 @@ rationals Q(i), with no dependencies outside `std`.
 
 ## What is proved and what rests on tests
 
-Plainly: the 41 public kernels (`proved_core.rt`, `json.rt`, `solver.rt`,
-`main.rt`), all 73 arbitrary-precision arithmetic methods in `bigint.rt`, all
-26 polynomial/interval/enclosure methods in `poly.rt`, and the 6-clause
-structural, algebraic (monic, square-free, pairwise-coprime), box-validity,
-pairwise-disjointness, and zero-free factor-contour contracts on `verify` and
-`isolate` are proved by `cargo-rattle prove` to compute what their contracts
-say. The analytic argument principle (linking discrete winding count `1` to
-exact complex root count in `ℂ`), `product == p_monic` / `sf` assembly in
-`verify`, higher-level JSON parsing/formatting beyond the 13 proved kernels,
-and solver completeness rest on tests (`cargo-rattle test`, `self-test`, and
-`platform_smoke.py`).
+The Linux proof checks the stated contracts for the 41 public kernels,
+the arbitrary-precision arithmetic and polynomial methods, and six
+postconditions on each of `verify` and `isolate`. The latter include
+root-box bounds, disjoint interiors, monic factors and the segment
+guarantees below. The no-common-root checks for factor pairs and for
+a factor and its derivative quantify over **Gaussian rationals**.
+Excluding shared zeros over all of ℂ requires a stronger result.
+
+### What subdivision preserves
+
+If `check_segment_enclosure(p, a, b)` accepts, the signed sum of the
+ray crossings from `p(a)` to `p(b)` stays the same after inserting any
+finite list of Gaussian-rational samples in the closed input box spanned
+by `a` and `b`. For an axis-aligned edge this box is the segment itself.
+The guarantee also holds for every segment of a successful `verify_contour`
+and for the attributed factor contours in successful `verify` and
+`isolate` results.
+
+All sample values lie in one rectangle that excludes zero. If a chord
+straddles the real axis, that rectangle must lie wholly to the left or
+right of zero. On the left there is no positive-ray crossing. On the right
+the signed crossing is the change in the indicator of a strictly positive
+imaginary part. The intermediate terms cancel, even at a vertex on the
+ray. `specs/Refinement.antt` compares sums by cross-addition so a downward
+crossing survives natural-number arithmetic. The proof in
+`proofs/Refinement.antt` uses the same determinant and sign convention
+as `segment_ray_code`. The corollary `refinement_preserves_unit` in
+`proofs/Lib.antt` covers arbitrary preceding and following crossing codes.
+
+The contract retains the common image rectangle. In
+`proofs/Chords.antt`, `chord_blend_nonzero` uses this witness to show that
+every straight-line interpolation between points on two such chords
+avoids zero, even for real interpolation parameters. The chord endpoints
+are exact evaluations at Gaussian-rational inputs. This leaves the
+continuous polynomial curve between samples as a separate obligation.
+
+The result concerns the winding test. Grid order, work limits and
+enclosure checks still apply to a replacement certificate. The remaining
+obligations include connecting the returned winding to the full traversal,
+proving the analytic argument principle for the polynomial image, proving
+the factor products in `verify`, and establishing solver completeness.
+The full JSON codec also has behaviour covered only by tests. The
+standalone theorems that assume `CertValid` do not establish that a
+successful call to `verify` supplies all its hypotheses.
 
 `cargo-rattle prove` checks the entire program on `x86_64-linux` for memory
 safety, overflow freedom, slice bounds, and every `requires`/`ensures` contract
@@ -108,17 +141,17 @@ zero `--unproved` functions).
 - `src/solver.rt` enforces `Budget` (`ghost bounded: work <= max_work`),
   `Budget::tick`, `contour` (`max_work` preservation), `RectBox::{width,height}`,
   `rbox_corner`, `rect_disjoint`, `edge_point`, `check_segment_enclosure`
-  (zero-free segment bounding boxes), `polys_coprime` (no shared Gaussian
+  (nonvanishing and subdivision invariance), `polys_coprime` (no shared Gaussian
   rational root), `verify_side_grid`, `verify_contour` (non-degenerate box, 4
-  sides, strictly increasing `[0,1]` grids, and zero-free segments on all 4
+  sides, strictly increasing `[0,1]` grids, and certified segments on all 4
   sides), `verify_all_root_boxes_valid`, `verify_all_roots_disjoint`,
   `verify_factors_header_distinct`, `verify_factors_and_build_products` (monic,
-  square-free, pairwise-coprime factors), `verify_root_contours_and_factors`,
+  no common Gaussian-rational roots with derivatives or other factors),
+  `verify_root_contours_and_factors`,
   and 6-clause postconditions on both `verify` and `isolate` (schema/bits/bound/
   work metadata, root-box bounds/precision, pairwise open-interior disjointness,
-  distinct positive factor multiplicities, monic/square-free/pairwise-coprime
-  factors, and 4-sided zero-free factor contours with matching factor
-  attribution).
+  distinct positive factor multiplicities, the factor properties above,
+  and four-sided certified factor contours with matching attribution).
 - Only `read_input_bytes`, `write_all_fd`, and `main` in `src/main.rt` are
   marked `#[unconfined]` for file/stdio system calls.
 
@@ -157,9 +190,16 @@ cargo-rattle strength --offline --deny-loose
 cargo-rattle test --offline
 ./target/prove/bin/poly_roots self-test
 python3 -B platform_smoke.py --target linux-x86_64 ./target/prove/bin/poly_roots
+python3 -B contour_refinement.py ./target/prove/bin/poly_roots
 echo '{"coefficients":[1,0,0,0,1],"bits":12}' | ./target/prove/bin/poly_roots solve - > cert.json
 ./target/prove/bin/poly_roots verify cert.json
 ```
+
+Run the commands above in a standalone copy of this package with the
+Preview 4 kit. In a checkout containing `MODULE.bazel`, `cargo-rattle test`
+uses Bazel. The new CLI regression refines both sets of contours for
+`(z−1)²(z²+1)`, checks the ray intersections independently with exact
+fractions and exercises malformed grids.
 
 Unit tests (`cargo-rattle test --offline`) include explicit regression coverage
 for multi-limb coefficients above `2^64`, denominator-sensitive `exact_det_sign`

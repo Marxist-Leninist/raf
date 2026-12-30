@@ -1,0 +1,54 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Signed counts use cross-addition. Subtracting naturals would lose a
+-- downward crossing before the remaining sides of the contour are counted.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.poly_roots.specs use count_down, count_up, spec_ray_code
+from Rattle.poly_roots.specs.Arith use Gauss, box_contains, box_excludes_zero_pred, gauss_det, gauss_zero, poly_eval, rat_sign, seg_box_contains
+from Rattle.poly_roots.specs.Solver use spec_edge_point_q, spec_rbox_corner_q
+from native.Rat use ℚ
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The same code as the postcondition on poly::segment_ray_code.
+abbrev pub crossing : Gauss → Gauss → ℕ
+crossing u v = spec_ray_code (rat_sign u.im) (rat_sign v.im) (rat_sign (gauss_det u v))
+
+abbrev pub inside : Gauss → Gauss → List Gauss → Type 0
+inside _ _ [] = Unit {0}
+inside a b (z ∷ zs) = seg_box_contains a b z × inside a b zs
+
+abbrev pub codes : List Gauss → Gauss → List Gauss → Gauss → List ℕ
+codes p x [] y = [ crossing (poly_eval p x) (poly_eval p y) ]
+codes p x (z ∷ zs) y = crossing (poly_eval p x) (poly_eval p z) ∷ codes p z zs y
+
+-- Keep the shared image enclosure as evidence. Pointwise nonvanishing on
+-- Gaussian rationals alone does not suffice to exclude a zero on a chord.
+abbrev pub encloses : (l r d u : ℚ) → List Gauss → Gauss → Gauss → Type 0
+encloses l r d u p a b = (z : Gauss) → seg_box_contains a b z →
+    box_contains l r d u (poly_eval p z)
+
+abbrev pub image_box : List Gauss → Gauss → Gauss → Type 0
+image_box p a b = (l : ℚ) × (r : ℚ) × (d : ℚ) × (u : ℚ)
+    × box_excludes_zero_pred l r d u × encloses l r d u p a b
+
+abbrev pub same_count : List Gauss → Gauss → Gauss → Type 0
+same_count p a b = (zs : List Gauss) → inside a b zs →
+    count_up (codes p a zs b) + count_down (codes p a [] b)
+    ≡ count_down (codes p a zs b) + count_up (codes p a [] b)
+
+abbrev pub stable : List Gauss → Gauss → Gauss → Type 0
+stable p a b = image_box p a b × same_count p a b
+
+-- Carry the original nonvanishing guarantee and the signed-count guarantee
+-- together through the contour loops, the factor checks and both entry points.
+abbrev pub certified_segment :
+    List Gauss → ℚ → ℚ → ℚ → ℚ → ℕ → ℚ → ℚ → Type 0
+certified_segment p x0 x1 y0 y1 s t u =
+    let a = spec_rbox_corner_q x0 x1 y0 y1 s in
+    let b = spec_rbox_corner_q x0 x1 y0 y1 (s + 1) in
+    let x = spec_edge_point_q a.re a.im b.re b.im t in
+    let y = spec_edge_point_q a.re a.im b.re b.im u in
+    ((z : Gauss) → seg_box_contains x y z → ¬ (poly_eval p z ≡ gauss_zero))
+    × stable p x y

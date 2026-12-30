@@ -29,6 +29,7 @@ ghost {
         spec_mem_u64, spec_mult_entry_valid, spec_rect_disjoint_q, spec_root_box_valid_q,
         spec_side_len_bounds, spec_split_counts_conserved, spec_winding_unit
 };
+ghost { from Rattle.poly_roots.specs.Refinement use certified_segment, stable };
 ghost { from native.List use get_elem?, get_or };
 ghost { from std.Option use none, some };
 
@@ -648,68 +649,19 @@ pub(crate) fn isolate(
                                               | some tv ↦ elim (get_elem? ts (i + 1)) [
                                                     none ↦ ⊤
                                                   | some uv ↦
-                                                      (z : Gauss) →
-                                                          seg_box_contains
-                                                              (spec_edge_point_q
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).im
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).im
-                                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
-                                                              (spec_edge_point_q
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).im
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).im
-                                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
-                                                              z
-                                                          → ¬ (poly_eval
-                                                              (list_map
-                                                                  (λ c. mk_gauss
-                                                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
-                                                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
-                                                                  fc.poly.coeffs)
-                                                              z ≡ gauss_zero)
+                                                      certified_segment
+                                                          (list_map
+                                                              (λ c. mk_gauss
+                                                                  (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                                                  (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                                              fc.poly.coeffs)
+                                                          (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                          (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                          (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                          (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                          s
+                                                          (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v)
+                                                          (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v)
                                                 ]
                                             ]
                                   ])
@@ -1067,6 +1019,20 @@ pub(crate) fn check_segment_enclosure(p: &Poly, x: &Gaussian, y: &Gaussian) -> b
                     p.now.coeffs)
                 z ≡ gauss_zero)
     }
+    ensures refinement {
+        result ≡ true → stable
+            (list_map
+                (λ c. mk_gauss
+                    (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                    (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                p.now.coeffs)
+            (mk_gauss
+                (rat_val_raw x.now.re.n.neg x.now.re.n.mag.v x.now.re.d.v)
+                (rat_val_raw x.now.im.n.neg x.now.im.n.mag.v x.now.im.d.v))
+            (mk_gauss
+                (rat_val_raw y.now.re.n.neg y.now.re.n.mag.v y.now.re.d.v)
+                (rat_val_raw y.now.im.n.neg y.now.im.n.mag.v y.now.im.d.v))
+    }
 {
     match enclosure(p, x, y) {
         Some(enc) => enc.excludes_zero_flag() == 1,
@@ -1207,68 +1173,19 @@ pub(crate) fn verify_contour(
                               | some tv ↦ elim (get_elem? ts (i + 1)) [
                                     none ↦ ⊤
                                   | some uv ↦
-                                      (z : Gauss) →
-                                          seg_box_contains
-                                              (spec_edge_point_q
-                                                  (spec_rbox_corner_q
-                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
-                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
-                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
-                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
-                                                      s).re
-                                                  (spec_rbox_corner_q
-                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
-                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
-                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
-                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
-                                                      s).im
-                                                  (spec_rbox_corner_q
-                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
-                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
-                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
-                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
-                                                      (s + 1)).re
-                                                  (spec_rbox_corner_q
-                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
-                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
-                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
-                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
-                                                      (s + 1)).im
-                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
-                                              (spec_edge_point_q
-                                                  (spec_rbox_corner_q
-                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
-                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
-                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
-                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
-                                                      s).re
-                                                  (spec_rbox_corner_q
-                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
-                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
-                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
-                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
-                                                      s).im
-                                                  (spec_rbox_corner_q
-                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
-                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
-                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
-                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
-                                                      (s + 1)).re
-                                                  (spec_rbox_corner_q
-                                                      (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
-                                                      (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
-                                                      (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
-                                                      (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
-                                                      (s + 1)).im
-                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
-                                              z
-                                          → ¬ (poly_eval
-                                              (list_map
-                                                  (λ c. mk_gauss
-                                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
-                                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
-                                                  p.now.coeffs)
-                                              z ≡ gauss_zero)
+                                      certified_segment
+                                          (list_map
+                                              (λ c. mk_gauss
+                                                  (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                                  (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                              p.now.coeffs)
+                                          (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                                          (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                                          (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                                          (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                                          s
+                                          (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v)
+                                          (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v)
                                 ]
                             ]
                   ]
@@ -1614,68 +1531,19 @@ pub(crate) fn verify_root_contours_and_factors(
                                               | some tv ↦ elim (get_elem? ts (i + 1)) [
                                                     none ↦ ⊤
                                                   | some uv ↦
-                                                      (z : Gauss) →
-                                                          seg_box_contains
-                                                              (spec_edge_point_q
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).im
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).im
-                                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
-                                                              (spec_edge_point_q
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).im
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).im
-                                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
-                                                              z
-                                                          → ¬ (poly_eval
-                                                              (list_map
-                                                                  (λ c. mk_gauss
-                                                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
-                                                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
-                                                                  fc.poly.coeffs)
-                                                              z ≡ gauss_zero)
+                                                      certified_segment
+                                                          (list_map
+                                                              (λ c. mk_gauss
+                                                                  (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                                                  (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                                              fc.poly.coeffs)
+                                                          (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                          (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                          (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                          (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                          s
+                                                          (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v)
+                                                          (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v)
                                                 ]
                                             ]
                                   ])
@@ -1782,68 +1650,19 @@ pub(crate) fn verify(raw_coeffs: &[Gaussian], cert: &Certificate) -> bool
                                               | some tv ↦ elim (get_elem? ts (i + 1)) [
                                                     none ↦ ⊤
                                                   | some uv ↦
-                                                      (z : Gauss) →
-                                                          seg_box_contains
-                                                              (spec_edge_point_q
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).im
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).im
-                                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
-                                                              (spec_edge_point_q
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      s).im
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).re
-                                                                  (spec_rbox_corner_q
-                                                                      (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
-                                                                      (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
-                                                                      (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
-                                                                      (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
-                                                                      (s + 1)).im
-                                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
-                                                              z
-                                                          → ¬ (poly_eval
-                                                              (list_map
-                                                                  (λ c. mk_gauss
-                                                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
-                                                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
-                                                                  fc.poly.coeffs)
-                                                              z ≡ gauss_zero)
+                                                      certified_segment
+                                                          (list_map
+                                                              (λ c. mk_gauss
+                                                                  (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                                                  (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                                              fc.poly.coeffs)
+                                                          (rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v)
+                                                          (rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v)
+                                                          (rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v)
+                                                          (rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v)
+                                                          s
+                                                          (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v)
+                                                          (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v)
                                                 ]
                                             ]
                                   ])

@@ -19,7 +19,15 @@ sh_test(
     name = "cli_test",
     size = "medium",
     srcs = ["run.sh"],
-    args = ["$(rootpath :poly_roots)", "$(rootpath :platform_smoke.py)"],
-    data = [":poly_roots", "platform_smoke.py"],
+    args = [
+        "$(rootpath :poly_roots)",
+        "$(rootpath :platform_smoke.py)",
+        "$(rootpath :contour_refinement.py)",
+    ],
+    data = [
+        ":poly_roots",
+        "contour_refinement.py",
+        "platform_smoke.py",
+    ],
     tags = ["runs_program"],
 )

@@ -16,10 +16,12 @@ from RattleGenerated.Prelude use
     ThisTarget, List, [], cond, eqb, false, leb, length, drop, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
 from std.Path use ap
 mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Refinement
 pub mod Json
 pub mod MathBridge
 pub mod Solver
 pub mod ArithBridge
+pub mod Chords
 from ArithBridge use box_zero_free_of_excl, poly_is_one_eval_ne_zero
 from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq
 
@@ -32,7 +34,9 @@ pub from Rattle.poly_roots.crate.proofs.PolyProofs use *
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, at_bound
 from native.List use get_elem?, elements, lengths
 from std.List use append-nil, append_assoc
-from Rattle.poly_roots.specs.Solver use spec_counts_match
+from Rattle.poly_roots.specs.Solver use spec_counts_match, spec_winding_unit
+from Rattle.poly_roots.specs.Arith use Gauss
+from Rattle.poly_roots.specs.Refinement use codes, inside, stable
 from Rattle.poly_roots.specs use
     spec_sign_neg, spec_product_sign, spec_diff_sign, spec_det_sign,
     spec_ray_code, flip_ray_code, count_up, count_down, flip_codes, rev_codes, all_one
@@ -57,6 +61,31 @@ count_up_append (x ∷ xs) ys = grind (count_up_append xs ys)
 pub count_down_append : (xs ys : List ℕ) → count_down (xs ++ ys) ≡ count_down xs + count_down ys
 count_down_append [] ys = grind
 count_down_append (x ∷ xs) ys = grind (count_down_append xs ys)
+
+-- Replacing one segment anywhere in the traversal preserves the unit
+-- winding gate. Validity of a replacement grid is checked separately.
+pub refinement_preserves_unit :
+    (p : List Gauss) (a b : Gauss) (zs : List Gauss) (pre post : List ℕ)
+    → stable p a b → inside a b zs →
+    let before = pre ++ (codes p a [] b ++ post) in
+    let after = pre ++ (codes p a zs b ++ post) in
+    spec_winding_unit 1 (count_up before) (count_down before)
+      ≡ spec_winding_unit 1 (count_up after) (count_down after)
+refinement_preserves_unit p a b zs pre post h hz =
+    let old = codes p a [] b in
+    let new = codes p a zs b in
+    let signed = h.1 zs hz in
+    same_gate (count_up (pre ++ (old ++ post))) (count_down (pre ++ (old ++ post)))
+              (count_up (pre ++ (new ++ post))) (count_down (pre ++ (new ++ post)))
+        (omega only
+          (signed, count_up_append pre (old ++ post), count_down_append pre (old ++ post),
+           count_up_append pre (new ++ post), count_down_append pre (new ++ post),
+           count_up_append old post, count_down_append old post,
+           count_up_append new post, count_down_append new post))
+  where
+    same_gate : (u d v e : ℕ) → v + d ≡ e + u →
+        spec_winding_unit 1 u d ≡ spec_winding_unit 1 v e
+    same_gate u d v e eq = grind
 
 -- Mathematical theorem 4: reversing a shared interior edge turns every upward
 -- crossing into a downward crossing and vice versa, so W(edge) + W(-edge) = 0.

@@ -1,0 +1,68 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each vertex is an exact polynomial value. The interpolation parameters
+-- below are arbitrary Dedekind reals, even when the vertices are rational.
+from Rattle.poly_roots.specs.Arith use Gauss, box_contains, box_excludes_zero_pred, poly_eval, seg_box_contains
+from Rattle.poly_roots.specs.Refinement use stable
+use Rattle.poly_roots.specs.MathBridge as M
+from Rattle.poly_roots.crate.proofs.MathBridge use
+    cbox_convex, cbox_excludes_zero_sound, emb_cbox_excludes_zero, emb_mono
+from Rattle.poly_roots.crate.proofs.ArithBridge use gauss_to_c
+use native.Rat as Q
+from native.Rat use ℚ
+from reals.Dedekind use ℝ
+from reals.Rational.RatLaws use ℚ_algebra
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+from reals.Solver.Ordered use OrderedAlgebra
+abbrev R : OrderedAlgebra {1}
+R = M.𝓡ℝ_spec
+
+abbrev unit_interval : ℝ → Type 0
+unit_interval t = (R.◌≤◌ (M.𝟘 R) t) × (R.◌≤◌ t (M.𝟙 R))
+
+abbrev vertex : List Gauss → Gauss → M.C R
+vertex p x = M.embed_c (gauss_to_c (poly_eval p x))
+
+strict_side : (l r d u : ℚ) → box_excludes_zero_pred l r d u →
+    M.cbox_excludes_zero ℚ_algebra ((l, r), (d, u))
+strict_side l r d u free =
+    elim (Q.≤_dec l Q.𝟘) [
+    | inr hl ↦ inl hl
+    | inl hl ↦ elim (Q.≤_dec Q.𝟘 r) [
+      | inr hr ↦ inr (inl hr)
+      | inl hr ↦ elim (Q.≤_dec d Q.𝟘) [
+        | inr hd ↦ inr (inr (inl hd))
+        | inl hd ↦ inr (inr (inr (λ hu. free ((hl, hr), (hd, hu)))))
+        ]
+      ]
+    ]
+
+embed_inside : (l r d u : ℚ) (w : Gauss) → box_contains l r d u w →
+    M.InCBox R (M.embed_c (gauss_to_c w)) (M.embed_cbox ((l, r), (d, u)))
+embed_inside l r d u w ((hl, hr), (hd, hu)) =
+    ((emb_mono l w.re hl, emb_mono w.re r hr), (emb_mono d w.im hd, emb_mono w.im u hu))
+
+-- Choose any two chords of the same certified segment, including a
+-- degenerate chord or the direct chord. Every straight-line blend of
+-- points on them avoids the origin. No analytic root count is assumed.
+pub chord_blend_nonzero :
+    (p : List Gauss) (a b x y z w : Gauss) (s t v : ℝ) →
+    stable p a b →
+    seg_box_contains a b x → seg_box_contains a b y →
+    seg_box_contains a b z → seg_box_contains a b w →
+    unit_interval s → unit_interval t → unit_interval v →
+    ¬ (M.c_lerp R (M.c_lerp R (vertex p x) (vertex p y) s)
+                  (M.c_lerp R (vertex p z) (vertex p w) t) v ≡ M.c_zero R)
+chord_blend_nonzero p a b x y z w s t v ((l, r, d, u, free, enc), _) hx hy hz hw hs ht hv =
+    let B : M.CBox ℚ_algebra = ((l, r), (d, u)) in
+    let E = M.embed_cbox B in
+    let ex = emb_cbox_excludes_zero B (strict_side l r d u free) in
+    let sample : (i : Gauss) → seg_box_contains a b i → M.InCBox R (vertex p i) E =
+          λ i h. embed_inside l r d u (poly_eval p i) (enc i h) in
+    let left = cbox_convex R (vertex p x) (vertex p y) s E (sample x hx) (sample y hy) hs.0 hs.1 in
+    let right = cbox_convex R (vertex p z) (vertex p w) t E (sample z hz) (sample w hw) ht.0 ht.1 in
+    cbox_excludes_zero_sound R E _ ex (cbox_convex R _ _ v E left right hv.0 hv.1)
