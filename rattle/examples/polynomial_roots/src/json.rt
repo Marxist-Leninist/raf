@@ -11,6 +11,16 @@ use crate::bigint::{push_u64_dec, Gaussian, Nat, Rat};
 use crate::poly::Poly;
 use crate::solver::{Certificate, FactorCert, RectBox, RootCert};
 
+ghost { from native.List use get_elem?, get_or };
+ghost { from Rattle.poly_roots.types use Arr, IntNum, Obj, Str };
+ghost { from std.Option use none, some };
+ghost { from Rattle.poly_roots.specs.Arith use list_map, nat_val, spec_dec_val_prefix };
+ghost {
+    from Rattle.poly_roots.specs.Json use
+        spec_any_bytes_eq_prefix, spec_verified_false_bytes, spec_verified_true_bytes,
+        spec_ws_prefix_len
+};
+
 // =========================================================================
 // Formally proved total RFC 8259 JSON lexical & structural kernels
 // =========================================================================
@@ -220,30 +230,67 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    fn new(bytes: &'a [u8]) -> Parser<'a> {
+    fn new(bytes: &'a [u8]) -> Parser<'a>
+        ensures exact { (result.bytes.now ≡ bytes.now) × (result.pos ≡ 0) }
+    {
         Parser { bytes, pos: 0 }
     }
 
-    fn peek(&self) -> Option<u8> {
+    fn peek(&self) -> Option<u8>
+        ensures exact {
+            elim result [
+                None ↦ length self.now.bytes.now ≤ self.now.pos
+              | Some b ↦ (self.now.pos < length self.now.bytes.now) × (get_elem? self.now.bytes.now self.now.pos ≡ some b)
+            ]
+        }
+    {
         match self.bytes.get(self.pos) {
             Some(b) => Some(*b),
             None => None,
         }
     }
 
-    fn bump(&mut self) -> Option<u8> {
+    fn bump(&mut self) -> Option<u8>
+        ensures exact {
+            (self.new.bytes.now ≡ self.old.bytes.now)
+            × elim result [
+                None ↦ self.new.pos ≡ self.old.pos
+              | Some b ↦
+                  (self.new.pos ≡ self.old.pos + 1)
+                  × (self.old.pos < length self.old.bytes.now)
+                  × (get_elem? self.old.bytes.now self.old.pos ≡ some b)
+            ]
+        }
+    {
         let b = self.peek()?;
         self.pos = self.pos.checked_add(1)?;
         Some(b)
     }
 
-    fn skip_ws(&mut self) {
+    fn skip_ws(&mut self)
+        ensures exact {
+            (self.new.bytes.now ≡ self.old.bytes.now)
+            × (self.old.pos ≤ self.new.pos)
+            × (self.old.pos ≤ length self.old.bytes.now →
+                (self.new.pos ≡ self.old.pos + spec_ws_prefix_len (drop self.old.pos self.old.bytes.now))
+                × (self.new.pos ≤ length self.old.bytes.now))
+        }
+    {
         if self.pos <= self.bytes.len() {
             self.pos = skip_ws_offset(self.bytes, self.pos);
         }
     }
 
-    fn read_hex4(&mut self) -> Option<u32> {
+    fn read_hex4(&mut self) -> Option<u32>
+        ensures exact {
+            (self.new.bytes.now ≡ self.old.bytes.now)
+            × (self.old.pos ≤ self.new.pos)
+            × elim result [
+                None ↦ ⊤
+              | Some u ↦ (u < 65536) × (self.new.pos ≡ self.old.pos + 4)
+            ]
+        }
+    {
         let h0 = self.bump()?;
         let h1 = self.bump()?;
         let h2 = self.bump()?;
@@ -252,7 +299,13 @@ impl<'a> Parser<'a> {
         if u < 65536 { Some(u as u32) } else { None }
     }
 
-    fn parse_utf8_multibyte(&mut self, first: u8) -> Option<char> {
+    fn parse_utf8_multibyte(&mut self, first: u8) -> Option<char>
+        ensures progress {
+            (self.new.bytes.now ≡ self.old.bytes.now)
+            × (self.old.pos ≤ self.new.pos)
+            × (self.new.pos ≤ self.old.pos + 3)
+        }
+    {
         if first >= 0xC2 && first <= 0xDF {
             let b1 = self.bump()?;
             if (b1 & 0xC0) != 0x80 {
@@ -293,7 +346,16 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_string(&mut self) -> Option<String> {
+    fn parse_string(&mut self) -> Option<String>
+        ensures progress {
+            (self.new.bytes.now ≡ self.old.bytes.now)
+            × (self.old.pos ≤ self.new.pos)
+            × elim result [
+                None ↦ ⊤
+              | Some _ ↦ self.old.pos + 2 ≤ self.new.pos
+            ]
+        }
+    {
         if self.bump()? != b'"' {
             return None;
         }
@@ -339,7 +401,16 @@ impl<'a> Parser<'a> {
         None
     }
 
-    fn parse_number(&mut self) -> Option<Json> {
+    fn parse_number(&mut self) -> Option<Json>
+        ensures progress {
+            (self.new.bytes.now ≡ self.old.bytes.now)
+            × (self.old.pos ≤ self.new.pos)
+            × elim result [
+                None ↦ ⊤
+              | Some _ ↦ self.old.pos < self.new.pos
+            ]
+        }
+    {
         let start = self.pos;
         if self.peek() == Some(b'-') {
             let _ = self.bump()?;
@@ -408,7 +479,13 @@ impl<'a> Parser<'a> {
         Some(Json::IntNum(s))
     }
 
-    fn parse_literal(&mut self, lit: &[u8]) -> bool {
+    fn parse_literal(&mut self, lit: &[u8]) -> bool
+        ensures exact {
+            (self.new.bytes.now ≡ self.old.bytes.now)
+            × (result ≡ true → (self.new.pos ≡ self.old.pos + length lit.now) × (self.new.pos ≤ length self.old.bytes.now))
+            × (result ≡ false → self.new.pos ≡ self.old.pos)
+        }
+    {
         let Some(end) = self.pos.checked_add(lit.len()) else {
             return false;
         };
@@ -423,7 +500,17 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_value(&mut self, depth: usize) -> Option<Json> {
+    fn parse_value(&mut self, depth: usize) -> Option<Json>
+        ensures progress {
+            (self.new.bytes.now ≡ self.old.bytes.now)
+            × (self.old.pos ≤ self.new.pos)
+            × (64 < depth → result ≡ None)
+            × elim result [
+                None ↦ ⊤
+              | Some _ ↦ (depth ≤ 64) × (self.old.pos < self.new.pos)
+            ]
+        }
+    {
         if depth > 64 {
             return None;
         }
@@ -510,7 +597,12 @@ impl<'a> Parser<'a> {
     }
 }
 
-pub(crate) fn parse_json(bytes: &[u8]) -> Option<Json> {
+pub(crate) fn parse_json(bytes: &[u8]) -> Option<Json>
+    ensures non_empty {
+        (length bytes.now ≡ 0 → result ≡ None)
+        × elim result [ None ↦ ⊤ | Some _ ↦ 0 < length bytes.now ]
+    }
+{
     let mut p = Parser::new(bytes);
     let val = p.parse_value(0)?;
     p.skip_ws();
@@ -520,7 +612,11 @@ pub(crate) fn parse_json(bytes: &[u8]) -> Option<Json> {
     Some(val)
 }
 
-fn obj_has_key(pairs: &[(String, Json)], key: &str) -> bool {
+fn obj_has_key(pairs: &[(String, Json)], key: &str) -> bool
+    ensures exact {
+        result ≡ spec_any_bytes_eq_prefix (list_map (λ p. p.0) pairs.now) key.now (length pairs.now)
+    }
+{
     let mut i: usize = 0;
     while i < pairs.len() {
         if let Some((k, _)) = pairs.get(i) {
@@ -536,7 +632,14 @@ fn obj_has_key(pairs: &[(String, Json)], key: &str) -> bool {
     false
 }
 
-fn obj_get<'a>(pairs: &'a [(String, Json)], key: &str) -> Option<&'a Json> {
+fn obj_get<'a>(pairs: &'a [(String, Json)], key: &str) -> Option<&'a Json>
+    ensures exact {
+        elim result [
+            None ↦ spec_any_bytes_eq_prefix (list_map (λ p. p.0) pairs.now) key.now (length pairs.now) ≡ false
+          | Some _ ↦ spec_any_bytes_eq_prefix (list_map (λ p. p.0) pairs.now) key.now (length pairs.now) ≡ true
+        ]
+    }
+{
     let mut i: usize = 0;
     while i < pairs.len() {
         if let Some((k, v)) = pairs.get(i) {
@@ -552,7 +655,18 @@ fn obj_get<'a>(pairs: &'a [(String, Json)], key: &str) -> Option<&'a Json> {
     None
 }
 
-fn parse_u64_json(j: &Json) -> Option<u64> {
+fn parse_u64_json(j: &Json) -> Option<u64>
+    ensures exact {
+        elim j.now [
+            IntNum s ↦
+                elim result [
+                    None ↦ ⊤
+                  | Some v ↦ (0 < length s) × (v ≡ spec_dec_val_prefix s (length s))
+                ]
+          | _ ↦ result ≡ None
+        ]
+    }
+{
     let s = match j {
         Json::IntNum(s) => s,
         _ => return None,
@@ -564,14 +678,33 @@ fn parse_u64_json(j: &Json) -> Option<u64> {
     Some(nat.limb(0))
 }
 
-fn parse_nat_json(j: &Json) -> Option<Nat> {
+fn parse_nat_json(j: &Json) -> Option<Nat>
+    ensures exact {
+        elim j.now [
+            IntNum s ↦
+                elim result [
+                    None ↦ ⊤
+                  | Some n ↦ (0 < length s) × (nat_val n.v ≡ spec_dec_val_prefix s (length s))
+                ]
+          | _ ↦ result ≡ None
+        ]
+    }
+{
     match j {
         Json::IntNum(s) => Nat::parse_bytes(s.as_bytes()),
         _ => None,
     }
 }
 
-fn parse_rat_json(j: &Json) -> Option<Rat> {
+fn parse_rat_json(j: &Json) -> Option<Rat>
+    ensures tag_sound {
+        elim j.now [
+            IntNum s ↦ elim result [ None ↦ ⊤ | Some _ ↦ 0 < length s ]
+          | Str s ↦ elim result [ None ↦ ⊤ | Some _ ↦ 0 < length s ]
+          | _ ↦ result ≡ None
+        ]
+    }
+{
     match j {
         Json::IntNum(s) => Rat::parse_bytes(s.as_bytes()),
         Json::Str(s) => Rat::parse_bytes(s.as_bytes()),
@@ -579,7 +712,17 @@ fn parse_rat_json(j: &Json) -> Option<Rat> {
     }
 }
 
-fn parse_gaussian_json(j: &Json) -> Option<Gaussian> {
+fn parse_gaussian_json(j: &Json) -> Option<Gaussian>
+    ensures tag_sound {
+        elim j.now [
+            IntNum s ↦ elim result [ None ↦ ⊤ | Some _ ↦ 0 < length s ]
+          | Str s ↦ elim result [ None ↦ ⊤ | Some _ ↦ 0 < length s ]
+          | Arr _ ↦ ⊤
+          | Obj _ ↦ ⊤
+          | _ ↦ result ≡ None
+        ]
+    }
+{
     match j {
         Json::IntNum(s) => Some(Gaussian::from_rat(Rat::parse_bytes(s.as_bytes())?)),
         Json::Str(s) => Some(Gaussian::from_rat(Rat::parse_bytes(s.as_bytes())?)),
@@ -603,7 +746,14 @@ fn parse_gaussian_json(j: &Json) -> Option<Gaussian> {
     }
 }
 
-fn parse_coeffs_json(j: &Json) -> Option<Vec<Gaussian>> {
+fn parse_coeffs_json(j: &Json) -> Option<Vec<Gaussian>>
+    ensures exact_len {
+        elim j.now [
+            Arr _ ↦ ⊤
+          | _ ↦ result ≡ None
+        ]
+    }
+{
     let items = match j {
         Json::Arr(v) => v,
         _ => return None,
@@ -625,7 +775,14 @@ pub(crate) struct SolveInput {
     pub(crate) max_work: u64,
 }
 
-pub(crate) fn decode_solve_input(j: &Json) -> Option<SolveInput> {
+pub(crate) fn decode_solve_input(j: &Json) -> Option<SolveInput>
+    ensures schema_sound {
+        elim j.now [
+            Obj _ ↦ ⊤
+          | _ ↦ result ≡ None
+        ]
+    }
+{
     let pairs = match j {
         Json::Obj(p) => p,
         _ => return None,
@@ -656,7 +813,14 @@ pub(crate) fn decode_solve_input(j: &Json) -> Option<SolveInput> {
     })
 }
 
-fn decode_edges_json(j: &Json) -> Option<Vec<Vec<Rat>>> {
+fn decode_edges_json(j: &Json) -> Option<Vec<Vec<Rat>>>
+    ensures four_sides {
+        elim result [ None ↦ ⊤ | Some out ↦ length out ≡ 4 ]
+    }
+    ensures arr_only {
+        elim j.now [ Arr _ ↦ ⊤ | _ ↦ result ≡ None ]
+    }
+{
     let sides = match j {
         Json::Arr(v) => v,
         _ => return None,
@@ -684,7 +848,23 @@ fn decode_edges_json(j: &Json) -> Option<Vec<Vec<Rat>>> {
     Some(out)
 }
 
-pub(crate) fn decode_verify_input(j: &Json) -> Option<(Vec<Gaussian>, Certificate)> {
+pub(crate) fn decode_verify_input(j: &Json) -> Option<(Vec<Gaussian>, Certificate)>
+    ensures schema_sound {
+        elim j.now [
+            Obj _ ↦
+                elim result [
+                    None ↦ ⊤
+                  | Some pair ↦
+                      (ri : ℕ) → ri < length pair.1.roots →
+                          elim (get_elem? pair.1.roots ri) [
+                              none ↦ ⊤
+                            | some rc ↦ (length rc.edges ≡ 4) × (length rc.factor_edges ≡ 4)
+                          ]
+                ]
+          | _ ↦ result ≡ None
+        ]
+    }
+{
     let pairs = match j {
         Json::Obj(p) => p,
         _ => return None,
@@ -788,6 +968,7 @@ pub(crate) fn decode_verify_input(j: &Json) -> Option<(Vec<Gaussian>, Certificat
 
 fn push_hex_digit(out: &mut String, nibble: u8)
     requires { nibble < 16 }
+    ensures exact_len { length out.new ≡ length out.old + 1 }
 {
     let ch = if nibble < 10 {
         (b'0' + nibble) as char
@@ -797,7 +978,9 @@ fn push_hex_digit(out: &mut String, nibble: u8)
     out.push(ch);
 }
 
-fn push_escaped_json_str(out: &mut String, text: &str) {
+fn push_escaped_json_str(out: &mut String, text: &str)
+    ensures monotonic { length out.old ≤ length out.new }
+{
     let bytes = text.as_bytes();
     let mut i: usize = 0;
     while i < bytes.len() {
@@ -828,13 +1011,17 @@ fn push_escaped_json_str(out: &mut String, text: &str) {
     }
 }
 
-fn push_rat_str(out: &mut String, r: &Rat) {
+fn push_rat_str(out: &mut String, r: &Rat)
+    ensures grows { length out.old + 3 ≤ length out.new }
+{
     out.push('"');
     out.push_str(&r.to_str());
     out.push('"');
 }
 
-fn push_gaussian_json(out: &mut String, g: &Gaussian) {
+fn push_gaussian_json(out: &mut String, g: &Gaussian)
+    ensures grows { length out.old + 3 ≤ length out.new }
+{
     if g.im.is_zero() {
         push_rat_str(out, &g.re);
     } else {
@@ -846,7 +1033,9 @@ fn push_gaussian_json(out: &mut String, g: &Gaussian) {
     }
 }
 
-fn push_coeffs_json(out: &mut String, coeffs: &[Gaussian]) {
+fn push_coeffs_json(out: &mut String, coeffs: &[Gaussian])
+    ensures grows { length out.old + 2 ≤ length out.new }
+{
     out.push('[');
     let mut i: usize = 0;
     while i < coeffs.len() {
@@ -864,7 +1053,9 @@ fn push_coeffs_json(out: &mut String, coeffs: &[Gaussian]) {
     out.push(']');
 }
 
-fn push_edges_json(out: &mut String, edges: &[Vec<Rat>]) {
+fn push_edges_json(out: &mut String, edges: &[Vec<Rat>])
+    ensures grows { length out.old + 2 ≤ length out.new }
+{
     out.push('[');
     let mut s: usize = 0;
     while s < edges.len() {
@@ -896,7 +1087,9 @@ fn push_edges_json(out: &mut String, edges: &[Vec<Rat>]) {
     out.push(']');
 }
 
-pub(crate) fn format_certificate_output(coeffs: &[Gaussian], cert: &Certificate) -> String {
+pub(crate) fn format_certificate_output(coeffs: &[Gaussian], cert: &Certificate) -> String
+    ensures non_empty { 50 ≤ length result }
+{
     let mut out = String::new();
     out.push_str("{\"coefficients\":");
     push_coeffs_json(&mut out, coeffs);
@@ -960,14 +1153,21 @@ pub(crate) fn format_certificate_output(coeffs: &[Gaussian], cert: &Certificate)
     out
 }
 
-pub(crate) fn format_unsupported(reason: &str) -> String {
+pub(crate) fn format_unsupported(reason: &str) -> String
+    ensures non_empty { 37 ≤ length result }
+{
     let mut out = String::from("{\"status\":\"unsupported\",\"reason\":\"");
     push_escaped_json_str(&mut out, reason);
     out.push_str("\"}\n");
     out
 }
 
-pub(crate) fn format_verified(ok: bool) -> String {
+pub(crate) fn format_verified(ok: bool) -> String
+    ensures exact {
+        (ok ≡ true → result ≡ spec_verified_true_bytes)
+        × (ok ≡ false → result ≡ spec_verified_false_bytes)
+    }
+{
     if ok {
         String::from("{\"verified\":true}\n")
     } else {

@@ -1,0 +1,343 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Functional correctness proofs for Sub-Pass E2:
+--   * `Int::from_i64` and `Rat::from_i64` exact signed-integer embeddings
+--   * `Nat::parse_bytes` exact decimal digit & positional-value preservation
+--   * `obj_has_key` and `obj_get` exact key-search completeness & soundness
+
+from RattleGenerated.Prelude use ThisTarget
+mod E2Proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.poly_roots.crate.needs use
+    bigint-impl-Int-from_i64-returns-clause-exact-goal,
+    bigint-impl-Nat-parse_bytes-loop-i-preserved-goal,
+    bigint-impl-Rat-from_i64-returns-clause-exact-goal,
+    bigint-push_u64_dec-loop-val-preserved-goal,
+    bigint-push_u64_dec_padded9-loop-pos-init-goal,
+    bigint-push_u64_dec_padded9-loop-pos-preserved-goal,
+    json-decode_verify_input-loop-ri-preserved-goal,
+    json-obj_get-loop-i-preserved-goal,
+    json-obj_get-returns-then-bytes_eq_slice-clause-exact-goal,
+    json-obj_has_key-loop-i-preserved-goal,
+    json-obj_has_key-returns-then-bytes_eq_slice-clause-exact-goal
+from Rattle.poly_roots.crate.proofs.Arith use nat_lt_dec, rat_of_parts_eq_of_int
+from Rattle.poly_roots.crate.proofs.PolyArith use all_snoc, found_any, list_map_get_or
+from Rattle.alloc.specs.Vec use All
+from Rattle.poly_roots.specs.Arith use
+    IntZ, int_val_of, int_val_raw, list_map, nat_val, rat_of_int, rat_val_raw,
+    spec_all_ascii_digits_prefix, spec_dec_val_prefix, z_of_signed, z_zero
+from Rattle.poly_roots.specs.Json use spec_any_bytes_eq_prefix, spec_bytes_eq
+use RattleIntegers.Integer as RInt
+use native.Int as Z
+from native.List use get_elem?, get_or, length, length-append, length-set, replicate, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- =========================================================================
+-- 1. Int::from_i64 & Rat::from_i64
+-- =========================================================================
+
+z_of_signed_pos : (n : ℕ) → Z.of_nat n ≡ z_of_signed (RInt.pos n)
+z_of_signed_pos n =
+    sym (ap (Z.◌+◌ (Z.of_nat n)) Z.neg-zero ∙ Z.add-zero (Z.of_nat n))
+
+z_of_signed_negsuc : (n : ℕ) → Z.neg (Z.of_nat (suc n)) ≡ z_of_signed (RInt.negsuc n)
+z_of_signed_negsuc n =
+    sym (Z.add_comm Z.𝟘 (Z.neg (Z.of_nat (suc n))) ∙ Z.add-zero (Z.neg (Z.of_nat (suc n))))
+
+z_of_signed_of_pos : (x : RInt.ℤ) → (RInt.pos 0 RInt.<ℤ x) → Z.of_nat (RInt.positive_part x) ≡ z_of_signed x
+z_of_signed_of_pos (RInt.pos n) _ = z_of_signed_pos n
+z_of_signed_of_pos (RInt.negsuc _) hlt = absurd (omega only hlt.by_parts)
+
+z_of_signed_of_neg :
+    (x : RInt.ℤ) → ¬ (x ≡ RInt.pos 0) → (x RInt.≤ℤ RInt.pos 0)
+    → Z.neg (Z.of_nat (RInt.positive_part (RInt.neg_ℤ x))) ≡ z_of_signed x
+z_of_signed_of_neg (RInt.pos n) hne hle =
+    absurd (hne (ap RInt.pos (omega only hle.by_parts)))
+z_of_signed_of_neg (RInt.negsuc n) _ _ = z_of_signed_negsuc n
+
+z_of_signed_min :
+    (x : RInt.ℤ) → x ≡ RInt.neg_ℤ (RInt.pos 9223372036854775808)
+    → Z.neg (Z.of_nat 9223372036854775808) ≡ z_of_signed x
+z_of_signed_min x h =
+    rw h (z_of_signed_negsuc 9223372036854775807)
+
+pub bigint-impl-Int-from_i64-returns-clause-exact {𝓁} :
+    bigint-impl-Int-from_i64-returns-clause-exact-goal {𝓁}
+bigint-impl-Int-from_i64-returns-clause-exact it =
+    elim it.if-x-eq0.branch [
+    | inl br0 ↦
+        rw (br0.value-is, br0.if-x-eq0.is) (br0.zero.ensures.exact ∙ z_of_signed_pos 0)
+    | inr br_nz ↦
+        rw br_nz.value-is
+          (elim br_nz.if-x-gt0.branch [
+           | inl br_gt ↦
+               rw br_gt.value-is
+                 (ap Z.of_nat br_gt.word.ensures.value
+                  ∙ z_of_signed_of_pos it.args.x br_gt.if-x-gt0.is)
+           | inr br_le ↦
+               rw br_le.value-is
+                 (elim br_le.if-x-eq.branch [
+                  | inl bmin ↦
+                      ap (λ m. Z.neg (Z.of_nat m)) (br_le.word-else-x-gt0.ensures.value ∙ bmin.abs_u-is)
+                      ∙ z_of_signed_min it.args.x bmin.if-x-eq.is
+                  | inr bnot ↦
+                      ap (λ m. Z.neg (Z.of_nat m)) (br_le.word-else-x-gt0.ensures.value ∙ bnot.abs_u-is ∙ bnot.abs_u.is)
+                      ∙ z_of_signed_of_neg it.args.x br_nz.if-x-eq0.is br_le.if-x-gt0.is
+                  ])
+           ])
+    ]
+
+pub bigint-impl-Rat-from_i64-returns-clause-exact {𝓁} :
+    bigint-impl-Rat-from_i64-returns-clause-exact-goal {𝓁}
+bigint-impl-Rat-from_i64-returns-clause-exact it =
+    rat_of_parts_eq_of_int it.from_i64.result.neg (nat_val it.from_i64.result.mag.v) (nat_val it.one.result.v)
+    ∙ ap₂ rat_of_int it.from_i64.ensures.exact it.one.ensures.value
+
+-- =========================================================================
+-- 2. Nat::parse_bytes: exact ASCII digit check & decimal value
+-- =========================================================================
+
+get_or_of_some_nat :
+    (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → get_or xs i 0 ≡ x
+get_or_of_some_nat [] _ _ h = absurd (grind only h)
+get_or_of_some_nat (_ ∷ _) zero _ h = grind only h
+get_or_of_some_nat (_ ∷ xs) (suc i) x h = get_or_of_some_nat xs i x h
+
+pub bigint-impl-Nat-parse_bytes-loop-i-preserved {𝓁} :
+    bigint-impl-Nat-parse_bytes-loop-i-preserved-goal {𝓁}
+bigint-impl-Nat-parse_bytes-loop-i-preserved it =
+    let now = it.loop-i in
+    let inv = now.invariant in
+    let i_lt : now.i < length it.args.bytes.now =
+        omega only (it.loop-i-test.is, it.len.ensures.value) in
+    let i_inc : it.in-Some-checked_add.field-0 ≡ suc now.i =
+        grind only (it.checked_add.ensures.value, it.in-Some-checked_add.is, it.wide_words.pointer_size) in
+    let hget : get_elem? it.args.bytes.now now.i ≡ some it.in-Some.field-0.now =
+        (rw it.in-Some.is at it.get.ensures.value).1 in
+    let ch_eq : get_or it.args.bytes.now now.i 0 ≡ it.in-Some.field-0.now =
+        get_or_of_some_nat it.args.bytes.now now.i it.in-Some.field-0.now hget in
+    (omega only (i_inc, i_lt),
+     λ k hk.
+       elim (nat_lt_dec k now.i) [
+       | inl hlt ↦ inv.1 k hlt
+       | inr hge ↦
+           let keq : k ≡ now.i = omega only (hk, i_inc, hge) in
+           rw (keq, ch_eq) (it.if-ch-lt48.is, it.if-ch-gt57.is)
+       ],
+     rw (i_inc, ch_eq)
+       (it.add-n.ensures.exact
+        ∙ ap₂ (λ a b. a + b)
+            (it.mul_word.ensures.exact ∙ ap (λ v. v * 10) inv.2)
+            (it.word.ensures.value ∙ it.d.is)))
+
+-- =========================================================================
+-- 3. obj_has_key & obj_get: exact key-search completeness & soundness
+-- =========================================================================
+
+any_bytes_eq_true_of_hit :
+    (ks : List (List ℕ)) (target : List ℕ) (i n : ℕ)
+    → i < n
+    → spec_bytes_eq (get_or ks i []) target ≡ true
+    → spec_any_bytes_eq_prefix ks target n ≡ true
+any_bytes_eq_true_of_hit _ _ _ zero hi _ = absurd (omega only hi)
+any_bytes_eq_true_of_hit ks target i (suc n) hi hhit =
+    elim (nat_lt_dec i n) [
+    | inl hlt ↦
+        let ih = any_bytes_eq_true_of_hit ks target i n hlt hhit in
+        grind only ih
+    | inr hge ↦
+        let ieq : i ≡ n = omega only (hi, hge) in
+        let hhit_n : spec_bytes_eq (get_or ks n []) target ≡ true = rw ieq at hhit in
+        grind only hhit_n
+    ]
+
+pub json-obj_has_key-returns-then-bytes_eq_slice-clause-exact {𝓁} :
+    json-obj_has_key-returns-then-bytes_eq_slice-clause-exact-goal {𝓁}
+json-obj_has_key-returns-then-bytes_eq_slice-clause-exact it =
+    let now = it.loop-i in
+    let i_lt : now.i < length it.args.pairs.now =
+        omega only (it.loop-i-test.is, it.len.ensures.value) in
+    let hget : get_elem? it.args.pairs.now now.i ≡ some it.in-Some.field-0.now =
+        (rw it.in-Some.is at it.get.ensures.value).1 in
+    let el_p : get_or it.args.pairs.now now.i it.in-Some.field-0.now ≡ it.in-Some.field-0.now =
+        found_any it.args.pairs.now now.i it.in-Some.field-0.now hget in
+    let key_at : get_or (list_map (λ p. p.0) it.args.pairs.now) now.i [] ≡ it.in-Some.field-0.now.0 =
+        list_map_get_or (λ p. p.0) it.args.pairs.now now.i it.in-Some.field-0.now [] i_lt
+        ∙ ap (λ p. p.0) el_p in
+    let hhit : spec_bytes_eq (get_or (list_map (λ p. p.0) it.args.pairs.now) now.i []) it.args.key.now ≡ true =
+        rw (key_at, ← it.as_bytes.ensures.same, ← it.as_bytes-in-Some.ensures.same)
+          (sym it.bytes_eq_slice.ensures.exact ∙ it.if-bytes_eq_slice.is) in
+    sym (any_bytes_eq_true_of_hit (list_map (λ p. p.0) it.args.pairs.now) it.args.key.now now.i (length it.args.pairs.now) i_lt hhit)
+
+pub json-obj_has_key-loop-i-preserved {𝓁} :
+    json-obj_has_key-loop-i-preserved-goal {𝓁}
+json-obj_has_key-loop-i-preserved it =
+    let now = it.loop-i in
+    let inv = now.invariant in
+    let i_lt : now.i < length it.args.pairs.now =
+        omega only (it.loop-i-test.is, it.len.ensures.value) in
+    let i_inc : it.in-Some-checked_add.field-0 ≡ suc now.i =
+        grind only (it.checked_add.ensures.value, it.in-Some-checked_add.is, it.wide_words.pointer_size) in
+    let hmiss : spec_bytes_eq (get_or (list_map (λ p. p.0) it.args.pairs.now) now.i []) it.args.key.now ≡ false =
+        elim it.after-match-get.branch [
+        | inl way ↦
+            let hget : get_elem? it.args.pairs.now now.i ≡ some way.in-Some.field-0.now =
+                (rw way.in-Some.is at it.get.ensures.value).1 in
+            let el_p : get_or it.args.pairs.now now.i way.in-Some.field-0.now ≡ way.in-Some.field-0.now =
+                found_any it.args.pairs.now now.i way.in-Some.field-0.now hget in
+            let key_at : get_or (list_map (λ p. p.0) it.args.pairs.now) now.i [] ≡ way.in-Some.field-0.now.0 =
+                list_map_get_or (λ p. p.0) it.args.pairs.now now.i way.in-Some.field-0.now [] i_lt
+                ∙ ap (λ p. p.0) el_p in
+            rw (key_at, ← way.as_bytes.ensures.same, ← way.as_bytes-in-Some.ensures.same)
+              (sym way.bytes_eq_slice.ensures.exact ∙ way.if-bytes_eq_slice.is)
+        | inr way ↦
+            absurd ((rw way.in-None.is at it.get.ensures.value) i_lt)
+        ] in
+    (omega only (i_inc, i_lt),
+     rw (i_inc, hmiss) inv.1)
+
+pub json-obj_get-returns-then-bytes_eq_slice-clause-exact {𝓁} :
+    json-obj_get-returns-then-bytes_eq_slice-clause-exact-goal {𝓁}
+json-obj_get-returns-then-bytes_eq_slice-clause-exact it =
+    let now = it.loop-i in
+    let i_lt : now.i < length it.args.pairs.now =
+        omega only (it.loop-i-test.is, it.len.ensures.value) in
+    let hget : get_elem? it.args.pairs.now now.i ≡ some it.in-Some.field-0.now =
+        (rw it.in-Some.is at it.get.ensures.value).1 in
+    let el_p : get_or it.args.pairs.now now.i it.in-Some.field-0.now ≡ it.in-Some.field-0.now =
+        found_any it.args.pairs.now now.i it.in-Some.field-0.now hget in
+    let key_at : get_or (list_map (λ p. p.0) it.args.pairs.now) now.i [] ≡ it.in-Some.field-0.now.0 =
+        list_map_get_or (λ p. p.0) it.args.pairs.now now.i it.in-Some.field-0.now [] i_lt
+        ∙ ap (λ p. p.0) el_p in
+    let hhit : spec_bytes_eq (get_or (list_map (λ p. p.0) it.args.pairs.now) now.i []) it.args.key.now ≡ true =
+        rw (key_at, ← it.as_bytes.ensures.same, ← it.as_bytes-in-Some.ensures.same)
+          (sym it.bytes_eq_slice.ensures.exact ∙ it.if-bytes_eq_slice.is) in
+    any_bytes_eq_true_of_hit (list_map (λ p. p.0) it.args.pairs.now) it.args.key.now now.i (length it.args.pairs.now) i_lt hhit
+
+pub json-obj_get-loop-i-preserved {𝓁} :
+    json-obj_get-loop-i-preserved-goal {𝓁}
+json-obj_get-loop-i-preserved it =
+    let now = it.loop-i in
+    let inv = now.invariant in
+    let i_lt : now.i < length it.args.pairs.now =
+        omega only (it.loop-i-test.is, it.len.ensures.value) in
+    let i_inc : it.in-Some-checked_add.field-0 ≡ suc now.i =
+        grind only (it.checked_add.ensures.value, it.in-Some-checked_add.is, it.wide_words.pointer_size) in
+    let hmiss : spec_bytes_eq (get_or (list_map (λ p. p.0) it.args.pairs.now) now.i []) it.args.key.now ≡ false =
+        elim it.after-match-get.branch [
+        | inl way ↦
+            let hget : get_elem? it.args.pairs.now now.i ≡ some way.in-Some.field-0.now =
+                (rw way.in-Some.is at it.get.ensures.value).1 in
+            let el_p : get_or it.args.pairs.now now.i way.in-Some.field-0.now ≡ way.in-Some.field-0.now =
+                found_any it.args.pairs.now now.i way.in-Some.field-0.now hget in
+            let key_at : get_or (list_map (λ p. p.0) it.args.pairs.now) now.i [] ≡ way.in-Some.field-0.now.0 =
+                list_map_get_or (λ p. p.0) it.args.pairs.now now.i way.in-Some.field-0.now [] i_lt
+                ∙ ap (λ p. p.0) el_p in
+            rw (key_at, ← way.as_bytes.ensures.same, ← way.as_bytes-in-Some.ensures.same)
+              (sym way.bytes_eq_slice.ensures.exact ∙ way.if-bytes_eq_slice.is)
+        | inr way ↦
+            absurd ((rw way.in-None.is at it.get.ensures.value) i_lt)
+        ] in
+    (omega only (i_inc, i_lt),
+     rw (i_inc, hmiss) inv.1)
+
+-- =========================================================================
+-- 4. push_u64_dec & push_u64_dec_padded9: ASCII digit invariant
+-- =========================================================================
+
+all_replicate :
+    {A : Type 0} (n : ℕ) (v : A) (P : A → Type 0) → P v → All (replicate n v) P
+unfolding replicate
+all_replicate zero _ _ _ _ _ h = absurd (grind only h)
+all_replicate (suc _) v P pv zero x h = subst P (found_any (v ∷ []) zero v h) pv
+all_replicate (suc n) v P pv (suc k) x h = all_replicate n v P pv k x h
+
+all_set :
+    {A : Type 0} (xs : List A) (i : ℕ) (v : A) (P : A → Type 0)
+    → All xs P → P v → All (set xs i v) P
+all_set [] _ _ _ all_xs _ k x h = all_xs k x h
+all_set (_ ∷ _) zero v P _ pv zero x h = subst P (found_any (v ∷ []) zero v h) pv
+all_set (_ ∷ xs) zero _ P all_xs _ (suc k) x h = all_xs (suc k) x h
+all_set (_ ∷ _) (suc _) _ P all_xs _ zero x h = all_xs zero x h
+all_set (_ ∷ xs) (suc i) v P all_xs pv (suc k) x h =
+    all_set xs i v P (λ j y hj. all_xs (suc j) y hj) pv k x h
+
+pub bigint-push_u64_dec-loop-val-preserved {𝓁} :
+    bigint-push_u64_dec-loop-val-preserved-goal {𝓁}
+bigint-push_u64_dec-loop-val-preserved it =
+    let hb : it.if-r-lt10.b < 128 =
+        elim it.if-r-lt10.branch [
+        | inl way ↦ omega only (way.b-is, way.b.is, way.if-r-lt10.is)
+        | inr way ↦ omega only way.b-is
+        ] in
+    (inr (rw (it.push-2.ensures.value, length-append it.loop-val.digits (it.if-r-lt10.b ∷ [])) (omega only refl)),
+     rw it.push-2.ensures.value (all_snoc it.loop-val.digits it.if-r-lt10.b (λ b. b < 128) it.loop-val.invariant.1 hb))
+
+pub bigint-push_u64_dec_padded9-loop-pos-init {𝓁} :
+    bigint-push_u64_dec_padded9-loop-pos-init-goal {𝓁}
+unfolding replicate
+bigint-push_u64_dec_padded9-loop-pos-init it =
+    (omega only refl,
+     refl,
+     all_replicate 9 48 (λ b. b < 128) (omega only refl))
+
+pub bigint-push_u64_dec_padded9-loop-pos-preserved {𝓁} :
+    bigint-push_u64_dec_padded9-loop-pos-preserved-goal {𝓁}
+bigint-push_u64_dec_padded9-loop-pos-preserved it =
+    let hb : it.if-r-lt10.b < 128 =
+        elim it.if-r-lt10.branch [
+        | inl way ↦ omega only (way.b-is, way.b.is, way.if-r-lt10.is)
+        | inr way ↦ omega only way.b-is
+        ] in
+    elim it.if-pos-lt9.branch [
+    | inl way ↦
+        (omega only (it.pos.is, it.loop-pos.invariant.0),
+         rw way.digits-is (length-set _ _ _ ∙ it.loop-pos.invariant.1),
+         rw way.digits-is (all_set it.loop-pos.digits it.pos.result it.if-r-lt10.b (λ b. b < 128) it.loop-pos.invariant.2 hb))
+    | inr way ↦
+        (omega only (it.pos.is, it.loop-pos.invariant.0),
+         rw way.digits-is it.loop-pos.invariant.1,
+         rw way.digits-is it.loop-pos.invariant.2)
+    ]
+
+-- =========================================================================
+-- 5. decode_verify_input: every decoded root carries 4-sided contours
+-- =========================================================================
+
+get_elem?_snoc_lt :
+    {A : Type 0} (xs : List A) (v : A) (k : ℕ) → k < length xs
+    → get_elem? (xs ++ (v ∷ [])) k ≡ get_elem? xs k
+get_elem?_snoc_lt [] _ _ hk = absurd (omega only hk)
+get_elem?_snoc_lt (_ ∷ _) _ zero _ = refl
+get_elem?_snoc_lt (_ ∷ xs) v (suc k) hk = get_elem?_snoc_lt xs v k (omega only hk)
+
+get_elem?_snoc_end :
+    {A : Type 0} (xs : List A) (v : A)
+    → get_elem? (xs ++ (v ∷ [])) (length xs) ≡ some v
+get_elem?_snoc_end [] _ = refl
+get_elem?_snoc_end (_ ∷ xs) v = get_elem?_snoc_end xs v
+
+pub json-decode_verify_input-loop-ri-preserved {𝓁} :
+    json-decode_verify_input-loop-ri-preserved-goal {𝓁}
+json-decode_verify_input-loop-ri-preserved it k hk =
+    let now = it.loop-ri in
+    let h_e : length it.in_ok-edges.field-0 ≡ 4 =
+        rw it.in_ok-edges.is at it.decode_edges_json-edges.ensures.four_sides in
+    let h_fe : length it.in_ok-factor_edges.field-0 ≡ 4 =
+        rw it.in_ok-factor_edges.is at it.decode_edges_json-factor_edges.ensures.four_sides in
+    let len_new : length it.borrow-push-2.new ≡ length now.roots + 1 =
+        rw (it.push-2.ensures.value, length-append now.roots _) (omega only refl) in
+    rw it.push-2.ensures.value
+      (elim (nat_lt_dec k (length now.roots)) [
+       | inl hlt ↦
+           rw (get_elem?_snoc_lt now.roots _ k hlt) (now.invariant k hlt)
+       | inr hge ↦
+           let keq : k ≡ length now.roots = omega only (hk, len_new, hge) in
+           rw (keq, get_elem?_snoc_end now.roots _) (h_e, h_fe)
+       ])

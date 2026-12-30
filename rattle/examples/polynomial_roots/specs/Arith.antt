@@ -13,6 +13,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌
 from Rattle.core.specs.Numbers.Limbs use AreLimbs, limb_weight, number
 from native.Bool use eqb, leb, ltb
 use native.Int as Z
+use RattleIntegers.Integer as RInt
 pub from native.Int use ℤ as IntZ
 from native.List use get_or, length
 use native.Rat as Q
@@ -301,3 +302,22 @@ abbrev pub poly_l1_sum_prefix : List Gauss → ℚ → ℕ → ℚ
 poly_l1_sum_prefix _ _ zero = Q.𝟘
 poly_l1_sum_prefix cs b (suc k) =
     Q.◌+◌ (poly_l1_sum_prefix cs b k) (Q.◌*◌ (gauss_l1 (get_or cs k gauss_zero)) (Q.◌^◌ b k))
+
+-- =========================================================================
+-- 8. Exact ASCII Decimal Parsing & Signed Machine Integer Bridge
+-- =========================================================================
+
+-- Exact big-endian ASCII decimal value of bytes[0..k).
+abbrev pub spec_dec_val_prefix : List ℕ → ℕ → ℕ
+spec_dec_val_prefix _ zero = 0
+spec_dec_val_prefix bs (suc k) = spec_dec_val_prefix bs k * 10 + (get_or bs k 0 - 48)
+
+-- Every byte in bs[0..k) is an ASCII decimal digit '0'..'9' (48..57).
+abbrev pub spec_all_ascii_digits_prefix : List ℕ → ℕ → Type 0
+spec_all_ascii_digits_prefix bs k =
+    (i : ℕ) → i < k → (48 ≤ get_or bs i 0) × (get_or bs i 0 ≤ 57)
+
+-- Exact embedding of Rattle signed machine integer (RattleIntegers.Integer.ℤ)
+-- into arbitrary-precision IntZ (native.Int.ℤ).
+abbrev pub z_of_signed : RInt.ℤ → IntZ
+z_of_signed x = Z.◌-◌ (Z.of_nat (RInt.positive_part x)) (Z.of_nat (RInt.negative_part x))

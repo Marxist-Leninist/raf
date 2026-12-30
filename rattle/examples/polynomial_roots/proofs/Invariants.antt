@@ -1,9 +1,9 @@
 -- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
-from RattleGenerated.Prelude use ThisTarget, drop, length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ⊤
+from RattleGenerated.Prelude use ThisTarget, drop, length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ⊤
 from native.List use get_elem?, get_or
-from std.Bool use true
+from std.Bool use false, true
 from std.Option use none, some
 from Rattle.core.specs.Numbers.Limbs use limb_weight, value_below
 mod invariants ⦃this_target : ThisTarget⦄ where
@@ -56,6 +56,25 @@ from Rattle.poly_roots.crate.given use
     solver-verify_contour-given,
     solver-verify_root_contours_and_factors-given,
     solver-verify_factors_header_distinct-given,
+    poly-impl-Poly-eq_coeffs-given,
+    solver-split_candidates-given,
+    solver-sort_roots-given,
+    solver-verify-given,
+    bigint-impl-Nat-parse_bytes-given,
+    bigint-impl-Nat-to_decimal-given,
+    bigint-push_u64_dec-given,
+    bigint-push_u64_dec_padded9-given,
+    json-impl-Parser-a-parse_string-given,
+    json-impl-Parser-a-parse_number-given,
+    json-impl-Parser-a-parse_value-given,
+    json-obj_has_key-given,
+    json-obj_get-given,
+    json-decode_edges_json-given,
+    json-decode_verify_input-given,
+    json-push_escaped_json_str-given,
+    json-push_coeffs_json-given,
+    json-push_edges_json-given,
+    json-format_certificate_output-given,
     solver-verify_factors_and_build_products-given
 from Rattle.poly_roots.specs use count_up, count_down, all_one
 from Rattle.alloc.specs.Vec use All
@@ -63,10 +82,14 @@ from Rattle.poly_roots.specs.Arith use
     Gauss, box_contains, cauchy_l1_strict, gauss_add, gauss_div, gauss_eqb, gauss_mul, gauss_one, gauss_pow,
     gauss_sub, gauss_zero, list_drop, list_map, mk_gauss, nat_dvd, nat_val, poly_canonical,
     poly_deriv, poly_eval, poly_l1_sum_prefix, poly_prefix_eval, poly_scale_div, q_nat, q_pow,
-    q_eqb, q_one, q_zero, rat_val_raw, seg_box_contains
-from std.Logic use ◌↔◌
-from Rattle.poly_roots.specs.Json use spec_all_digits, spec_ws_prefix_len, spec_bytes_eq
-from Rattle.poly_roots.specs.Solver use spec_mem_u64, spec_counts_match, spec_edge_point_q, spec_grid_step_q, spec_rbox_corner_q, spec_rect_disjoint_q, spec_root_box_valid_q
+    q_eqb, q_one, q_zero, rat_val_raw, seg_box_contains, spec_all_ascii_digits_prefix, spec_dec_val_prefix
+from std.Logic use ◌↔◌, ◌⊎◌
+from Rattle.poly_roots.specs.Json use spec_all_digits, spec_any_bytes_eq_prefix, spec_ws_prefix_len, spec_bytes_eq
+from Rattle.poly_roots.specs.Solver use
+    spec_mem_u64, spec_counts_match, spec_edge_point_q, spec_grid_step_q, spec_rbox_corner_q,
+    spec_rect_disjoint_q, spec_root_box_valid_q, spec_contour_ray_codes_prefix,
+    spec_side_ray_codes_prefix, spec_factors_deg_sum_prefix, spec_factors_mult_eval_prefix,
+    spec_factors_sf_eval_prefix, spec_root_mult_sum_prefix, spec_count_factor_prefix
 -- IMPORTS
 
 abbrev pub proved_core-winding_counts_slice {𝓁} : proved_core-winding_counts_slice-given {𝓁, _}
@@ -750,7 +773,19 @@ solver-verify_contour = record {
                                     z ≡ gauss_zero)
                       ]
                   ])
-        ]);
+        ])
+    × (now.ray_codes ≡ spec_contour_ray_codes_prefix
+          (list_map
+              (λ c. mk_gauss
+                  (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                  (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+              now.p.now.coeffs)
+          (rat_val_raw now.rbox.now.x0.n.neg now.rbox.now.x0.n.mag.v now.rbox.now.x0.d.v)
+          (rat_val_raw now.rbox.now.x1.n.neg now.rbox.now.x1.n.mag.v now.rbox.now.x1.d.v)
+          (rat_val_raw now.rbox.now.y0.n.neg now.rbox.now.y0.n.mag.v now.rbox.now.y0.d.v)
+          (rat_val_raw now.rbox.now.y1.n.neg now.rbox.now.y1.n.mag.v now.rbox.now.y1.d.v)
+          (list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) now.edges.now)
+          now.side);
   loop-i = λ now.
     (now.side < 4)
     × (now.next_side ≡ now.side + 1)
@@ -921,7 +956,40 @@ solver-verify_contour = record {
                               now.p.now.coeffs)
                           z ≡ gauss_zero)
             ]
-        ]);
+        ])
+    × (now.ray_codes ≡
+          spec_contour_ray_codes_prefix
+              (list_map
+                  (λ c. mk_gauss
+                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                  now.p.now.coeffs)
+              (rat_val_raw now.rbox.now.x0.n.neg now.rbox.now.x0.n.mag.v now.rbox.now.x0.d.v)
+              (rat_val_raw now.rbox.now.x1.n.neg now.rbox.now.x1.n.mag.v now.rbox.now.x1.d.v)
+              (rat_val_raw now.rbox.now.y0.n.neg now.rbox.now.y0.n.mag.v now.rbox.now.y0.d.v)
+              (rat_val_raw now.rbox.now.y1.n.neg now.rbox.now.y1.n.mag.v now.rbox.now.y1.d.v)
+              (list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) now.edges.now)
+              now.side
+          ++ spec_side_ray_codes_prefix
+              (list_map
+                  (λ c. mk_gauss
+                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                  now.p.now.coeffs)
+              (spec_rbox_corner_q
+                  (rat_val_raw now.rbox.now.x0.n.neg now.rbox.now.x0.n.mag.v now.rbox.now.x0.d.v)
+                  (rat_val_raw now.rbox.now.x1.n.neg now.rbox.now.x1.n.mag.v now.rbox.now.x1.d.v)
+                  (rat_val_raw now.rbox.now.y0.n.neg now.rbox.now.y0.n.mag.v now.rbox.now.y0.d.v)
+                  (rat_val_raw now.rbox.now.y1.n.neg now.rbox.now.y1.n.mag.v now.rbox.now.y1.d.v)
+                  now.side)
+              (spec_rbox_corner_q
+                  (rat_val_raw now.rbox.now.x0.n.neg now.rbox.now.x0.n.mag.v now.rbox.now.x0.d.v)
+                  (rat_val_raw now.rbox.now.x1.n.neg now.rbox.now.x1.n.mag.v now.rbox.now.x1.d.v)
+                  (rat_val_raw now.rbox.now.y0.n.neg now.rbox.now.y0.n.mag.v now.rbox.now.y0.d.v)
+                  (rat_val_raw now.rbox.now.y1.n.neg now.rbox.now.y1.n.mag.v now.rbox.now.y1.d.v)
+                  (now.side + 1))
+              (list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) now.ts.now)
+              now.i);
 }
 
 abbrev pub solver-verify_root_contours_and_factors {𝓁} : solver-verify_root_contours_and_factors-given {𝓁, _}
@@ -929,6 +997,12 @@ solver-verify_root_contours_and_factors = record {
   loop-ri = λ now.
     (now.ri ≤ length now.roots.now)
     × (now.total_mult ≤ now.n_u64)
+    × (now.total_mult ≡ spec_root_mult_sum_prefix (list_map (λ r. r.multiplicity) now.roots.now) now.ri)
+    × (length now.fac_counts.old ≡ length now.args.fac_counts.old)
+    × ((fk : ℕ) → fk < length now.args.fac_counts.old →
+        get_or now.fac_counts.old fk 0
+        ≡ get_or now.args.fac_counts.old fk 0
+          + spec_count_factor_prefix (list_map (λ r. r.factor) now.roots.now) now.ri fk)
     × ((k : ℕ) → k < now.ri →
         elim (get_elem? now.roots.now k) [
             none ↦ ⊤
@@ -1015,6 +1089,66 @@ solver-verify_root_contours_and_factors = record {
                                                 ]
                                             ]
                                   ])
+              ]
+        ])
+    × ((k : ℕ) → k < now.ri →
+        elim (get_elem? now.roots.now k) [
+            none ↦ ⊤
+          | some rc ↦
+              let sf_g = list_map
+                  (λ c. mk_gauss
+                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                  now.sf.now.coeffs in
+              let x0 = rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v in
+              let x1 = rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v in
+              let y0 = rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v in
+              let y1 = rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v in
+              let sf_edges_q = list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) rc.edges in
+              let sf_codes = spec_contour_ray_codes_prefix sf_g x0 x1 y0 y1 sf_edges_q 4 in
+              (count_down sf_codes ≤ count_up sf_codes)
+              × (count_up sf_codes - count_down sf_codes ≡ 1)
+              × ((s : ℕ) → s < 4 →
+                  elim (get_elem? rc.edges s) [
+                      none ↦ ⊥
+                    | some ts ↦
+                        (i : ℕ) → i + 1 < length ts →
+                            elim (get_elem? ts i) [
+                                none ↦ ⊤
+                              | some tv ↦ elim (get_elem? ts (i + 1)) [
+                                    none ↦ ⊤
+                                  | some uv ↦
+                                      (z : Gauss) →
+                                          seg_box_contains
+                                              (spec_edge_point_q
+                                                  (spec_rbox_corner_q x0 x1 y0 y1 s).re
+                                                  (spec_rbox_corner_q x0 x1 y0 y1 s).im
+                                                  (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).re
+                                                  (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).im
+                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
+                                              (spec_edge_point_q
+                                                  (spec_rbox_corner_q x0 x1 y0 y1 s).re
+                                                  (spec_rbox_corner_q x0 x1 y0 y1 s).im
+                                                  (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).re
+                                                  (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).im
+                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
+                                              z
+                                          → ¬ (poly_eval sf_g z ≡ gauss_zero)
+                                ]
+                            ]
+                  ])
+              × elim (get_elem? now.factors.now rc.factor) [
+                  none ↦ ⊥
+                | some fc ↦
+                    let f_g = list_map
+                        (λ c. mk_gauss
+                            (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                            (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                        fc.poly.coeffs in
+                    let f_edges_q = list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) rc.factor_edges in
+                    let f_codes = spec_contour_ray_codes_prefix f_g x0 x1 y0 y1 f_edges_q 4 in
+                    (count_down f_codes ≤ count_up f_codes)
+                    × (count_up f_codes - count_down f_codes ≡ 1)
               ]
         ]);
 }
@@ -1127,7 +1261,65 @@ solver-verify_factors_and_build_products = record {
                           z ≡ gauss_zero
                       → ⊥
             ]
-        ]);
+        ])
+    × poly_canonical
+        (list_map
+            (λ c. mk_gauss
+                (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+            now.product.coeffs)
+    × poly_canonical
+        (list_map
+            (λ c. mk_gauss
+                (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+            now.sf.coeffs)
+    × (now.degree_acc ≡ spec_factors_deg_sum_prefix
+          (list_map
+              (λ fc. (fc.multiplicity,
+                  list_map
+                      (λ c. mk_gauss
+                          (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                          (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                      fc.poly.coeffs))
+              now.factors.now)
+          now.fi)
+    × ((z : Gauss) →
+        poly_eval
+            (list_map
+                (λ c. mk_gauss
+                    (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                    (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                now.product.coeffs)
+            z
+        ≡ spec_factors_mult_eval_prefix
+            (list_map
+                (λ fc. (fc.multiplicity,
+                    list_map
+                        (λ c. mk_gauss
+                            (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                            (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                        fc.poly.coeffs))
+                now.factors.now)
+            now.fi z)
+    × ((z : Gauss) →
+        poly_eval
+            (list_map
+                (λ c. mk_gauss
+                    (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                    (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                now.sf.coeffs)
+            z
+        ≡ spec_factors_sf_eval_prefix
+            (list_map
+                (λ fc. (fc.multiplicity,
+                    list_map
+                        (λ c. mk_gauss
+                            (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                            (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                        fc.poly.coeffs))
+                now.factors.now)
+            now.fi z);
   loop-pj = λ now.
     (now.fi < length now.factors.now)
     × (now.pj ≤ now.fi)
@@ -1211,4 +1403,193 @@ solver-verify_factors_and_build_products = record {
                       → ⊥
             ]
         ]);
+}
+
+abbrev pub poly-impl-Poly-eq_coeffs {𝓁} : poly-impl-Poly-eq_coeffs-given {𝓁, _}
+poly-impl-Poly-eq_coeffs = record {
+  loop-i = λ now.
+    (now.i ≤ length now.self.now.coeffs)
+    × (length now.self.now.coeffs ≡ length now.other.now.coeffs)
+    × ((k : ℕ) → k < now.i →
+        get_or
+            (list_map
+                (λ c. mk_gauss
+                    (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                    (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                now.self.now.coeffs)
+            k gauss_zero
+        ≡ get_or
+            (list_map
+                (λ c. mk_gauss
+                    (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                    (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                now.other.now.coeffs)
+            k gauss_zero);
+}
+
+abbrev pub solver-split_candidates {𝓁} : solver-split_candidates-given {𝓁, _}
+solver-split_candidates = record {
+  loop-offset = λ now. 0 < length now.js;
+  loop-i = λ now.
+    (now.i ≤ length now.js)
+    × (0 < length now.js)
+    × (0 < now.i → 0 < length now.out);
+}
+
+abbrev pub solver-sort_roots {𝓁} : solver-sort_roots-given {𝓁, _}
+solver-sort_roots = record {
+  loop-i = λ now. length now.roots.old ≡ length now.args.roots.old;
+  loop-j = λ now. length now.roots.old ≡ length now.args.roots.old;
+}
+
+abbrev pub solver-verify {𝓁} : solver-verify-given {𝓁, _}
+solver-verify = record {
+  loop-k = λ now.
+    (now.k ≤ length now.cert.now.factors)
+    × (length now.fac_counts ≡ now.k)
+    × ((j : ℕ) → j < now.k → get_or now.fac_counts j 0 ≡ 0);
+  loop-fk = λ now.
+    (now.fk ≤ length now.cert.now.factors)
+    × (length now.fac_degs ≡ now.fk)
+    × ((j : ℕ) → j < now.fk →
+        elim (get_elem? now.cert.now.factors j) [
+            none ↦ ⊤
+          | some fc ↦ get_or now.fac_degs j 0 ≡ length fc.poly.coeffs - 1
+        ]);
+}
+
+abbrev pub bigint-impl-Nat-parse_bytes {𝓁} : bigint-impl-Nat-parse_bytes-given {𝓁, _}
+bigint-impl-Nat-parse_bytes = record {
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now)
+    × spec_all_ascii_digits_prefix now.bytes.now now.i
+    × (nat_val now.n.v ≡ spec_dec_val_prefix now.bytes.now now.i);
+}
+
+abbrev pub bigint-impl-Nat-to_decimal {𝓁} : bigint-impl-Nat-to_decimal-given {𝓁, _}
+bigint-impl-Nat-to_decimal = record {
+  loop-cur = λ now.
+    (nat_val now.cur.v ≡ 0 → 0 < length now.chunks);
+  loop-idx = λ now.
+    (now.idx ≤ length now.chunks)
+    × (0 < length now.chunks)
+    × (now.idx < length now.chunks → 0 < length now.out);
+}
+
+abbrev pub bigint-push_u64_dec {𝓁} : bigint-push_u64_dec-given {𝓁, _}
+bigint-push_u64_dec = record {
+  loop-val = λ now.
+    ((0 < now.val) ⊎ (0 < length now.digits))
+    × All now.digits (λ b. b < 128);
+  loop-i = λ now.
+    (now.i ≤ length now.digits)
+    × (0 < length now.digits)
+    × All now.digits (λ b. b < 128)
+    × (length now.args.out.old ≤ length now.out.old)
+    × (now.i < length now.digits → length now.args.out.old < length now.out.old);
+}
+
+abbrev pub bigint-push_u64_dec_padded9 {𝓁} : bigint-push_u64_dec_padded9-given {𝓁, _}
+bigint-push_u64_dec_padded9 = record {
+  loop-pos = λ now.
+    (now.pos ≤ 9)
+    × (length now.digits ≡ 9)
+    × All now.digits (λ b. b < 128);
+  loop-i = λ now.
+    (now.i ≤ 9)
+    × (length now.digits ≡ 9)
+    × All now.digits (λ b. b < 128)
+    × (length now.out.old ≡ length now.args.out.old + now.i);
+}
+
+abbrev pub json-impl-Parser-a-parse_string {𝓁} : json-impl-Parser-a-parse_string-given {𝓁, _}
+json-impl-Parser-a-parse_string = record {
+  loop-self = λ now.
+    (now.self.old.bytes.now ≡ now.args.self.old.bytes.now)
+    × (now.args.self.old.pos + 1 ≤ now.self.old.pos);
+}
+
+abbrev pub json-impl-Parser-a-parse_number {𝓁} : json-impl-Parser-a-parse_number-given {𝓁, _}
+json-impl-Parser-a-parse_number = record {
+  loop-self = λ now.
+    (now.self.old.bytes.now ≡ now.args.self.old.bytes.now)
+    × (now.args.self.old.pos ≤ now.self.old.pos);
+  loop-self-then-eq = λ now.
+    (now.self.old.bytes.now ≡ now.args.self.old.bytes.now)
+    × (now.args.self.old.pos < now.self.old.pos);
+  loop-self-then-eq-2 = λ now.
+    (now.self.old.bytes.now ≡ now.args.self.old.bytes.now)
+    × (now.args.self.old.pos < now.self.old.pos);
+  loop-i = λ now.
+    (now.self.old.bytes.now ≡ now.args.self.old.bytes.now)
+    × (now.args.self.old.pos < now.self.old.pos);
+}
+
+abbrev pub json-impl-Parser-a-parse_value {𝓁} : json-impl-Parser-a-parse_value-given {𝓁, _}
+json-impl-Parser-a-parse_value = record {
+  loop-sep = λ now.
+    (now.self.old.bytes.now ≡ now.args.self.old.bytes.now)
+    × (now.args.self.old.pos < now.self.old.pos);
+  loop-pairs = λ now.
+    (now.self.old.bytes.now ≡ now.args.self.old.bytes.now)
+    × (now.args.self.old.pos < now.self.old.pos);
+}
+
+abbrev pub json-obj_has_key {𝓁} : json-obj_has_key-given {𝓁, _}
+json-obj_has_key = record {
+  loop-i = λ now.
+    (now.i ≤ length now.pairs.now)
+    × (spec_any_bytes_eq_prefix (list_map (λ p. p.0) now.pairs.now) now.key.now now.i ≡ false);
+}
+
+abbrev pub json-obj_get {𝓁} : json-obj_get-given {𝓁, _}
+json-obj_get = record {
+  loop-i = λ now.
+    (now.i ≤ length now.pairs.now)
+    × (spec_any_bytes_eq_prefix (list_map (λ p. p.0) now.pairs.now) now.key.now now.i ≡ false);
+}
+
+abbrev pub json-push_escaped_json_str {𝓁} : json-push_escaped_json_str-given {𝓁, _}
+json-push_escaped_json_str = record {
+  loop-i = λ now.
+    length now.args.out.old ≤ length now.out.old;
+}
+
+abbrev pub json-push_coeffs_json {𝓁} : json-push_coeffs_json-given {𝓁, _}
+json-push_coeffs_json = record {
+  loop-i = λ now.
+    length now.args.out.old + 1 ≤ length now.out.old;
+}
+
+abbrev pub json-push_edges_json {𝓁} : json-push_edges_json-given {𝓁, _}
+json-push_edges_json = record {
+  loop-s = λ now.
+    length now.args.out.old + 1 ≤ length now.out.old;
+  loop-i = λ now.
+    length now.args.out.old + 1 ≤ length now.out.old;
+}
+
+abbrev pub json-format_certificate_output {𝓁} : json-format_certificate_output-given {𝓁, _}
+json-format_certificate_output = record {
+  loop-fi = λ now.
+    50 ≤ length now.out;
+  loop-ri = λ now.
+    50 ≤ length now.out;
+}
+
+abbrev pub json-decode_edges_json {𝓁} : json-decode_edges_json-given {𝓁, _}
+json-decode_edges_json = record {
+  loop-s = λ now. (now.s ≤ 4) × (length now.out ≡ now.s);
+  loop-i = λ _. ⊤;
+}
+
+abbrev pub json-decode_verify_input {𝓁} : json-decode_verify_input-given {𝓁, _}
+json-decode_verify_input = record {
+  loop-fi = λ _. ⊤;
+  loop-ri = λ now.
+    (k : ℕ) → k < length now.roots →
+        elim (get_elem? now.roots k) [
+            none ↦ ⊤
+          | some rc ↦ (length rc.edges ≡ 4) × (length rc.factor_edges ≡ 4)
+        ];
 }

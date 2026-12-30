@@ -33,9 +33,14 @@ use solver::{
 use std::io;
 
 ghost { from Rattle.poly_roots.specs.Solver use spec_ray_cli_exit };
+ghost { from Rattle.poly_roots.specs.Json use spec_verified_false_bytes, spec_verified_true_bytes };
 
 /// Pure, IO-free command dispatcher: returns `(exit_code, output_bytes)`.
-fn dispatch_solve(input_bytes: &[u8]) -> (u8, String) {
+fn dispatch_solve(input_bytes: &[u8]) -> (u8, String)
+    ensures exact_status {
+        ((result.0 ≡ 0) ⊎ (result.0 ≡ 2)) × (0 < length result.1)
+    }
+{
     let parsed = match parse_json(input_bytes) {
         Some(j) => j,
         None => return (
@@ -57,7 +62,13 @@ fn dispatch_solve(input_bytes: &[u8]) -> (u8, String) {
 }
 
 /// Pure, IO-free verification dispatcher: returns `(exit_code, output_bytes)`.
-fn dispatch_verify(input_bytes: &[u8]) -> (u8, String) {
+fn dispatch_verify(input_bytes: &[u8]) -> (u8, String)
+    ensures exact {
+        ((result.0 ≡ 0) ⊎ (result.0 ≡ 1))
+        × (result.0 ≡ 0 → (0 < length input_bytes.now) × (result.1 ≡ spec_verified_true_bytes))
+        × (result.0 ≡ 1 → result.1 ≡ spec_verified_false_bytes)
+    }
+{
     let parsed = match parse_json(input_bytes) {
         Some(j) => j,
         None => return (1, format_verified(false)),
@@ -103,7 +114,9 @@ fn parse_sign_arg(s: &str) -> u64
 
 /// Pure, IO-free built-in self-test exercising proved kernels, Q(i) solver,
 /// JSON roundtrip, certificate verification, and corrupt-certificate rejection.
-fn run_self_test() -> u8 {
+fn run_self_test() -> u8
+    ensures bound { result ≤ 25 }
+{
     // 1. Proved core arithmetic & winding kernels
     let (al, ah) = add_carry(u64::MAX, 0, 1);
     let (sl, sb) = sub_borrow(0, 0, 1);

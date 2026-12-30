@@ -1440,6 +1440,22 @@ mod _ where
   emb_c_poly_scale s [] = refl
   emb_c_poly_scale s (c ∷ cs) = ap₂ (λ hd tl. hd ∷ tl) (emb_c_mul s c) (emb_c_poly_scale s cs)
 
+  pub emb_c_poly_mul : (p q : List (M.C ℚ_algebra))
+      → M.embed_poly (M.c_poly_mul ℚ_algebra p q) ≡ M.c_poly_mul 𝓡ℝ (M.embed_poly p) (M.embed_poly q)
+  emb_c_poly_mul [] q = refl
+  emb_c_poly_mul (c ∷ cs) q =
+      emb_c_poly_add (M.c_poly_scale ℚ_algebra c q) (M.c_zero ℚ_algebra ∷ M.c_poly_mul ℚ_algebra cs q)
+      ∙ ap₂ (M.c_poly_add 𝓡ℝ)
+          (emb_c_poly_scale c q)
+          (ap (λ tl. M.c_zero 𝓡ℝ ∷ tl) (emb_c_poly_mul cs q))
+
+  pub emb_c_poly_pow : (p : List (M.C ℚ_algebra)) (m : ℕ)
+      → M.embed_poly (M.c_poly_pow ℚ_algebra p m) ≡ M.c_poly_pow 𝓡ℝ (M.embed_poly p) m
+  emb_c_poly_pow _ zero = refl
+  emb_c_poly_pow p (suc k) =
+      emb_c_poly_mul p (M.c_poly_pow ℚ_algebra p k)
+      ∙ ap (M.c_poly_mul 𝓡ℝ (M.embed_poly p)) (emb_c_poly_pow p k)
+
   pub emb_c_poly_shift : (p : List (M.C ℚ_algebra)) (m : M.C ℚ_algebra)
       → M.embed_poly (M.c_poly_shift ℚ_algebra p m) ≡ M.c_poly_shift 𝓡ℝ (M.embed_poly p) (M.embed_c m)
   emb_c_poly_shift [] m = refl

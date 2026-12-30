@@ -1,0 +1,593 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Functional correctness proofs for Sub-Pass E1 solver & certificate verifier
+-- invariants (`Poly::eq_coeffs`, `verify_contour` exact ray-code prefix,
+-- `verify_factors_and_build_products` exact product & square-free polynomials,
+-- `verify_root_contours_and_factors` exact multiplicity sum & per-factor counts,
+-- and `verify` end-to-end exact factorization theorem).
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod SolverProofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.poly_roots.contracts use
+    bigint-Gaussian-Value, bigint-Rat-Value, solver-FactorCert-Value, solver-RootCert-Value
+from Rattle.poly_roots.crate.needs use
+    poly-impl-Poly-eq_coeffs-loop-i-preserved-goal,
+    poly-impl-Poly-eq_coeffs-returns-clause-exact-goal,
+    solver-verify_contour-loop-i-init-goal,
+    solver-verify_contour-loop-i-preserved-goal,
+    solver-verify_contour-loop-side-preserved-goal,
+    solver-verify_factors_and_build_products-loop-fi-init-goal,
+    solver-verify_factors_and_build_products-loop-fi-preserved-goal,
+    solver-verify_root_contours_and_factors-loop-ri-preserved-goal,
+    solver-verify-loop-k-preserved-goal,
+    solver-verify-loop-fk-preserved-goal,
+    solver-verify-returns-then-n-eq0-clause-factorization_exact-goal,
+    solver-verify-returns-clause-factorization_exact-goal
+from Rattle.poly_roots.crate.proofs.Arith use nat_lt_dec
+from Rattle.poly_roots.crate.proofs.PolyArith use
+    found_any, list_eq_of_get_or, list_map_get_or, list_map_length
+from Rattle.poly_roots.crate.proofs.ArithBridge use
+    counts_match_get_or, list_app_assoc_nat, list_app_nil_r_nat, poly_eval_one_gauss,
+    poly_eval_raw_from_monic, rat_eq_of_cmp_zero
+from Rattle.poly_roots.specs use count_down, count_up, spec_ray_code
+from Rattle.poly_roots.specs.Arith use
+    Gauss, gauss_det, gauss_eqb, gauss_mul, gauss_one, gauss_pow, gauss_zero, list_map, mk_gauss,
+    poly_canonical, poly_deriv, poly_eval, poly_scale_div, q_zero, rat_sign, rat_val_raw,
+    seg_box_contains, ℚ
+from Rattle.poly_roots.specs.Solver use
+    spec_contour_ray_codes_prefix, spec_count_factor_prefix, spec_counts_match, spec_edge_point_q,
+    spec_factors_deg_sum_prefix, spec_factors_mult_eval_prefix, spec_factors_sf_eval_prefix,
+    spec_rbox_corner_q, spec_root_mult_sum_prefix, spec_side_ray_codes_prefix
+from Rattle.core.specs.Traits.Clone use all_equal, same
+from native.Bool use eqb
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-append_right, length,
+    length-append, length-set, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev gv : bigint-Gaussian-Value → Gauss
+gv c = mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)
+
+abbrev rv : bigint-Rat-Value → ℚ
+rv r = rat_val_raw r.n.neg r.n.mag.v r.d.v
+
+abbrev fv : solver-FactorCert-Value → ℕ × List Gauss
+fv fc = (fc.multiplicity, list_map gv fc.poly.coeffs)
+
+nat_eq_dec : (a b : ℕ) → (a ≡ b) ⊎ (¬ (a ≡ b))
+nat_eq_dec zero zero = inl refl
+nat_eq_dec zero (suc _) = inr (λ h. omega only h)
+nat_eq_dec (suc _) zero = inr (λ h. omega only h)
+nat_eq_dec (suc a) (suc b) =
+    elim (nat_eq_dec a b) [
+    | inl e ↦ inl (ap suc e)
+    | inr ne ↦ inr (λ h. ne (omega only h))
+    ]
+
+get_or_set_nat :
+    (xs : List ℕ) (i j v d : ℕ) → i < length xs
+    → get_or (set xs i v) j d ≡ cond (eqb j i) v (get_or xs j d)
+get_or_set_nat [] i _ _ _ hi = absurd (omega only hi)
+get_or_set_nat (_ ∷ _) zero zero _ _ _ = grind
+get_or_set_nat (_ ∷ _) zero (suc _) _ _ _ = grind
+get_or_set_nat (_ ∷ _) (suc _) zero _ _ _ = grind
+get_or_set_nat (_ ∷ xs) (suc i) (suc j) v d hi =
+    let ih = get_or_set_nat xs i j v d (omega only hi) in
+    grind only ih
+
+get_or_of_some :
+    {A : Type 0} (xs : List A) (i : ℕ) (x d : A)
+    → get_elem? xs i ≡ some x → get_or xs i d ≡ x
+get_or_of_some [] _ _ _ h = absurd (grind only h)
+get_or_of_some (y ∷ _) zero x _ h = grind only h
+get_or_of_some (_ ∷ xs) (suc i) x d h = get_or_of_some xs i x d h
+
+elim_opt_apply :
+    {A : Type 0} {P Q : A → Type 0} (o : Option A)
+    → (elim o [ none ↦ ⊤ | some x ↦ P x ])
+    → ((x : A) → P x → Q x)
+    → (elim o [ none ↦ ⊤ | some x ↦ Q x ])
+elim_opt_apply none p _ = p
+elim_opt_apply (some x) p f = f x p
+
+-- =========================================================================
+-- 1. Poly::eq_coeffs
+-- =========================================================================
+
+pub poly-impl-Poly-eq_coeffs-loop-i-preserved {𝓁} :
+    poly-impl-Poly-eq_coeffs-loop-i-preserved-goal {𝓁}
+poly-impl-Poly-eq_coeffs-loop-i-preserved it =
+    let now = it.loop-i in
+    let inv = now.invariant in
+    let i_lt : now.i < length it.args.self.now.coeffs =
+        omega only (it.loop-i-test.is, it.len-3.ensures.value) in
+    let i_lt_o : now.i < length it.args.other.now.coeffs =
+        omega only (i_lt, inv.1) in
+    let el_a : get_or it.args.self.now.coeffs now.i it.element-value.value ≡ it.element-value.value =
+        rw it.deref-a.ensures.value at
+          (found_any it.deref-a.result.now now.i it.element-value.value it.element-value.is) in
+    let el_b : get_or it.args.other.now.coeffs now.i it.element-value-2.value ≡ it.element-value-2.value =
+        rw it.deref-b.ensures.value at
+          (found_any it.deref-b.result.now now.i it.element-value-2.value it.element-value-2.is) in
+    let re_eq : rv it.element-value.value.re ≡ rv it.element-value-2.value.re =
+        rat_eq_of_cmp_zero _ _ (sym it.cmp_code.ensures.exact ∙ it.if-cmp_code-ne0.is) in
+    let im_eq : rv it.element-value.value.im ≡ rv it.element-value-2.value.im =
+        rat_eq_of_cmp_zero _ _
+          (sym it.cmp_code-else-cmp_code-ne0.ensures.exact ∙ it.if-cmp_code-ne0-else-cmp_code-ne0.is) in
+    let g_eq : gv it.element-value.value ≡ gv it.element-value-2.value =
+        ap₂ mk_gauss re_eq im_eq in
+    (omega only (it.i.is, i_lt),
+     inv.1,
+     λ k hk.
+       elim (nat_lt_dec k now.i) [
+       | inl hlt ↦ inv.2 k hlt
+       | inr hge ↦
+           let keq : k ≡ now.i = omega only (hk, it.i.is, hge) in
+           rw (← keq) at
+             (list_map_get_or gv it.args.self.now.coeffs now.i it.element-value.value gauss_zero i_lt
+              ∙ ap gv el_a
+              ∙ g_eq
+              ∙ sym (ap gv el_b)
+              ∙ sym (list_map_get_or gv it.args.other.now.coeffs now.i it.element-value-2.value gauss_zero i_lt_o))
+       ])
+
+pub poly-impl-Poly-eq_coeffs-returns-clause-exact {𝓁} :
+    poly-impl-Poly-eq_coeffs-returns-clause-exact-goal {𝓁}
+poly-impl-Poly-eq_coeffs-returns-clause-exact it _ =
+    let now = it.loop-i in
+    let inv = now.invariant in
+    let i_eq : now.i ≡ length it.args.self.now.coeffs =
+        omega only (inv.0, it.loop-i-test.is, it.len-3.ensures.value) in
+    let len_eq : length (list_map gv it.args.self.now.coeffs) ≡ length (list_map gv it.args.other.now.coeffs) =
+        list_map_length gv it.args.self.now.coeffs
+        ∙ inv.1
+        ∙ sym (list_map_length gv it.args.other.now.coeffs) in
+    list_eq_of_get_or
+        (list_map gv it.args.self.now.coeffs)
+        (list_map gv it.args.other.now.coeffs)
+        gauss_zero
+        len_eq
+        (λ k hk. inv.2 k (omega only (hk, list_map_length gv it.args.self.now.coeffs, i_eq)))
+
+-- =========================================================================
+-- 2. verify_contour: exact ray-code list accumulation
+-- =========================================================================
+
+pub solver-verify_contour-loop-i-init {𝓁} :
+    solver-verify_contour-loop-i-init-goal {𝓁}
+solver-verify_contour-loop-i-init it =
+    let inv = it.loop-side.invariant in
+    let vsg = rw it.deref.ensures.value at (it.verify_side_grid.ensures.sound it.if-not-verify_side_grid.is) in
+    (it.loop-side-test.is,
+     it.next_side.is,
+     omega only (it.lim.is, it.len-5.ensures.value, vsg.0),
+     omega only (it.lim.is, it.len-5.ensures.value, vsg.0),
+     inv.1,
+     λ k hk. absurd (omega only hk),
+     inv.2 ∙ sym (list_app_nil_r_nat _))
+
+pub solver-verify_contour-loop-i-preserved {𝓁} :
+    solver-verify_contour-loop-i-preserved-goal {𝓁}
+solver-verify_contour-loop-i-preserved it =
+    let now = it.loop-i in
+    let inv = now.invariant in
+    let p_g = list_map gv it.args.p.now.coeffs in
+    let x0 = rv it.args.rbox.now.x0 in
+    let x1 = rv it.args.rbox.now.x1 in
+    let y0 = rv it.args.rbox.now.y0 in
+    let y1 = rv it.args.rbox.now.y1 in
+    let edges_q = list_map (λ ts. list_map rv ts) it.args.edges.now in
+    let ts_q = list_map rv it.element-edges.value in
+    let ca = spec_rbox_corner_q x0 x1 y0 y1 it.loop-side.side in
+    let cb = spec_rbox_corner_q x0 x1 y0 y1 (it.loop-side.side + 1) in
+    let i_lt : now.i < length it.element-edges.value =
+        omega only (it.loop-i-test.is, inv.3) in
+    let ni_eq : it.next_i.result ≡ suc now.i = omega only it.next_i.is in
+    let ni_lt : suc now.i < length it.element-edges.value =
+        omega only (it.loop-i-test.is, inv.3) in
+    let el_t : get_or it.element-edges.value now.i it.element-value.value ≡ it.element-value.value =
+        rw it.deref-t.ensures.value at
+          (found_any it.deref-t.result.now now.i it.element-value.value it.element-value.is) in
+    let el_u : get_or it.element-edges.value (suc now.i) it.element-value-2.value ≡ it.element-value-2.value =
+        rw (it.deref-u.ensures.value, ni_eq) at
+          (found_any it.deref-u.result.now it.next_i.result it.element-value-2.value it.element-value-2.is) in
+    let t_eq : get_or ts_q now.i q_zero ≡ rv it.element-value.value =
+        list_map_get_or rv it.element-edges.value now.i it.element-value.value q_zero i_lt ∙ ap rv el_t in
+    let u_eq : get_or ts_q (suc now.i) q_zero ≡ rv it.element-value-2.value =
+        list_map_get_or rv it.element-edges.value (suc now.i) it.element-value-2.value q_zero ni_lt ∙ ap rv el_u in
+    let ha : gv it.rbox_corner-a.result ≡ ca = it.rbox_corner-a.ensures.exact in
+    let hb : gv it.rbox_corner-b.result ≡ cb =
+        rw it.next_side.is at it.rbox_corner-b.ensures.exact in
+    let ha_re = ap (λ g. g.re) ha in
+    let ha_im = ap (λ g. g.im) ha in
+    let hb_re = ap (λ g. g.re) hb in
+    let hb_im = ap (λ g. g.im) hb in
+    let hx0 : gv it.edge_point-x.result ≡ spec_edge_point_q ca.re ca.im cb.re cb.im (rv it.element-value.value) =
+        rw (ha_re, ha_im, hb_re, hb_im) at it.edge_point-x.ensures.exact in
+    let hy0 : gv it.edge_point-y.result ≡ spec_edge_point_q ca.re ca.im cb.re cb.im (rv it.element-value-2.value) =
+        rw (ha_re, ha_im, hb_re, hb_im) at it.edge_point-y.ensures.exact in
+    let hx : gv it.edge_point-x.result ≡ spec_edge_point_q ca.re ca.im cb.re cb.im (get_or ts_q now.i q_zero) =
+        rw (← t_eq) at hx0 in
+    let hy : gv it.edge_point-y.result ≡ spec_edge_point_q ca.re ca.im cb.re cb.im (get_or ts_q (suc now.i) q_zero) =
+        rw (← u_eq) at hy0 in
+    let hza : gv it.eval_at-za.result ≡ poly_eval p_g (spec_edge_point_q ca.re ca.im cb.re cb.im (get_or ts_q now.i q_zero)) =
+        it.eval_at-za.ensures.exact ∙ ap (poly_eval p_g) hx in
+    let hzb : gv it.eval_at-zb.result ≡ poly_eval p_g (spec_edge_point_q ca.re ca.im cb.re cb.im (get_or ts_q (suc now.i) q_zero)) =
+        it.eval_at-zb.ensures.exact ∙ ap (poly_eval p_g) hy in
+    let hza_re = ap (λ g. g.re) hza in
+    let hza_im = ap (λ g. g.im) hza in
+    let hzb_re = ap (λ g. g.re) hzb in
+    let hzb_im = ap (λ g. g.im) hzb in
+    let hcode = rw (hza_re, hza_im, hzb_re, hzb_im) at it.segment_ray_code-code.ensures.exact in
+    let hrc : it.borrow-push-2.new
+              ≡ spec_contour_ray_codes_prefix p_g x0 x1 y0 y1 edges_q it.loop-side.side
+                ++ spec_side_ray_codes_prefix p_g ca cb ts_q it.next_i.result =
+        rw ni_eq
+          (it.push-2.ensures.value
+           ∙ ap (λ l. l ++ (it.segment_ray_code-code.result ∷ [])) inv.6
+           ∙ list_app_assoc_nat
+               (spec_contour_ray_codes_prefix p_g x0 x1 y0 y1 edges_q it.loop-side.side)
+               (spec_side_ray_codes_prefix p_g ca cb ts_q now.i)
+               (it.segment_ray_code-code.result ∷ [])
+           ∙ ap (λ c. spec_contour_ray_codes_prefix p_g x0 x1 y0 y1 edges_q it.loop-side.side
+                      ++ (spec_side_ray_codes_prefix p_g ca cb ts_q now.i ++ (c ∷ []))) hcode) in
+    (inv.0,
+     inv.1,
+     omega only (it.next_i.is, it.loop-i-test.is),
+     inv.3,
+     inv.4,
+     λ k hk.
+       elim (nat_lt_dec k now.i) [
+       | inl hlt ↦ inv.5 k hlt
+       | inr hge ↦
+           let keq : k ≡ now.i = omega only (hk, it.next_i.is, hge) in
+           let h_gt : get_elem? it.element-edges.value k ≡ some it.element-value.value =
+               rw (← keq, it.deref-t.ensures.value) at it.element-value.is in
+           let h_gu : get_elem? it.element-edges.value (k + 1) ≡ some it.element-value-2.value =
+               rw (it.next_i.is, ← keq, it.deref-u.ensures.value) at it.element-value-2.is in
+           rw (h_gt, h_gu) (λ z hz.
+               it.check_segment_enclosure.ensures.sound it.if-not-check_segment_enclosure.is z
+                 (subst (λ p. seg_box_contains p (gv it.edge_point-y.result) z) (sym hx0) (subst (λ q. seg_box_contains (spec_edge_point_q ca.re ca.im cb.re cb.im (rv it.element-value.value)) q z) (sym hy0) hz)))
+       ],
+     hrc)
+
+pub solver-verify_contour-loop-side-preserved {𝓁} :
+    solver-verify_contour-loop-side-preserved-goal {𝓁}
+solver-verify_contour-loop-side-preserved it =
+    let inv = it.loop-i.invariant in
+    let p_g = list_map gv it.args.p.now.coeffs in
+    let x0 = rv it.args.rbox.now.x0 in
+    let x1 = rv it.args.rbox.now.x1 in
+    let y0 = rv it.args.rbox.now.y0 in
+    let y1 = rv it.args.rbox.now.y1 in
+    let edges_q = list_map (λ ts. list_map rv ts) it.args.edges.now in
+    let ts_q = list_map rv it.element-edges.value in
+    let ns_eq : it.next_side.result ≡ suc it.loop-side.side = omega only it.next_side.is in
+    let h_suc : suc it.loop-side.side ≡ it.loop-side.side + 1 = omega only refl in
+    let side_lt : it.loop-side.side < length it.args.edges.now =
+        omega only (it.loop-side-test.is, it.if-len-ne4.is, it.len.ensures.value) in
+    let el_e : get_or it.args.edges.now it.loop-side.side it.element-edges.value ≡ it.element-edges.value =
+        found_any it.args.edges.now it.loop-side.side it.element-edges.value it.element-edges.is in
+    let eq_ts : get_or edges_q it.loop-side.side [] ≡ ts_q =
+        list_map_get_or (λ ts. list_map rv ts) it.args.edges.now it.loop-side.side it.element-edges.value [] side_lt
+        ∙ ap (λ ts. list_map rv ts) el_e in
+    let i_eq : it.loop-i.i ≡ length ts_q - 1 =
+        omega only (inv.2, it.loop-i-test.is, inv.3, list_map_length rv it.element-edges.value) in
+    let vsg = rw it.deref.ensures.value at (it.verify_side_grid.ensures.sound it.if-not-verify_side_grid.is) in
+    let hrc : it.loop-i.ray_codes ≡ spec_contour_ray_codes_prefix p_g x0 x1 y0 y1 edges_q it.next_side.result =
+        rw (ns_eq, h_suc, eq_ts, ← i_eq) inv.6 in
+    (omega only (it.next_side.is, it.loop-side-test.is),
+     λ s hs.
+       elim (nat_lt_dec s it.loop-side.side) [
+       | inl hlt ↦ inv.4 s hlt
+       | inr hge ↦
+           let seq : s ≡ it.loop-side.side = omega only (hs, it.next_side.is, hge) in
+           rw (seq, it.element-edges.is)
+             (vsg.0, vsg.1, vsg.2, vsg.3,
+              λ k hk. inv.5 k (omega only (hk, inv.2, it.loop-i-test.is, inv.3)))
+       ],
+     hrc)
+
+-- =========================================================================
+-- 3. verify_factors_and_build_products: exact product & square-free eval
+-- =========================================================================
+
+pub solver-verify_factors_and_build_products-loop-fi-init {𝓁} :
+    solver-verify_factors_and_build_products-loop-fi-init-goal {𝓁}
+solver-verify_factors_and_build_products-loop-fi-init it =
+    (omega only refl,
+     λ i hi. absurd (omega only hi),
+     λ i j _ hi. absurd (omega only hi),
+     it.one-product.ensures.canonical,
+     it.one-sf.ensures.canonical,
+     refl,
+     λ z. ap (λ cs. poly_eval cs z) it.one-product.ensures.exact ∙ poly_eval_one_gauss z,
+     λ z. ap (λ cs. poly_eval cs z) it.one-sf.ensures.exact ∙ poly_eval_one_gauss z)
+
+pub solver-verify_factors_and_build_products-loop-fi-preserved {𝓁} :
+    solver-verify_factors_and_build_products-loop-fi-preserved-goal {𝓁}
+solver-verify_factors_and_build_products-loop-fi-preserved it =
+    let now = it.loop-fi in
+    let inv = now.invariant in
+    let inv_pj = it.loop-pj.invariant in
+    let fm = list_map fv it.args.factors.now in
+    let fi_lt : now.fi < length it.args.factors.now =
+        omega only (it.loop-fi-test.is, it.len.ensures.value) in
+    let fi_eq : it.fi.result ≡ suc now.fi = omega only it.fi.is in
+    let el_f : get_or it.args.factors.now now.fi it.element-factors.value ≡ it.element-factors.value =
+        found_any it.args.factors.now now.fi it.element-factors.value it.element-factors.is in
+    let fm_at : get_or fm now.fi (0, []) ≡ fv it.element-factors.value =
+        list_map_get_or fv it.args.factors.now now.fi it.element-factors.value (0, []) fi_lt
+        ∙ ap fv el_f in
+    let pj_eq : it.loop-pj.pj ≡ now.fi = omega only (inv_pj.1, it.loop-pj-test.is) in
+    let ld = rw it.in_ok-lead.is at it.leading-lead.ensures.exact in
+    let lead_is_one : gauss_eqb (gv it.in_ok-lead.field-0) gauss_one ≡ true =
+        sym it.is_one.ensures.exact ∙ it.if-not-is_one.is in
+    let lead_one : gauss_eqb (get_or (list_map gv it.element-factors.value.poly.coeffs) (length it.element-factors.value.poly.coeffs - 1) gauss_zero) gauss_one ≡ true =
+        ap (λ x. gauss_eqb x gauss_one) (sym ld.1) ∙ lead_is_one in
+    let step_eq : it.cert_degree_step-degree_acc.result ≡ now.degree_acc + it.f_deg.result * it.element-factors.value.multiplicity =
+        elim (nat_lt_dec it.args.n_u64 (now.degree_acc + it.f_deg.result * it.element-factors.value.multiplicity)) [
+        | inl hov ↦
+            let h_ov = it.cert_degree_step-degree_acc.ensures.overflow hov in
+            absurd (omega only (h_ov, it.if-degree_acc-n_u64-2.is))
+        | inr hle ↦ it.cert_degree_step-degree_acc.ensures.within hle
+        ] in
+    let deg_eq : it.cert_degree_step-degree_acc.result ≡ spec_factors_deg_sum_prefix fm it.fi.result =
+        rw (fi_eq, fm_at, list_map_length gv it.element-factors.value.poly.coeffs,
+            ← it.degree.ensures.exact, ← it.f_deg.is, ← inv.5) step_eq in
+    (omega only (it.fi.is, fi_lt),
+     λ i hi.
+       elim (nat_lt_dec i now.fi) [
+       | inl hlt ↦ inv.1 i hlt
+       | inr hge ↦
+           let ieq : i ≡ now.fi = omega only (hi, it.fi.is, hge) in
+           rw (ieq, it.element-factors.is)
+             (lead_one,
+              λ z hz1 hz2.
+                it.polys_coprime.ensures.sound it.if-not-polys_coprime.is z hz1
+                  (it.deriv.ensures.exact z ∙ hz2))
+       ],
+     λ i j hji hi.
+       elim (nat_lt_dec i now.fi) [
+       | inl hlt ↦ inv.2 i j hji hlt
+       | inr hge ↦
+           let ieq : i ≡ now.fi = omega only (hi, it.fi.is, hge) in
+           rw ieq (inv_pj.4 j (omega only (hji, ieq, pj_eq)))
+       ],
+     it.mul-product.ensures.canonical,
+     it.mul-sf.ensures.canonical,
+     deg_eq,
+     λ z.
+       rw (fi_eq, fm_at)
+         (it.mul-product.ensures.exact z
+          ∙ ap₂ gauss_mul (inv.6 z) (it.pow_u64.ensures.exact z)),
+     λ z.
+       rw (fi_eq, fm_at)
+         (it.mul-sf.ensures.exact z
+          ∙ ap (λ u. gauss_mul u (poly_eval (list_map gv it.element-factors.value.poly.coeffs) z)) (inv.7 z)))
+
+-- =========================================================================
+-- 4. verify_root_contours_and_factors: exact multiplicity & factor counts
+-- =========================================================================
+
+pub solver-verify_root_contours_and_factors-loop-ri-preserved {𝓁} :
+    solver-verify_root_contours_and_factors-loop-ri-preserved-goal {𝓁}
+solver-verify_root_contours_and_factors-loop-ri-preserved it =
+    let now = it.loop-ri in
+    let inv = now.invariant in
+    let ri_lt : now.ri < length it.args.roots.now =
+        omega only (it.loop-ri-test.is, it.len.ensures.value) in
+    let ri_eq : it.ri.result ≡ suc now.ri = omega only it.ri.is in
+    let el_r : get_or it.args.roots.now now.ri it.element-roots.value ≡ it.element-roots.value =
+        found_any it.args.roots.now now.ri it.element-roots.value it.element-roots.is in
+    let fac_idx = it.element-roots.value.factor in
+    let fac_lt_f : fac_idx < length it.args.factors.now =
+        omega only (it.if-fac_idx-len.is, it.len-2.ensures.value) in
+    let fac_lt_c : fac_idx < length now.fac_counts =
+        omega only (fac_lt_f, it.requires, inv.3) in
+    let tm = rw it.in_ok-total_mult.is at it.verify_mult_sum_step-total_mult.ensures.exact in
+    let mult_at : get_or (list_map (λ r. r.multiplicity) it.args.roots.now) now.ri 0 ≡ it.element-roots.value.multiplicity =
+        list_map_get_or (λ r. r.multiplicity) it.args.roots.now now.ri it.element-roots.value 0 ri_lt
+        ∙ ap (λ r. r.multiplicity) el_r in
+    let fid_at : get_or (list_map (λ r. r.factor) it.args.roots.now) now.ri 0 ≡ fac_idx =
+        list_map_get_or (λ r. r.factor) it.args.roots.now now.ri it.element-roots.value 0 ri_lt
+        ∙ ap (λ r. r.factor) el_r in
+    let fc_inc : it.in_ok-fac_counts.field-0 ≡ it.element-fac_counts.value + 1 =
+        grind only (it.checked_add-fac_counts.ensures.value, it.in_ok-fac_counts.is, it.wide_words.pointer_size) in
+    let fc_old_at : get_or now.fac_counts fac_idx 0 ≡ it.element-fac_counts.value =
+        get_or_of_some now.fac_counts fac_idx it.element-fac_counts.value 0 it.element-fac_counts.is in
+    let vc1_four = rw it.in-Some.is at it.verify_contour.ensures.four_sides in
+    let vc1_zf = rw it.in-Some.is at it.verify_contour.ensures.zero_free_segments in
+    let vc1_wind = rw it.in-Some.is at it.verify_contour.ensures.winding_exact in
+    let vc2_four = rw it.in-Some-verify_contour.is at it.verify_contour-2.ensures.four_sides in
+    let vc2_zf = rw it.in-Some-verify_contour.is at it.verify_contour-2.ensures.zero_free_segments in
+    let vc2_wind = rw it.in-Some-verify_contour.is at it.verify_contour-2.ensures.winding_exact in
+    let w1_eq : it.in-Some.field-0 ≡ 1 =
+        grind only (it.verify_winding_unit.ensures.exact, it.if-verify_winding_unit.is) in
+    let w2_eq : it.in-Some-verify_contour.field-0 ≡ 1 =
+        grind only (it.verify_winding_unit-in-Some.ensures.exact, it.if-verify_winding_unit-in-Some.is) in
+    (omega only (it.ri.is, ri_lt),
+     tm.1,
+     rw (ri_eq, mult_at) (tm.0 ∙ ap (λ a. a + it.element-roots.value.multiplicity) inv.2),
+     length-set now.fac_counts fac_idx it.in_ok-fac_counts.field-0 ∙ inv.3,
+     λ fk hfk.
+       let hset = get_or_set_nat now.fac_counts fac_idx fk it.in_ok-fac_counts.field-0 0 fac_lt_c in
+       let hprev = inv.4 fk hfk in
+       rw (ri_eq, hset, fid_at)
+         (elim (nat_eq_dec fk fac_idx) [
+          | inl heq ↦
+              let h_eqb_t1 : eqb fk fac_idx ≡ true = grind only heq in
+              let h_eqb_t2 : eqb fac_idx fk ≡ true = grind only heq in
+              rw (h_eqb_t1, h_eqb_t2) (grind only (fc_inc, fc_old_at, hprev, heq))
+          | inr hne ↦
+              let h_eqb_f1 : eqb fk fac_idx ≡ false = grind only hne in
+              let h_eqb_f2 : eqb fac_idx fk ≡ false = grind only hne in
+              rw (h_eqb_f1, h_eqb_f2) (grind only hprev)
+          ]),
+     λ k hk.
+       elim (nat_lt_dec k now.ri) [
+       | inl hlt ↦ inv.5 k hlt
+       | inr hge ↦
+           let keq : k ≡ now.ri = omega only (hk, it.ri.is, hge) in
+           rw (keq, it.element-roots.is)
+             (rw it.deref.ensures.value at vc1_four.0,
+              rw it.deref-2.ensures.value at vc2_four.0,
+              fac_lt_f,
+              rw it.element-factors.is
+                (it.if-multiplicity-multiplicity.is,
+                 λ s hs. rw it.deref-2.ensures.value at (vc2_zf s hs)))
+       ],
+     λ k hk.
+       elim (nat_lt_dec k now.ri) [
+       | inl hlt ↦ inv.6 k hlt
+       | inr hge ↦
+           let keq : k ≡ now.ri = omega only (hk, it.ri.is, hge) in
+           rw (keq, it.element-roots.is)
+             (rw it.deref.ensures.value at vc1_wind.0,
+              rw (it.deref.ensures.value, w1_eq) at (sym vc1_wind.1),
+              λ s hs. rw it.deref.ensures.value at (vc1_zf s hs),
+              rw it.element-factors.is
+                (rw it.deref-2.ensures.value at vc2_wind.0,
+                 rw (it.deref-2.ensures.value, w2_eq) at (sym vc2_wind.1)))
+       ])
+
+-- =========================================================================
+-- 5. verify: loops + end-to-end exact factorization theorem
+-- =========================================================================
+
+pub solver-verify-loop-k-preserved {𝓁} :
+    solver-verify-loop-k-preserved-goal {𝓁}
+solver-verify-loop-k-preserved it =
+    let now = it.loop-k in
+    let inv = now.invariant in
+    let k_lt : now.k < length it.args.cert.now.factors =
+        omega only (it.loop-k-test.is, it.len-2.ensures.value) in
+    let k_inc : it.in-Some-checked_add.field-0 ≡ now.k + 1 =
+        grind only (it.checked_add.ensures.value, it.in-Some-checked_add.is, it.wide_words.pointer_size) in
+    let len_new : length it.borrow-push.new ≡ now.k + 1 =
+        rw (it.push.ensures.value, length-append now.fac_counts (0 ∷ [])) (omega only inv.1) in
+    (omega only (k_inc, k_lt),
+     omega only (len_new, k_inc),
+     λ j hj.
+       rw it.push.ensures.value
+         (elim (nat_lt_dec j now.k) [
+          | inl hlt ↦
+              get_or-append now.fac_counts (0 ∷ []) 0 j (rw inv.1 hlt) ∙ inv.2 j hlt
+          | inr hge ↦
+              let jeq : j ≡ now.k = omega only (hj, k_inc, hge) in
+              let sub0 : j - length now.fac_counts ≡ 0 = omega only (inv.1, jeq) in
+              get_or-append_right now.fac_counts (0 ∷ []) 0 j (omega only (inv.1, jeq)) ∙ rw sub0 refl
+          ]))
+
+pub solver-verify-loop-fk-preserved {𝓁} :
+    solver-verify-loop-fk-preserved-goal {𝓁}
+solver-verify-loop-fk-preserved it =
+    let now = it.loop-fk in
+    let inv = now.invariant in
+    let fk_lt : now.fk < length it.args.cert.now.factors =
+        omega only (it.loop-fk-test.is, it.len-3.ensures.value) in
+    let fk_inc : it.in-Some-checked_add-2.field-0 ≡ now.fk + 1 =
+        grind only (it.checked_add-2.ensures.value, it.in-Some-checked_add-2.is, it.wide_words.pointer_size) in
+    let len_new : length it.borrow-push-2.new ≡ now.fk + 1 =
+        rw (it.push-2.ensures.value, length-append now.fac_degs (it.degree.result ∷ [])) (omega only inv.1) in
+    let hget : get_elem? it.args.cert.now.factors now.fk ≡ some it.in-Some-get.field-0.now =
+        rw it.deref-7.ensures.value at (rw it.in-Some-get.is at it.get.ensures.value).1 in
+    (omega only (fk_inc, fk_lt),
+     omega only (len_new, fk_inc),
+     λ j hj.
+       elim (nat_lt_dec j now.fk) [
+       | inl hlt ↦
+           rw it.push-2.ensures.value
+             (rw (get_or-append now.fac_degs (it.degree.result ∷ []) 0 j (rw inv.1 hlt))
+               (inv.2 j hlt))
+       | inr hge ↦
+           let jeq : j ≡ now.fk = omega only (hj, fk_inc, hge) in
+           let sub0 : now.fk - length now.fac_degs ≡ 0 = omega only inv.1 in
+           rw (jeq, hget, it.push-2.ensures.value)
+             (get_or-append_right now.fac_degs (it.degree.result ∷ []) 0 now.fk (omega only inv.1)
+              ∙ rw sub0 it.degree.ensures.exact)
+       ])
+
+pub solver-verify-returns-then-n-eq0-clause-factorization_exact {𝓁} :
+    solver-verify-returns-then-n-eq0-clause-factorization_exact-goal {𝓁}
+solver-verify-returns-then-n-eq0-clause-factorization_exact it htrue =
+    let p_g = list_map gv it.trim-p.result.coeffs in
+    let p_ne0 : ¬ (length it.trim-p.result.coeffs ≡ 0) =
+        grind only (it.is_zero.ensures.exact, it.if-is_zero.is) in
+    let len1 : length p_g ≡ 1 =
+        omega only (p_ne0, it.degree-n.ensures.exact, it.if-n-eq0.is, list_map_length gv it.trim-p.result.coeffs) in
+    let hlead_nz : ¬ (get_or p_g 0 gauss_zero ≡ gauss_zero) =
+        elim it.trim-p.ensures.canonical [
+        | inl h0 ↦ absurd (omega only (h0, len1))
+        | inr hnz ↦ rw len1 at hnz
+        ] in
+    let h_both : (length it.args.cert.now.factors ≡ 0) × (length it.args.cert.now.roots ≡ 0) =
+        elim it.after-if-is_empty.branch [
+        | inl br ↦
+            (grind only (it.is_empty.ensures.value, br.if-is_empty.is),
+             grind only (br.is_empty-then-is_empty.ensures.value, br.if-is_empty-then-is_empty.is))
+        | inr br ↦ absurd (grind only (br.value-is, htrue))
+        ] in
+    (get_or p_g 0 gauss_zero,
+     0,
+     hlead_nz,
+     λ _. h_both,
+     λ hpos. absurd (omega only hpos))
+
+pub solver-verify-returns-clause-factorization_exact {𝓁} :
+    solver-verify-returns-clause-factorization_exact-goal {𝓁}
+solver-verify-returns-clause-factorization_exact it htrue =
+    let raw_g = list_map gv it.args.raw_coeffs.now in
+    let p_g = list_map gv it.trim-p.result.coeffs in
+    let prod_g = list_map gv it.in-Some.field-0.0.coeffs in
+    let fm = list_map fv it.args.cert.now.factors in
+    let deg = it.degree-n.result in
+    let lead = get_or p_g (length it.trim-p.result.coeffs - 1) gauss_zero in
+    let mon = rw it.in-Some-monic.is at it.monic.ensures.exact in
+    let vfp = rw it.in-Some.is at it.verify_factors_and_build_products.ensures.products_exact in
+    let vrc = rw it.in-Some-verify_root_contours_and_factors.is at it.verify_root_contours_and_factors.ensures.winding_and_counts in
+    let raw_eq : it.to_vec.result ≡ it.args.raw_coeffs.now =
+        all_equal same it.args.raw_coeffs.now it.to_vec.result it.to_vec.ensures.value in
+    let htrim : (z : Gauss) → poly_eval p_g z ≡ poly_eval raw_g z =
+        λ z. it.trim-p.ensures.eval_eq z ∙ ap (λ cs. poly_eval (list_map gv cs) z) raw_eq in
+    let heq_prod : prod_g ≡ poly_scale_div p_g lead =
+        it.eq_coeffs.ensures.exact it.if-not-eq_coeffs.is ∙ mon.3 in
+    let k_eq : it.loop-k.k ≡ length it.args.cert.now.factors =
+        omega only (it.loop-k.invariant.0, it.loop-k-test.is, it.len-2.ensures.value) in
+    let fk_eq : it.loop-fk.fk ≡ length it.args.cert.now.factors =
+        omega only (it.loop-fk.invariant.0, it.loop-fk-test.is, it.len-3.ensures.value) in
+    let hcm_true : spec_counts_match it.deref-8.result.now it.deref-9.result.now ≡ true =
+        sym it.verify_counts_match_degs.ensures.exact ∙ htrue in
+    let h_len_before : length it.deref_mut.result.old ≡ length it.args.cert.now.factors =
+        ap length it.deref_mut.ensures.before ∙ it.loop-k.invariant.1 ∙ k_eq in
+    let h_len_c : length it.deref-8.result.now ≡ length it.args.cert.now.factors =
+        ap length (it.deref-8.ensures.value ∙ sym it.deref_mut.ensures.after) ∙ vrc.1 ∙ h_len_before in
+    (lead,
+     deg,
+     mon.2,
+     λ h0. absurd (it.if-n-eq0.is h0),
+     λ _.
+       (grind only (it.is_empty-2.ensures.value, it.if-is_empty-2.is),
+        rw (it.deref-2.ensures.value, it.n_u64.is) at vfp.2,
+        λ z.
+          poly_eval_raw_from_monic raw_g p_g prod_g lead z mon.2 (htrim z) heq_prod
+          ∙ ap (gauss_mul lead) (rw it.deref-2.ensures.value at (vfp.3 z)),
+        rw (it.deref-6.ensures.value, it.if-total_mult-n_u64.is, it.n_u64.is) at (sym vrc.0),
+        λ fk hfk.
+          let h_cm = counts_match_get_or it.deref-8.result.now it.deref-9.result.now hcm_true fk (rw h_len_c hfk) in
+          let h_c_eq : get_or it.borrow-deref_mut.new fk 0 ≡ get_or it.loop-fk.fac_degs fk 0 =
+              rw (it.deref-8.ensures.value, it.deref-9.ensures.value) at h_cm in
+          let h_vrc_fk =
+              rw (it.deref_mut.ensures.after, it.deref_mut.ensures.before, it.deref-6.ensures.value) at
+                (vrc.2 fk (rw h_len_before hfk)) in
+          let h_zero = it.loop-k.invariant.2 fk (rw k_eq hfk) in
+          let h_deg = it.loop-fk.invariant.2 fk (rw fk_eq hfk) in
+          elim_opt_apply (get_elem? it.args.cert.now.factors fk) h_deg
+            (λ fc h_deg_fc. omega only (h_c_eq, h_vrc_fk, h_zero, h_deg_fc))))

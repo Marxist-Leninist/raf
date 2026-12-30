@@ -12,7 +12,8 @@ use crate::proved_core::{
     sub_borrow,
 };
 
-ghost { from native.List use get_or };
+ghost { from native.List use get_elem?, get_or };
+ghost { from std.Option use none, some };
 ghost { from Rattle.core.specs.Traits.Clone use Equal, always };
 ghost { from std.Bool use cond, false, true };
 ghost {
@@ -24,7 +25,8 @@ ghost {
         gauss_norm, gauss_div, gauss_l1, gauss_det,
         q_zero, q_one, q_nat, q_frac, q_neg, q_abs, q_add, q_sub, q_mul, q_div, q_pow,
         q_min, q_max, q_le, q_lt, q_leb, q_ltb, q_eqb,
-        z_zero, z_one, z_of_nat, z_neg, z_add, z_sub, z_mul
+        z_zero, z_one, z_of_nat, z_neg, z_add, z_sub, z_mul,
+        rat_of_int, spec_dec_val_prefix, spec_all_ascii_digits_prefix, z_of_signed
 };
 
 #[derive(PartialEq, Eq, Drop)]
@@ -646,7 +648,18 @@ impl Nat {
         res
     }
 
-    pub(crate) fn parse_bytes(bytes: &[u8]) -> Option<Nat> {
+    pub(crate) fn parse_bytes(bytes: &[u8]) -> Option<Nat>
+        ensures empty_none { length bytes.now ≡ 0 → result ≡ None }
+        ensures exact {
+            elim result [
+                None ↦ ⊤
+              | Some n ↦
+                  (0 < length bytes.now)
+                  × spec_all_ascii_digits_prefix bytes.now (length bytes.now)
+                  × (nat_val n.v ≡ spec_dec_val_prefix bytes.now (length bytes.now))
+            ]
+        }
+    {
         if bytes.is_empty() {
             return None;
         }
@@ -670,7 +683,12 @@ impl Nat {
         Some(n)
     }
 
-    pub(crate) fn to_decimal(&self) -> String {
+    pub(crate) fn to_decimal(&self) -> String
+        ensures non_empty {
+            (0 < length result)
+            × (nat_val self.now.v ≡ 0 → result ≡ 48 ∷ [])
+        }
+    {
         if self.is_zero() {
             return String::from("0");
         }
@@ -705,7 +723,12 @@ impl Nat {
     }
 }
 
-pub(crate) fn push_u64_dec(out: &mut String, mut val: u64) {
+pub(crate) fn push_u64_dec(out: &mut String, mut val: u64)
+    ensures grows {
+        (length out.old < length out.new)
+        × (val ≡ 0 → out.new ≡ out.old ++ (48 ∷ []))
+    }
+{
     if val == 0 {
         out.push('0');
         return;
@@ -726,7 +749,9 @@ pub(crate) fn push_u64_dec(out: &mut String, mut val: u64) {
     }
 }
 
-fn push_u64_dec_padded9(out: &mut String, mut val: u64) {
+fn push_u64_dec_padded9(out: &mut String, mut val: u64)
+    ensures exact_len { length out.new ≡ length out.old + 9 }
+{
     let mut digits: [u8; 9] = [b'0'; 9];
     let mut pos: usize = 9;
     while pos > 0 {
@@ -800,7 +825,9 @@ impl Int {
         }
     }
 
-    pub(crate) fn from_i64(x: i64) -> Int {
+    pub(crate) fn from_i64(x: i64) -> Int
+        ensures exact { int_val_raw result.neg result.mag.v ≡ z_of_signed x }
+    {
         if x == 0 {
             Self::zero()
         } else if x > 0 {
@@ -923,7 +950,30 @@ impl Int {
         diff_sign_ordered(sa, sb, mc)
     }
 
-    pub(crate) fn parse_bytes(bytes: &[u8]) -> Option<Int> {
+    pub(crate) fn parse_bytes(bytes: &[u8]) -> Option<Int>
+        ensures empty_none { length bytes.now ≡ 0 → result ≡ None }
+        ensures exact {
+            elim result [
+                None ↦ ⊤
+              | Some v ↦
+                  (0 < length bytes.now)
+                  × elim (get_elem? bytes.now 0) [
+                      none ↦ ⊥
+                    | some b0 ↦
+                        cond (eqb b0 45)
+                          ((1 < length bytes.now)
+                           × (int_val_raw v.neg v.mag.v
+                              ≡ z_neg (z_of_nat (spec_dec_val_prefix (drop 1 bytes.now) (length bytes.now - 1)))))
+                          (cond (eqb b0 43)
+                            ((1 < length bytes.now)
+                             × (int_val_raw v.neg v.mag.v
+                                ≡ z_of_nat (spec_dec_val_prefix (drop 1 bytes.now) (length bytes.now - 1))))
+                            (int_val_raw v.neg v.mag.v
+                             ≡ z_of_nat (spec_dec_val_prefix bytes.now (length bytes.now))))
+                  ]
+            ]
+        }
+    {
         if bytes.is_empty() {
             return None;
         }
@@ -949,7 +999,12 @@ impl Int {
         }
     }
 
-    pub(crate) fn to_decimal(&self) -> String {
+    pub(crate) fn to_decimal(&self) -> String
+        ensures non_empty {
+            (0 < length result)
+            × (nat_val self.now.mag.v ≡ 0 → result ≡ 48 ∷ [])
+        }
+    {
         if self.neg && !self.mag.is_zero() {
             let mut s = String::from("-");
             s.push_str(&self.mag.to_decimal());
@@ -1002,7 +1057,9 @@ impl Rat {
         }
     }
 
-    pub(crate) fn from_i64(x: i64) -> Rat {
+    pub(crate) fn from_i64(x: i64) -> Rat
+        ensures exact { rat_val_raw result.n.neg result.n.mag.v result.d.v ≡ rat_of_int (z_of_signed x) 1 }
+    {
         Rat {
             n: Int::from_i64(x),
             d: Nat::one(),
@@ -1325,7 +1382,15 @@ impl Rat {
         if a.le(b) { b.clone() } else { a.clone() }
     }
 
-    pub(crate) fn parse_bytes(bytes: &[u8]) -> Option<Rat> {
+    pub(crate) fn parse_bytes(bytes: &[u8]) -> Option<Rat>
+        ensures structure {
+            (length bytes.now ≡ 0 → result ≡ None)
+            × elim result [
+                None ↦ ⊤
+              | Some r ↦ (0 < length bytes.now) × ((nat_val r.d.v ≡ 1) ⊎ (3 ≤ length bytes.now))
+            ]
+        }
+    {
         if bytes.is_empty() {
             return None;
         }
@@ -1370,7 +1435,12 @@ impl Rat {
     }
 
     /// Formats as Python `str(Fraction)`: "p" when d == 1, else "p/q".
-    pub(crate) fn to_str(&self) -> String {
+    pub(crate) fn to_str(&self) -> String
+        ensures non_empty {
+            (0 < length result)
+            × (nat_val self.now.d.v ≡ 1 → nat_val self.now.n.mag.v ≡ 0 → result ≡ 48 ∷ [])
+        }
+    {
         if self.d.is_one() {
             self.n.to_decimal()
         } else {

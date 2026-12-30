@@ -131,6 +131,37 @@ impl Poly {
         self.coeffs.is_empty()
     }
 
+    /// Exact coefficient-wise Gaussian rational equality check with formal postcondition.
+    pub(crate) fn eq_coeffs(&self, other: &Poly) -> bool
+        ensures exact {
+            result ≡ true →
+                list_map
+                    (λ c. mk_gauss
+                        (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                        (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                    self.now.coeffs
+                ≡ list_map
+                    (λ c. mk_gauss
+                        (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                        (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                    other.now.coeffs
+        }
+    {
+        if self.coeffs.len() != other.coeffs.len() {
+            return false;
+        }
+        let mut i: usize = 0;
+        while i < self.coeffs.len() {
+            let a = &self.coeffs[i];
+            let b = &other.coeffs[i];
+            if a.re.cmp_code(&b.re) != 0 || a.im.cmp_code(&b.im) != 0 {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
     pub(crate) fn is_one(&self) -> bool
         ensures exact {
             result ≡ cond (eqb (length self.now.coeffs) 1)

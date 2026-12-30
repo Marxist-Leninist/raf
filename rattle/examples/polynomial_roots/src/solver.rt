@@ -17,17 +17,23 @@ use crate::proved_core::{
     winding_counts_slice,
 };
 
+ghost { from Rattle.poly_roots.specs use count_down, count_up };
 ghost {
     from Rattle.poly_roots.specs.Arith use
-        Gauss, gauss_eqb, gauss_one, gauss_zero, list_map, mk_gauss, nat_val, poly_deriv,
-        poly_eval, q_eqb, q_frac, q_ltb, q_nat, q_neg, q_one, q_sub, q_zero, rat_val_raw,
+        Gauss, cauchy_l1_strict, gauss_eqb, gauss_mul, gauss_one, gauss_pow, gauss_zero,
+        list_map, mk_gauss, nat_val, poly_canonical, poly_deriv, poly_eval, poly_scale_div,
+        q_add, q_eqb, q_frac, q_ltb, q_mul, q_nat, q_neg, q_one, q_sub, q_zero, rat_val_raw,
         seg_box_contains
 };
 ghost {
     from Rattle.poly_roots.specs.Solver use
-        spec_counts_match, spec_edge_point_q, spec_grid_step_q, spec_header_valid, spec_rbox_corner_q, spec_isolate_params,
-        spec_mem_u64, spec_mult_entry_valid, spec_rect_disjoint_q, spec_root_box_valid_q,
-        spec_side_len_bounds, spec_split_counts_conserved, spec_winding_unit
+        spec_box_lt_q, spec_contour_ray_codes_prefix, spec_count_factor_prefix,
+        spec_counts_match, spec_edge_point_q, spec_factors_deg_sum_prefix,
+        spec_factors_mult_eval_prefix, spec_factors_sf_eval_prefix, spec_grid_step_q,
+        spec_header_valid, spec_isolate_params, spec_mem_u64, spec_mult_entry_valid,
+        spec_rbox_corner_q, spec_rect_disjoint_q, spec_root_box_valid_q,
+        spec_root_mult_sum_prefix, spec_side_len_bounds, spec_side_ray_codes_prefix,
+        spec_split_counts_conserved, spec_winding_unit
 };
 ghost { from native.List use get_elem?, get_or };
 ghost { from std.Option use none, some };
@@ -221,7 +227,24 @@ impl RectBox {
         self.y1.sub(&self.y0)
     }
 
-    pub(crate) fn corners(&self) -> [Gaussian; 5] {
+    pub(crate) fn corners(&self) -> [Gaussian; 5]
+        ensures exact {
+            (i : ℕ) → i < 5 →
+                elim (get_elem? result i) [
+                    none ↦ ⊥
+                  | some c ↦
+                      mk_gauss
+                          (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                          (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)
+                      ≡ spec_rbox_corner_q
+                          (rat_val_raw self.now.x0.n.neg self.now.x0.n.mag.v self.now.x0.d.v)
+                          (rat_val_raw self.now.x1.n.neg self.now.x1.n.mag.v self.now.x1.d.v)
+                          (rat_val_raw self.now.y0.n.neg self.now.y0.n.mag.v self.now.y0.d.v)
+                          (rat_val_raw self.now.y1.n.neg self.now.y1.n.mag.v self.now.y1.d.v)
+                          i
+                ]
+        }
+    {
         let c0 = Gaussian::from_pair(self.x0.clone(), self.y0.clone());
         let c1 = Gaussian::from_pair(self.x1.clone(), self.y0.clone());
         let c2 = Gaussian::from_pair(self.x1.clone(), self.y1.clone());
@@ -313,7 +336,9 @@ pub(crate) enum SolverError {
 }
 
 impl SolverError {
-    pub(crate) fn message(&self) -> &'static str {
+    pub(crate) fn message(&self) -> &'static str
+        ensures non_empty { 0 < length result.now }
+    {
         match self {
             SolverError::ZeroPolynomial => "zero polynomial has infinitely many roots",
             SolverError::InvalidBits => "bits must be an integer in [0,4096]",
@@ -442,7 +467,9 @@ fn contour(
 
 /// Finite distinct rational split fractions in [1/4, 3/4] ordered from midpoint
 /// outward. More than degree `n` choices guarantee at least one root-free line.
-fn split_candidates(deg: usize) -> Vec<Rat> {
+fn split_candidates(deg: usize) -> Vec<Rat>
+    ensures non_empty { 0 < length result }
+{
     let m_u64: u64 = match (deg as u64).checked_add(1) {
         Some(v) => if v >= 2 { v } else { 2 },
         None => 2,
@@ -486,7 +513,31 @@ fn split_candidates(deg: usize) -> Vec<Rat> {
     out
 }
 
-fn split_box(rbox: &RectBox, t: &Rat, axis: u8) -> (RectBox, RectBox) {
+fn split_box(rbox: &RectBox, t: &Rat, axis: u8) -> (RectBox, RectBox)
+    ensures exact {
+        let rx0 = rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v in
+        let rx1 = rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v in
+        let ry0 = rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v in
+        let ry1 = rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v in
+        let tv = rat_val_raw t.now.n.neg t.now.n.mag.v t.now.d.v in
+        let lx0 = rat_val_raw result.0.x0.n.neg result.0.x0.n.mag.v result.0.x0.d.v in
+        let lx1 = rat_val_raw result.0.x1.n.neg result.0.x1.n.mag.v result.0.x1.d.v in
+        let ly0 = rat_val_raw result.0.y0.n.neg result.0.y0.n.mag.v result.0.y0.d.v in
+        let ly1 = rat_val_raw result.0.y1.n.neg result.0.y1.n.mag.v result.0.y1.d.v in
+        let ux0 = rat_val_raw result.1.x0.n.neg result.1.x0.n.mag.v result.1.x0.d.v in
+        let ux1 = rat_val_raw result.1.x1.n.neg result.1.x1.n.mag.v result.1.x1.d.v in
+        let uy0 = rat_val_raw result.1.y0.n.neg result.1.y0.n.mag.v result.1.y0.d.v in
+        let uy1 = rat_val_raw result.1.y1.n.neg result.1.y1.n.mag.v result.1.y1.d.v in
+        ((axis ≡ 0) →
+            let mx = q_add rx0 (q_mul tv (q_sub rx1 rx0)) in
+            (lx0 ≡ rx0) × (lx1 ≡ mx) × (ly0 ≡ ry0) × (ly1 ≡ ry1)
+            × (ux0 ≡ mx) × (ux1 ≡ rx1) × (uy0 ≡ ry0) × (uy1 ≡ ry1))
+        × ((¬ (axis ≡ 0)) →
+            let my = q_add ry0 (q_mul tv (q_sub ry1 ry0)) in
+            (lx0 ≡ rx0) × (lx1 ≡ rx1) × (ly0 ≡ ry0) × (ly1 ≡ my)
+            × (ux0 ≡ rx0) × (ux1 ≡ rx1) × (uy0 ≡ my) × (uy1 ≡ ry1))
+    }
+{
     if axis == 0 {
         let m = rbox.x0.add(&t.mul(&rbox.width()));
         let left = RectBox {
@@ -520,7 +571,19 @@ fn split_box(rbox: &RectBox, t: &Rat, axis: u8) -> (RectBox, RectBox) {
     }
 }
 
-fn box_less_than(a: &RectBox, b: &RectBox) -> bool {
+fn box_less_than(a: &RectBox, b: &RectBox) -> bool
+    ensures exact {
+        result ≡ spec_box_lt_q
+            (rat_val_raw a.now.x0.n.neg a.now.x0.n.mag.v a.now.x0.d.v)
+            (rat_val_raw a.now.x1.n.neg a.now.x1.n.mag.v a.now.x1.d.v)
+            (rat_val_raw a.now.y0.n.neg a.now.y0.n.mag.v a.now.y0.d.v)
+            (rat_val_raw a.now.y1.n.neg a.now.y1.n.mag.v a.now.y1.d.v)
+            (rat_val_raw b.now.x0.n.neg b.now.x0.n.mag.v b.now.x0.d.v)
+            (rat_val_raw b.now.x1.n.neg b.now.x1.n.mag.v b.now.x1.d.v)
+            (rat_val_raw b.now.y0.n.neg b.now.y0.n.mag.v b.now.y0.d.v)
+            (rat_val_raw b.now.y1.n.neg b.now.y1.n.mag.v b.now.y1.d.v)
+    }
+{
     let c0 = a.x0.cmp_code(&b.x0);
     if c0 != 0 {
         return c0 == 1;
@@ -536,7 +599,9 @@ fn box_less_than(a: &RectBox, b: &RectBox) -> bool {
     a.y1.cmp_code(&b.y1) == 1
 }
 
-fn sort_roots(roots: &mut Vec<RootCert>) {
+fn sort_roots(roots: &mut Vec<RootCert>)
+    ensures len_preserved { length roots.new ≡ length roots.old }
+{
     let n = roots.len();
     let mut i: usize = 1;
     while i < n {
@@ -799,6 +864,130 @@ pub(crate) fn isolate(
           | Err _ ↦ ⊤
         ]
     }
+    ensures ok_factorization_exact {
+        elim result [
+            Ok c ↦
+                let raw_g = list_map
+                    (λ k. mk_gauss
+                        (rat_val_raw k.re.n.neg k.re.n.mag.v k.re.d.v)
+                        (rat_val_raw k.im.n.neg k.im.n.mag.v k.im.d.v))
+                    raw_coeffs.now in
+                let fm = list_map
+                    (λ fc. (fc.multiplicity,
+                        list_map
+                            (λ k. mk_gauss
+                                (rat_val_raw k.re.n.neg k.re.n.mag.v k.re.d.v)
+                                (rat_val_raw k.im.n.neg k.im.n.mag.v k.im.d.v))
+                            fc.poly.coeffs))
+                    c.factors in
+                (lead : Gauss) × (deg : ℕ) ×
+                (¬ (lead ≡ gauss_zero))
+                × ((deg ≡ 0) → (length c.factors ≡ 0) × (length c.roots ≡ 0))
+                × ((0 < deg) →
+                    (0 < length c.factors)
+                    × (spec_factors_deg_sum_prefix fm (length c.factors) ≡ deg)
+                    × ((z : Gauss) → poly_eval raw_g z ≡ gauss_mul lead (spec_factors_mult_eval_prefix fm (length c.factors) z))
+                    × (spec_root_mult_sum_prefix (list_map (λ rc. rc.multiplicity) c.roots) (length c.roots) ≡ deg)
+                    × ((fk : ℕ) → fk < length c.factors →
+                        elim (get_elem? c.factors fk) [
+                            none ↦ ⊤
+                          | some fc ↦
+                              spec_count_factor_prefix (list_map (λ rc. rc.factor) c.roots) (length c.roots) fk
+                              ≡ length fc.poly.coeffs - 1
+                        ]))
+          | Err _ ↦ ⊤
+        ]
+    }
+    ensures ok_factor_contours_winding_one {
+        elim result [
+            Ok c ↦
+                (ri : ℕ) → ri < length c.roots →
+                    elim (get_elem? c.roots ri) [
+                        none ↦ ⊤
+                      | some rc ↦
+                          elim (get_elem? c.factors rc.factor) [
+                              none ↦ ⊥
+                            | some fc ↦
+                                let x0 = rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v in
+                                let x1 = rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v in
+                                let y0 = rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v in
+                                let y1 = rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v in
+                                let f_g = list_map
+                                    (λ k. mk_gauss
+                                        (rat_val_raw k.re.n.neg k.re.n.mag.v k.re.d.v)
+                                        (rat_val_raw k.im.n.neg k.im.n.mag.v k.im.d.v))
+                                    fc.poly.coeffs in
+                                let f_edges_q = list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) rc.factor_edges in
+                                let f_codes = spec_contour_ray_codes_prefix f_g x0 x1 y0 y1 f_edges_q 4 in
+                                (count_down f_codes ≤ count_up f_codes)
+                                × (count_up f_codes - count_down f_codes ≡ 1)
+                          ]
+                    ]
+          | Err _ ↦ ⊤
+        ]
+    }
+    ensures ok_sf_product_bound_and_contours {
+        elim result [
+            Ok c ↦
+                0 < length c.factors →
+                    let fm = list_map
+                        (λ fc. (fc.multiplicity,
+                            list_map
+                                (λ k. mk_gauss
+                                    (rat_val_raw k.re.n.neg k.re.n.mag.v k.re.d.v)
+                                    (rat_val_raw k.im.n.neg k.im.n.mag.v k.im.d.v))
+                                fc.poly.coeffs))
+                        c.factors in
+                    (sf_g : List Gauss) ×
+                    (0 < length sf_g)
+                    × (length c.roots ≡ length sf_g - 1)
+                    × ((z : Gauss) → poly_eval sf_g z ≡ spec_factors_sf_eval_prefix fm (length c.factors) z)
+                    × cauchy_l1_strict (poly_scale_div sf_g (get_or sf_g (length sf_g - 1) gauss_zero)) (q_nat (nat_val c.bound.v))
+                    × ((ri : ℕ) → ri < length c.roots →
+                        elim (get_elem? c.roots ri) [
+                            none ↦ ⊤
+                          | some rc ↦
+                              let x0 = rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v in
+                              let x1 = rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v in
+                              let y0 = rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v in
+                              let y1 = rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v in
+                              let sf_edges_q = list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) rc.edges in
+                              let sf_codes = spec_contour_ray_codes_prefix sf_g x0 x1 y0 y1 sf_edges_q 4 in
+                              (count_down sf_codes ≤ count_up sf_codes)
+                              × (count_up sf_codes - count_down sf_codes ≡ 1)
+                              × ((s : ℕ) → s < 4 →
+                                  elim (get_elem? rc.edges s) [
+                                      none ↦ ⊥
+                                    | some ts ↦
+                                        (i : ℕ) → i + 1 < length ts →
+                                            elim (get_elem? ts i) [
+                                                none ↦ ⊤
+                                              | some tv ↦ elim (get_elem? ts (i + 1)) [
+                                                    none ↦ ⊤
+                                                  | some uv ↦
+                                                      (z : Gauss) →
+                                                          seg_box_contains
+                                                              (spec_edge_point_q
+                                                                  (spec_rbox_corner_q x0 x1 y0 y1 s).re
+                                                                  (spec_rbox_corner_q x0 x1 y0 y1 s).im
+                                                                  (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).re
+                                                                  (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).im
+                                                                  (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
+                                                              (spec_edge_point_q
+                                                                  (spec_rbox_corner_q x0 x1 y0 y1 s).re
+                                                                  (spec_rbox_corner_q x0 x1 y0 y1 s).im
+                                                                  (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).re
+                                                                  (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).im
+                                                                  (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
+                                                              z
+                                                          → ¬ (poly_eval sf_g z ≡ gauss_zero)
+                                                ]
+                                            ]
+                                  ])
+                        ])
+          | Err _ ↦ ⊤
+        ]
+    }
 {
     let p = Poly::trim(raw_coeffs.to_vec());
     if p.is_zero() {
@@ -817,14 +1006,18 @@ pub(crate) fn isolate(
         None => return Err(SolverError::InternalError),
     };
     if raw_factors.is_empty() {
-        return Ok(Certificate {
+        let cert = Certificate {
             schema: 1,
             bits,
             bound: Nat::one(),
             factors: Vec::new(),
             roots: Vec::new(),
             work: 0,
-        });
+        };
+        if !verify(raw_coeffs, &cert) {
+            return Err(SolverError::InternalError);
+        }
+        return Ok(cert);
     }
 
     let mut sf = Poly::one();
@@ -1274,6 +1467,28 @@ pub(crate) fn verify_contour(
                   ]
         ]
     }
+    ensures winding_exact {
+        elim result [
+            None ↦ ⊤
+          | Some w ↦
+              let p_g = list_map
+                  (λ c. mk_gauss
+                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                  p.now.coeffs in
+              let edges_q = list_map
+                  (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts)
+                  edges.now in
+              let codes = spec_contour_ray_codes_prefix p_g
+                  (rat_val_raw rbox.now.x0.n.neg rbox.now.x0.n.mag.v rbox.now.x0.d.v)
+                  (rat_val_raw rbox.now.x1.n.neg rbox.now.x1.n.mag.v rbox.now.x1.d.v)
+                  (rat_val_raw rbox.now.y0.n.neg rbox.now.y0.n.mag.v rbox.now.y0.d.v)
+                  (rat_val_raw rbox.now.y1.n.neg rbox.now.y1.n.mag.v rbox.now.y1.d.v)
+                  edges_q 4 in
+              (count_down codes ≤ count_up codes)
+              × (w ≡ count_up codes - count_down codes)
+        ]
+    }
 {
     if edges.len() != 4 || !rbox.x0.lt(&rbox.x1) || !rbox.y0.lt(&rbox.y1) {
         return None;
@@ -1521,6 +1736,35 @@ pub(crate) fn verify_factors_and_build_products(
                   ])
         ]
     }
+    ensures products_exact {
+        elim result [
+            None ↦ ⊤
+          | Some pair ↦
+              let fm = list_map
+                  (λ fc. (fc.multiplicity,
+                      list_map
+                          (λ c. mk_gauss
+                              (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                              (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                          fc.poly.coeffs))
+                  factors.now in
+              let prod_g = list_map
+                  (λ c. mk_gauss
+                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                  pair.0.coeffs in
+              let sf_g = list_map
+                  (λ c. mk_gauss
+                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                  pair.1.coeffs in
+              poly_canonical prod_g
+              × poly_canonical sf_g
+              × (spec_factors_deg_sum_prefix fm (length factors.now) ≡ n_u64)
+              × ((z : Gauss) → poly_eval prod_g z ≡ spec_factors_mult_eval_prefix fm (length factors.now) z)
+              × ((z : Gauss) → poly_eval sf_g z ≡ spec_factors_sf_eval_prefix fm (length factors.now) z)
+        ]
+    }
 {
     let mut mseen: Vec<u64> = Vec::new();
     let mut product = Poly::one();
@@ -1588,6 +1832,7 @@ pub(crate) fn verify_root_contours_and_factors(
     n_u64: u64,
     fac_counts: &mut [usize],
 ) -> Option<u64>
+    requires { length fac_counts.old ≡ length factors.now }
     ensures sound {
         elim result [
             None ↦ ⊤
@@ -1683,6 +1928,78 @@ pub(crate) fn verify_root_contours_and_factors(
                   ])
         ]
     }
+    ensures winding_and_counts {
+        elim result [
+            None ↦ ⊤
+          | Some tot ↦
+              let sf_g = list_map
+                  (λ c. mk_gauss
+                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                  sf.now.coeffs in
+              (tot ≡ spec_root_mult_sum_prefix (list_map (λ r. r.multiplicity) roots.now) (length roots.now))
+              × (length fac_counts.new ≡ length fac_counts.old)
+              × ((fk : ℕ) → fk < length fac_counts.old →
+                  get_or fac_counts.new fk 0
+                  ≡ get_or fac_counts.old fk 0
+                    + spec_count_factor_prefix (list_map (λ r. r.factor) roots.now) (length roots.now) fk)
+              × ((ri : ℕ) → ri < length roots.now →
+                  elim (get_elem? roots.now ri) [
+                      none ↦ ⊤
+                    | some rc ↦
+                        let x0 = rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v in
+                        let x1 = rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v in
+                        let y0 = rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v in
+                        let y1 = rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v in
+                        let sf_edges_q = list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) rc.edges in
+                        let sf_codes = spec_contour_ray_codes_prefix sf_g x0 x1 y0 y1 sf_edges_q 4 in
+                        (count_down sf_codes ≤ count_up sf_codes)
+                        × (count_up sf_codes - count_down sf_codes ≡ 1)
+                        × ((s : ℕ) → s < 4 →
+                            elim (get_elem? rc.edges s) [
+                                none ↦ ⊥
+                              | some ts ↦
+                                  (i : ℕ) → i + 1 < length ts →
+                                      elim (get_elem? ts i) [
+                                          none ↦ ⊤
+                                        | some tv ↦ elim (get_elem? ts (i + 1)) [
+                                              none ↦ ⊤
+                                            | some uv ↦
+                                                (z : Gauss) →
+                                                    seg_box_contains
+                                                        (spec_edge_point_q
+                                                            (spec_rbox_corner_q x0 x1 y0 y1 s).re
+                                                            (spec_rbox_corner_q x0 x1 y0 y1 s).im
+                                                            (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).re
+                                                            (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).im
+                                                            (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
+                                                        (spec_edge_point_q
+                                                            (spec_rbox_corner_q x0 x1 y0 y1 s).re
+                                                            (spec_rbox_corner_q x0 x1 y0 y1 s).im
+                                                            (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).re
+                                                            (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).im
+                                                            (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
+                                                        z
+                                                    → ¬ (poly_eval sf_g z ≡ gauss_zero)
+                                          ]
+                                      ]
+                            ])
+                        × elim (get_elem? factors.now rc.factor) [
+                            none ↦ ⊥
+                          | some fc ↦
+                              let f_g = list_map
+                                  (λ c. mk_gauss
+                                      (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                      (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                                  fc.poly.coeffs in
+                              let f_edges_q = list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) rc.factor_edges in
+                              let f_codes = spec_contour_ray_codes_prefix f_g x0 x1 y0 y1 f_edges_q 4 in
+                              (count_down f_codes ≤ count_up f_codes)
+                              × (count_up f_codes - count_down f_codes ≡ 1)
+                        ]
+                  ])
+        ]
+    }
 {
     let mut total_mult: u64 = 0;
     let mut ri: usize = 0;
@@ -1708,9 +2025,7 @@ pub(crate) fn verify_root_contours_and_factors(
             _ => return None,
         }
 
-        if let Some(slot) = fac_counts.get_mut(fac_idx) {
-            *slot = (*slot).checked_add(1)?;
-        }
+        fac_counts[fac_idx] = fac_counts[fac_idx].checked_add(1)?;
         total_mult = verify_mult_sum_step(total_mult, root.multiplicity, n_u64)?;
         ri += 1;
     }
@@ -1925,6 +2240,119 @@ pub(crate) fn verify(raw_coeffs: &[Gaussian], cert: &Certificate) -> bool
                     ]
                 ])
     }
+    ensures factorization_exact {
+        result ≡ true →
+            let raw_g = list_map
+                (λ c. mk_gauss
+                    (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                    (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                raw_coeffs.now in
+            let fm = list_map
+                (λ fc. (fc.multiplicity,
+                    list_map
+                        (λ c. mk_gauss
+                            (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                            (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                        fc.poly.coeffs))
+                cert.now.factors in
+            (lead : Gauss) × (deg : ℕ) ×
+            (¬ (lead ≡ gauss_zero))
+            × ((deg ≡ 0) → (length cert.now.factors ≡ 0) × (length cert.now.roots ≡ 0))
+            × ((0 < deg) →
+                (0 < length cert.now.factors)
+                × (spec_factors_deg_sum_prefix fm (length cert.now.factors) ≡ deg)
+                × ((z : Gauss) → poly_eval raw_g z ≡ gauss_mul lead (spec_factors_mult_eval_prefix fm (length cert.now.factors) z))
+                × (spec_root_mult_sum_prefix (list_map (λ rc. rc.multiplicity) cert.now.roots) (length cert.now.roots) ≡ deg)
+                × ((fk : ℕ) → fk < length cert.now.factors →
+                    elim (get_elem? cert.now.factors fk) [
+                        none ↦ ⊤
+                      | some fc ↦
+                          spec_count_factor_prefix (list_map (λ rc. rc.factor) cert.now.roots) (length cert.now.roots) fk
+                          ≡ length fc.poly.coeffs - 1
+                    ]))
+    }
+    ensures factor_contours_winding_one {
+        result ≡ true → (ri : ℕ) → ri < length cert.now.roots →
+            elim (get_elem? cert.now.roots ri) [
+                none ↦ ⊤
+              | some rc ↦
+                  elim (get_elem? cert.now.factors rc.factor) [
+                      none ↦ ⊥
+                    | some fc ↦
+                        let x0 = rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v in
+                        let x1 = rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v in
+                        let y0 = rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v in
+                        let y1 = rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v in
+                        let f_g = list_map
+                            (λ c. mk_gauss
+                                (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                                (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                            fc.poly.coeffs in
+                        let f_edges_q = list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) rc.factor_edges in
+                        let f_codes = spec_contour_ray_codes_prefix f_g x0 x1 y0 y1 f_edges_q 4 in
+                        (count_down f_codes ≤ count_up f_codes)
+                        × (count_up f_codes - count_down f_codes ≡ 1)
+                  ]
+            ]
+    }
+    ensures sf_product_bound_and_contours {
+        result ≡ true → 0 < length cert.now.factors →
+            let fm = list_map
+                (λ fc. (fc.multiplicity,
+                    list_map
+                        (λ c. mk_gauss
+                            (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v)
+                            (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v))
+                        fc.poly.coeffs))
+                cert.now.factors in
+            (sf_g : List Gauss) ×
+            (0 < length sf_g)
+            × (length cert.now.roots ≡ length sf_g - 1)
+            × ((z : Gauss) → poly_eval sf_g z ≡ spec_factors_sf_eval_prefix fm (length cert.now.factors) z)
+            × cauchy_l1_strict (poly_scale_div sf_g (get_or sf_g (length sf_g - 1) gauss_zero)) (q_nat (nat_val cert.now.bound.v))
+            × ((ri : ℕ) → ri < length cert.now.roots →
+                elim (get_elem? cert.now.roots ri) [
+                    none ↦ ⊤
+                  | some rc ↦
+                      let x0 = rat_val_raw rc.rbox.x0.n.neg rc.rbox.x0.n.mag.v rc.rbox.x0.d.v in
+                      let x1 = rat_val_raw rc.rbox.x1.n.neg rc.rbox.x1.n.mag.v rc.rbox.x1.d.v in
+                      let y0 = rat_val_raw rc.rbox.y0.n.neg rc.rbox.y0.n.mag.v rc.rbox.y0.d.v in
+                      let y1 = rat_val_raw rc.rbox.y1.n.neg rc.rbox.y1.n.mag.v rc.rbox.y1.d.v in
+                      let sf_edges_q = list_map (λ ts. list_map (λ r. rat_val_raw r.n.neg r.n.mag.v r.d.v) ts) rc.edges in
+                      let sf_codes = spec_contour_ray_codes_prefix sf_g x0 x1 y0 y1 sf_edges_q 4 in
+                      (count_down sf_codes ≤ count_up sf_codes)
+                      × (count_up sf_codes - count_down sf_codes ≡ 1)
+                      × ((s : ℕ) → s < 4 →
+                          elim (get_elem? rc.edges s) [
+                              none ↦ ⊥
+                            | some ts ↦
+                                (i : ℕ) → i + 1 < length ts →
+                                    elim (get_elem? ts i) [
+                                        none ↦ ⊤
+                                      | some tv ↦ elim (get_elem? ts (i + 1)) [
+                                            none ↦ ⊤
+                                          | some uv ↦
+                                              (z : Gauss) →
+                                                  seg_box_contains
+                                                      (spec_edge_point_q
+                                                          (spec_rbox_corner_q x0 x1 y0 y1 s).re
+                                                          (spec_rbox_corner_q x0 x1 y0 y1 s).im
+                                                          (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).re
+                                                          (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).im
+                                                          (rat_val_raw tv.n.neg tv.n.mag.v tv.d.v))
+                                                      (spec_edge_point_q
+                                                          (spec_rbox_corner_q x0 x1 y0 y1 s).re
+                                                          (spec_rbox_corner_q x0 x1 y0 y1 s).im
+                                                          (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).re
+                                                          (spec_rbox_corner_q x0 x1 y0 y1 (s + 1)).im
+                                                          (rat_val_raw uv.n.neg uv.n.mag.v uv.d.v))
+                                                      z
+                                                  → ¬ (poly_eval sf_g z ≡ gauss_zero)
+                                        ]
+                                    ]
+                          ])
+                ])
+    }
 {
     let p = Poly::trim(raw_coeffs.to_vec());
     if p.is_zero() {
@@ -1953,7 +2381,7 @@ pub(crate) fn verify(raw_coeffs: &[Gaussian], cert: &Certificate) -> bool
         Some(pm) => pm,
         None => return false,
     };
-    if product != p_monic {
+    if !product.eq_coeffs(&p_monic) {
         return false;
     }
 

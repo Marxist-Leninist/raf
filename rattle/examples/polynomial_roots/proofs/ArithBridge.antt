@@ -6,26 +6,33 @@
 -- complex-analytic theorems in `proofs/MathBridge.antt` over both exact
 -- rationals ℚ and Dedekind complex numbers ℂ = ℝ × ℝ.
 
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 use Rattle.poly_roots.specs.Arith as A
 use Rattle.poly_roots.specs.MathBridge as M
 from Rattle.poly_roots.specs.Solver use
-    box_corner, spec_edge_point_q, spec_grid_step_q, spec_rbox_corner_q, spec_rect_disjoint_q, spec_root_box_valid_q
+    box_corner, factor_mult_product, factor_sf_product, spec_counts_match,
+    spec_edge_point_q, spec_factors_mult_eval_prefix, spec_factors_sf_eval_prefix,
+    spec_grid_step_q, spec_rbox_corner_q, spec_rect_disjoint_q, spec_root_box_valid_q,
+    FactorSpec
 from Rattle.poly_roots.crate.proofs.MathBridge use
-    emb_lt, emb_mono, q_cauchy_l1_bound_no_complex_root,
+    c_eval_mul, c_eval_pow, c_integral_domain, c_mul_zero_l, c_mul_zero_r,
+    emb_c_poly_mul, emb_c_poly_pow, emb_lt, emb_mono, q_cauchy_l1_bound_no_complex_root,
     q_cauchy_roots_inside_open_square, rbox_disjoint_sound
 from Rattle.poly_roots.crate.proofs.RatArith use T_of_bool, q_eq_of_eqb, q_leb_true
-from Rattle.poly_roots.crate.proofs.PolyArith use gauss_add_zero_r, gauss_mul_zero_r, gauss_one_ne_zero
+from Rattle.poly_roots.crate.proofs.PolyArith use
+    gauss_add_zero_r, gauss_mul_div_cancel, gauss_mul_one_l, gauss_mul_zero_r,
+    gauss_one_ne_zero, list_map_get_or, list_map_length, poly_eval_scale_div
 from native.Bool use eqb
-from native.List use get_or, length
+from native.List use get_elem?, get_or, length
 use native.Rat as Q
 from native.Rat use ℚ
 from reals.Dedekind use ℝ
 from reals.Field.FieldLaws use algebra
 from reals.Rational.RatLaws use ℚ_algebra
 from std.Bool use Bool, cond, false, true
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
 from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Option use none, some
 from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
 
 abbrev pub gauss_to_c : A.Gauss → M.C ℚ_algebra
@@ -275,3 +282,106 @@ poly_is_one_eval_ne_zero (c ∷ []) z h hz =
         ap (A.gauss_add c) (gauss_mul_zero_r z) ∙ gauss_add_zero_r c ∙ hc in
     gauss_one_ne_zero (sym hev ∙ hz)
 poly_is_one_eval_ne_zero (c ∷ d ∷ rest) z h _ = absurd (grind only (h))
+
+
+-- =========================================================================
+-- Pass E Bridges: Rat cmp_code==0 -> eq, List extensionality, counts_match,
+-- unit-interval fractions, exact factorization identity, and Dedekind C lift.
+-- =========================================================================
+
+pub rat_eq_of_cmp_zero_aux :
+    (a b : ℚ) (eqf : Bool) → Q.eqb a b ≡ eqf → A.rat_cmp a b ≡ 0 → a ≡ b
+rat_eq_of_cmp_zero_aux a b true eqh _ = q_eq_of_eqb a b eqh
+rat_eq_of_cmp_zero_aux a b false eqh h = absurd (grind only (eqh, h))
+
+pub rat_eq_of_cmp_zero : (a b : ℚ) → A.rat_cmp a b ≡ 0 → a ≡ b
+rat_eq_of_cmp_zero a b h = rat_eq_of_cmp_zero_aux a b (Q.eqb a b) refl h
+
+pub list_eq_of_get_or :
+    {T : Type 0} (d : T) (xs ys : List T)
+    → length xs ≡ length ys
+    → ((i : ℕ) → i < length xs → get_or xs i d ≡ get_or ys i d)
+    → xs ≡ ys
+list_eq_of_get_or _ [] [] _ _ = refl
+list_eq_of_get_or _ [] (_ ∷ _) hlen _ = absurd (grind only (hlen))
+list_eq_of_get_or _ (_ ∷ _) [] hlen _ = absurd (grind only (hlen))
+list_eq_of_get_or d (x ∷ xs) (y ∷ ys) hlen hall =
+    ap₂ (λ h t. h ∷ t)
+        (hall zero (grind))
+        (list_eq_of_get_or d xs ys (grind only (hlen)) (λ i hi. hall (suc i) (grind only (hi))))
+
+pub counts_match_get_or :
+    (cs ds : List ℕ) → spec_counts_match cs ds ≡ true
+    → (i : ℕ) → i < length cs → get_or cs i 0 ≡ get_or ds i 0
+counts_match_get_or [] [] _ i hi = absurd (grind only (hi))
+counts_match_get_or [] (_ ∷ _) h _ _ = absurd (grind only (h))
+counts_match_get_or (_ ∷ _) [] h _ _ = absurd (grind only (h))
+counts_match_get_or (c ∷ cs) (d ∷ ds) h zero _ = grind only (h)
+counts_match_get_or (c ∷ cs) (d ∷ ds) h (suc i) hi =
+    counts_match_get_or cs ds (tail_ok c d cs ds h) i (grind only (hi))
+  where
+    tail_ok : (a b : ℕ) (xs ys : List ℕ) → spec_counts_match (a ∷ xs) (b ∷ ys) ≡ true → spec_counts_match xs ys ≡ true
+    tail_ok a b xs ys hm = grind only (hm)
+
+pub poly_eval_one_gauss : (z : A.Gauss) → A.poly_eval (A.gauss_one ∷ []) z ≡ A.gauss_one
+poly_eval_one_gauss z = ap (A.gauss_add A.gauss_one) (gauss_mul_zero_r z) ∙ gauss_add_zero_r A.gauss_one
+
+pub poly_eval_raw_from_monic :
+    (raw_g p_g prod_g : List A.Gauss) (lead z : A.Gauss)
+    → ¬ (lead ≡ A.gauss_zero)
+    → A.poly_eval p_g z ≡ A.poly_eval raw_g z
+    → prod_g ≡ A.poly_scale_div p_g lead
+    → A.poly_eval raw_g z ≡ A.gauss_mul lead (A.poly_eval prod_g z)
+poly_eval_raw_from_monic raw_g p_g prod_g lead z hnz htrim heq =
+    sym (ap (λ cs. A.gauss_mul lead (A.poly_eval cs z)) heq
+         ∙ poly_eval_scale_div p_g lead z hnz
+         ∙ htrim)
+
+pub list_app_assoc_nat : (a b c : List ℕ) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+list_app_assoc_nat a b c = append_assoc a b c
+
+pub list_app_nil_r_nat : (a : List ℕ) → a ++ [] ≡ a
+list_app_nil_r_nat a = append-nil a
+
+-- Complex C = R x R lifting: coefficient-list equality over Q(i) yields identical
+-- complex polynomial evaluation at every Dedekind complex point z in C = R x R.
+pub poly_eval_eq_complex_of_coeffs_eq :
+    (p q : List A.Gauss)
+    → p ≡ q
+    → (z : M.C M.𝓡ℝ_spec)
+    → M.c_eval M.𝓡ℝ_spec (M.embed_poly (poly_to_c p)) z
+      ≡ M.c_eval M.𝓡ℝ_spec (M.embed_poly (poly_to_c q)) z
+poly_eval_eq_complex_of_coeffs_eq p q h z =
+    ap (λ cs. M.c_eval M.𝓡ℝ_spec (M.embed_poly (poly_to_c cs)) z) h
+
+-- Zero-axiom complex factorization root-set soundness over Dedekind C = R x R:
+-- If a complex number z is a root of any factor f_i (with mult > 0), it is a root of prod f_i^{m_i}.
+pub factor_mult_product_zero_of_factor_complex :
+    (fs : List FactorSpec) (i : ℕ) (z : M.C M.𝓡ℝ_spec)
+    → i < length fs
+    → 0 < (get_or fs i (record { poly = []; mult = 0 })).mult
+    → M.c_eval M.𝓡ℝ_spec (M.embed_poly (get_or fs i (record { poly = []; mult = 0 })).poly) z
+      ≡ M.c_zero M.𝓡ℝ_spec
+    → M.c_eval M.𝓡ℝ_spec (M.embed_poly (factor_mult_product fs)) z
+      ≡ M.c_zero M.𝓡ℝ_spec
+factor_mult_product_zero_of_factor_complex [] i _ hi _ _ = absurd (grind only (hi))
+factor_mult_product_zero_of_factor_complex (f ∷ fs) zero z _ hm hz =
+    let hpow : M.c_pow M.𝓡ℝ_spec (M.c_eval M.𝓡ℝ_spec (M.embed_poly f.poly) z) f.mult ≡ M.c_zero M.𝓡ℝ_spec =
+        c_pow_zero_pos (M.c_eval M.𝓡ℝ_spec (M.embed_poly f.poly) z) f.mult hm hz in
+    let hmul =
+        ap (λ cs. M.c_eval M.𝓡ℝ_spec cs z) (emb_c_poly_mul (M.c_poly_pow ℚ_algebra f.poly f.mult) (factor_mult_product fs))
+        ∙ c_eval_mul M.𝓡ℝ_spec (M.embed_poly (M.c_poly_pow ℚ_algebra f.poly f.mult)) (M.embed_poly (factor_mult_product fs)) z in
+    let hp =
+        ap (λ cs. M.c_eval M.𝓡ℝ_spec cs z) (emb_c_poly_pow f.poly f.mult)
+        ∙ c_eval_pow M.𝓡ℝ_spec (M.embed_poly f.poly) f.mult z in
+    hmul ∙ ap (λ w. M.c_mul M.𝓡ℝ_spec w (M.c_eval M.𝓡ℝ_spec (M.embed_poly (factor_mult_product fs)) z)) (hp ∙ hpow) ∙ c_mul_zero_l M.𝓡ℝ_spec _
+  where
+    c_pow_zero_pos : (a : M.C M.𝓡ℝ_spec) (m : ℕ) → 0 < m → a ≡ M.c_zero M.𝓡ℝ_spec → M.c_pow M.𝓡ℝ_spec a m ≡ M.c_zero M.𝓡ℝ_spec
+    c_pow_zero_pos a zero hm _ = absurd (grind only (hm))
+    c_pow_zero_pos a (suc k) _ ha = ap (λ w. M.c_mul M.𝓡ℝ_spec w (M.c_pow M.𝓡ℝ_spec a k)) ha ∙ c_mul_zero_l M.𝓡ℝ_spec _
+factor_mult_product_zero_of_factor_complex (f ∷ fs) (suc i) z hi hm hz =
+    let ih = factor_mult_product_zero_of_factor_complex fs i z (grind only (hi)) hm hz in
+    let hmul =
+        ap (λ cs. M.c_eval M.𝓡ℝ_spec cs z) (emb_c_poly_mul (M.c_poly_pow ℚ_algebra f.poly f.mult) (factor_mult_product fs))
+        ∙ c_eval_mul M.𝓡ℝ_spec (M.embed_poly (M.c_poly_pow ℚ_algebra f.poly f.mult)) (M.embed_poly (factor_mult_product fs)) z in
+    hmul ∙ ap (M.c_mul M.𝓡ℝ_spec _) ih ∙ c_mul_zero_r M.𝓡ℝ_spec _

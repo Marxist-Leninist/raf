@@ -115,6 +115,78 @@ spec_edge_point_q ax ay bx by t =
         (Q.◌+◌ ax (Q.◌*◌ t (Q.◌-◌ bx ax)))
         (Q.◌+◌ ay (Q.◌*◌ t (Q.◌-◌ by ay)))
 
+-- Exact prefix-evaluated weighted factor product: prod_{i < k} f_i(z)^{m_i} over Q(i).
+abbrev pub spec_factors_mult_eval_prefix : List (ℕ × List A.Gauss) → ℕ → A.Gauss → A.Gauss
+spec_factors_mult_eval_prefix _ zero _ = A.gauss_one
+spec_factors_mult_eval_prefix fs (suc k) z =
+    let fm = get_or fs k (0, []) in
+    A.gauss_mul (spec_factors_mult_eval_prefix fs k z) (A.gauss_pow (A.poly_eval fm.1 z) fm.0)
+
+-- Exact prefix-evaluated square-free factor product: prod_{i < k} f_i(z) over Q(i).
+abbrev pub spec_factors_sf_eval_prefix : List (ℕ × List A.Gauss) → ℕ → A.Gauss → A.Gauss
+spec_factors_sf_eval_prefix _ zero _ = A.gauss_one
+spec_factors_sf_eval_prefix fs (suc k) z =
+    let fm = get_or fs k (0, []) in
+    A.gauss_mul (spec_factors_sf_eval_prefix fs k z) (A.poly_eval fm.1 z)
+
+-- Exact prefix weighted degree sum: sum_{i < k} (len(f_i) - 1) * m_i.
+abbrev pub spec_factors_deg_sum_prefix : List (ℕ × List A.Gauss) → ℕ → ℕ
+spec_factors_deg_sum_prefix _ zero = 0
+spec_factors_deg_sum_prefix fs (suc k) =
+    let fm = get_or fs k (0, []) in
+    spec_factors_deg_sum_prefix fs k + (length fm.1 - 1) * fm.0
+
+-- Exact ray-code list for segments [0..k) of a single side `ts` between corners `a` and `b`.
+abbrev pub spec_side_ray_codes_prefix :
+    List A.Gauss → A.Gauss → A.Gauss → List ℚ → ℕ → List ℕ
+spec_side_ray_codes_prefix _ _ _ _ zero = []
+spec_side_ray_codes_prefix p a b ts (suc k) =
+    let t = get_or ts k Q.𝟘 in
+    let u = get_or ts (suc k) Q.𝟘 in
+    let x = spec_edge_point_q a.re a.im b.re b.im t in
+    let y = spec_edge_point_q a.re a.im b.re b.im u in
+    let za = A.poly_eval p x in
+    let zb = A.poly_eval p y in
+    let code = spec_ray_code (A.rat_sign za.im) (A.rat_sign zb.im) (A.rat_sign (A.gauss_det za zb)) in
+    spec_side_ray_codes_prefix p a b ts k ++ (code ∷ [])
+
+-- Exact ray-code list for sides [0..s) of a 4-sided box contour.
+abbrev pub spec_contour_ray_codes_prefix :
+    List A.Gauss → ℚ → ℚ → ℚ → ℚ → List (List ℚ) → ℕ → List ℕ
+spec_contour_ray_codes_prefix _ _ _ _ _ _ zero = []
+spec_contour_ray_codes_prefix p x0 x1 y0 y1 edges (suc s) =
+    let a = spec_rbox_corner_q x0 x1 y0 y1 s in
+    let b = spec_rbox_corner_q x0 x1 y0 y1 (suc s) in
+    let ts = get_or edges s [] in
+    spec_contour_ray_codes_prefix p x0 x1 y0 y1 edges s
+        ++ spec_side_ray_codes_prefix p a b ts (length ts - 1)
+
+-- Exact prefix sum of root multiplicities: sum_{i < k} ms[i].
+abbrev pub spec_root_mult_sum_prefix : List ℕ → ℕ → ℕ
+spec_root_mult_sum_prefix _ zero = 0
+spec_root_mult_sum_prefix ms (suc k) =
+    spec_root_mult_sum_prefix ms k + get_or ms k 0
+
+-- Exact prefix count of roots attributed to factor index `fk`: |{i < k : fids[i] == fk}|.
+abbrev pub spec_count_factor_prefix : List ℕ → ℕ → ℕ → ℕ
+spec_count_factor_prefix _ zero _ = 0
+spec_count_factor_prefix fids (suc k) fk =
+    spec_count_factor_prefix fids k fk + cond (eqb (get_or fids k 0) fk) 1 0
+
+-- Exact lexicographic box order matching `solver::box_less_than`.
+abbrev pub spec_box_lt_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+spec_box_lt_q ax0 ax1 ay0 ay1 bx0 bx1 by0 by1 =
+    let c0 = A.rat_cmp ax0 bx0 in
+    cond (eqb c0 0)
+      (let c1 = A.rat_cmp ax1 bx1 in
+       cond (eqb c1 0)
+         (let c2 = A.rat_cmp ay0 by0 in
+          cond (eqb c2 0)
+            (eqb (A.rat_cmp ay1 by1) 1)
+            (eqb c2 1))
+         (eqb c1 1))
+      (eqb c0 1)
+
 -- Exact rational open-interior disjointness predicate matching `solver::rect_disjoint`:
 -- (ax1 <= bx0) || (bx1 <= ax0) || (ay1 <= by0) || (by1 <= ay0).
 abbrev pub spec_rect_disjoint_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool

@@ -5,6 +5,7 @@
 -- whitespace-skipping, and byte-slice equality specifications for src/json.rt.
 
 from Prim.Native.Nat use suc, zero
+from native.List use get_or
 from RattleGenerated.Prelude use
     Bool, List, [], cond, eqb, false, leb, length, ltb, true, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌,
     ◌≡◌, ◌≤◌
@@ -108,3 +109,18 @@ spec_bytes_eq [] [] = true
 spec_bytes_eq [] (_ ∷ _) = false
 spec_bytes_eq (_ ∷ _) [] = false
 spec_bytes_eq (a ∷ as_) (b ∷ bs) = cond (eqb a b) (spec_bytes_eq as_ bs) false
+
+-- Exact wire output bytes for `{"verified":true}\n` and `{"verified":false}\n`.
+abbrev pub spec_verified_true_bytes : List ℕ
+spec_verified_true_bytes =
+    123 ∷ 34 ∷ 118 ∷ 101 ∷ 114 ∷ 105 ∷ 102 ∷ 105 ∷ 101 ∷ 100 ∷ 34 ∷ 58 ∷ 116 ∷ 114 ∷ 117 ∷ 101 ∷ 125 ∷ 10 ∷ []
+
+abbrev pub spec_verified_false_bytes : List ℕ
+spec_verified_false_bytes =
+    123 ∷ 34 ∷ 118 ∷ 101 ∷ 114 ∷ 105 ∷ 102 ∷ 105 ∷ 101 ∷ 100 ∷ 34 ∷ 58 ∷ 102 ∷ 97 ∷ 108 ∷ 115 ∷ 101 ∷ 125 ∷ 10 ∷ []
+
+-- Whether any key in ks[0..k) equals `target` byte-for-byte.
+abbrev pub spec_any_bytes_eq_prefix : List (List ℕ) → List ℕ → ℕ → Bool
+spec_any_bytes_eq_prefix _ _ zero = false
+spec_any_bytes_eq_prefix ks target (suc i) =
+    cond (spec_bytes_eq (get_or ks i []) target) true (spec_any_bytes_eq_prefix ks target i)

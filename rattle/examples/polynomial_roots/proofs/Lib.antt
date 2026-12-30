@@ -9,6 +9,8 @@ pub mod RatArith
 pub mod IntRatGauss
 pub mod PolyArith
 pub mod PolyProofs
+pub mod SolverProofs
+pub mod E2Proofs
 
 from Prim.Native.Nat use suc
 
@@ -20,7 +22,10 @@ pub mod Json
 pub mod MathBridge
 pub mod Solver
 pub mod ArithBridge
-from ArithBridge use box_zero_free_of_excl, poly_is_one_eval_ne_zero
+from ArithBridge use
+    box_zero_free_of_excl, poly_is_one_eval_ne_zero, rat_eq_of_cmp_zero,
+    counts_match_get_or, poly_eval_one_gauss, poly_eval_raw_from_monic,
+    list_app_assoc_nat, list_app_nil_r_nat
 from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq
 
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -29,6 +34,8 @@ pub from Rattle.poly_roots.crate.proofs.NatOps use *
 pub from Rattle.poly_roots.crate.proofs.NatBits use *
 pub from Rattle.poly_roots.crate.proofs.IntRatGauss use *
 pub from Rattle.poly_roots.crate.proofs.PolyProofs use *
+pub from Rattle.poly_roots.crate.proofs.SolverProofs use *
+pub from Rattle.poly_roots.crate.proofs.E2Proofs use *
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, at_bound
 from native.List use get_elem?, elements, lengths
 from std.List use append-nil, append_assoc
