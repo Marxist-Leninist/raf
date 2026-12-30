@@ -10,12 +10,16 @@ python3 -B "$J" check --require-backend --from-source --rattle /path/to/rattle -
 python3 -B "$J" check --prove --antt /path/to/antt --lib /path/to/antt/lib
 python3 -B "$J" build --ptxas /usr/local/cuda/bin/ptxas --out /tmp/jetson.cubin
 python3 -B "$J" device --ptxas /usr/local/cuda/bin/ptxas
+python3 -B rattle/examples/jetson/probe_driver.py --device 0
+python3 -B -m unittest discover -s rattle/examples/jetson -p test_probe_driver.py
 ```
 
 * `check` compares SHA-256 digests, tests the inverse row permutation and checks transition guards. A peer must share the same manifest and package. The check also covers the common PTX emitter sources wherever the native PTX backend exists. Text digests normalize CRLF to LF. Review manifest changes together with their sources.
 * `--from-source` needs an x86-64 Rattle host compiler, matching core artifacts and a rebuilt `emit_ptx`. It regenerates the two kernels in `src/lib.rt` and requires the same PTX. An installed compiler predating the packed conversion will refuse this input. Older hosts without kernel MIR support can consume the checked-in PTX or use a compatible external compiler.
 * `--prove` runs AnTT and eight negative controls. The proofs cover integer bounds, disjoint pairs, the cyclic row mapping, a strict threshold and the admission predicate. Floating-point execution, PTX lowering and the host runtime remain outside the proofs.
 * `build` assembles the pinned PTX with NVIDIA ptxas. `device` assembles it in a temporary directory and uses the CUDA driver and PyTorch to compare exact FP32 and BF16 bits, check guard regions and time two implementations. Run it on an SM 8.7 board with the local workload's resource limits respected. The command does not change clocks or power settings.
+
+* `probe_driver.py` is a separate driver-only discovery check. It uses the native CUDA driver library without PyTorch, creates no CUDA context or allocation, and reports driver API version and compute capability. Exit 0 means SM87, exit 2 means a different known capability, and exit 1 means discovery failed. The seven mock regressions and a physical Orin driver query passed; this is not a kernel execution test or machine-code proof.
 
 ## Compiler API
 
