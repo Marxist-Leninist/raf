@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ℕ, Bool, eqb, leb, ◌+◌, ◌*◌, ◌%◌
+from std.Bool use ◌&&◌, ◌||◌
+abbrev pub buffers : ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+buffers c ib il ob ol =
+  leb c 4294967040 && leb (8 * c) il && leb (4 * c) ol
+  && eqb (ib % 4) 0 && eqb (ob % 4) 0
+  && leb (ib + 8 * c) 18446744073709551615 && leb (ob + 4 * c) 18446744073709551615
+  && (eqb c 0 || leb (ib + 8 * c) ob || leb (ob + 4 * c) ib)

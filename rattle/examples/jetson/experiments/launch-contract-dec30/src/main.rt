@@ -1,0 +1,80 @@
+#![targets("x86_64-linux")]
+#![dialect(Rattle)]
+// Host-side arithmetic for the existing Jetson launch of 256 threads per block
+// with one redundant tail block. No pointer dereference or GPU FFI here.
+#[total]
+pub fn checked_grid(count:u64)->u64
+ ensures reject { 4294967040 < count → result ≡ 0 }
+ ensures admit { count ≤ 4294967040 → result ≡ (count + 255) / 256 + 1 }
+ ensures coverage { count ≤ 4294967040 → count + 256 ≤ result * 256 }
+ ensures tail { count ≤ 4294967040 → result * 256 ≤ count + 511 }
+ ensures nowrap { result * 256 ≤ 4294967296 }
+{
+ if count > 4294967040 {0} else {(count+255)/256+1}
+}
+#[total]
+pub fn device_index(block:u32,lane:u32)->u64
+ requires { block < 16777216 × lane < 256 }
+ ensures exact { result ≡ 256 * block + lane }
+ ensures bound { result < 4294967296 }
+{
+ block.wrapping_mul(256).wrapping_add(lane) as u64
+}
+#[total]
+pub fn locate(i:u64,count:u64,grid:u64)->(u64,u64)
+ requires { grid ≤ 16777216 × i < count × count ≤ 256 * grid }
+ ensures exact { result.0 ≡ i / 256 × result.1 ≡ i % 256 }
+ ensures decomposition { 256 * result.0 + result.1 ≡ i }
+ ensures in_launch { result.0 < grid × result.1 < 256 }
+{
+ (i/256,i%256)
+}
+#[total]
+pub fn byte_offsets(i:u64,count:u64)->(u64,u64,u64)
+ requires { i < count × count ≤ 4294967040 }
+ ensures exact { result.0 ≡ 8 * i × result.1 ≡ 8 * i + 4 × result.2 ≡ 4 * i }
+ ensures extent { result.0 + 4 ≤ 8 * count × result.1 + 4 ≤ 8 * count × result.2 + 4 ≤ 4 * count }
+{
+ (8*i,8*i+4,4*i)
+}
+#[total]
+pub fn admit_buffers(count:u64,ib:u64,il:u64,ob:u64,ol:u64)->bool
+ ensures exact { result ≡ specs.buffers count ib il ob ol }
+{
+ if count>4294967040 {return false;}
+ let n=8*count; let m=4*count;
+ if il<n || ol<m || ib%4!=0 || ob%4!=0 {return false;}
+ if ib>u64::MAX-n || ob>u64::MAX-m {return false;}
+ count==0 || ib+n<=ob || ob+m<=ib
+}
+fn main()->u8 {
+ let n=core::hint::black_box(4294967040u64);
+ let g=checked_grid(n);
+ if g!=16777216 || checked_grid(n+1)!=0 {return 1;}
+ let x=device_index(16777215,255);
+ if x!=4294967295 {return 2;}
+ let (b,t)=locate(4294967039,n,g);
+ if b!=16777214 || t!=255 {return 3;}
+ let (a,c,d)=byte_offsets(511,512);
+ if a!=4088 || c!=4092 || d!=2044 {return 4;}
+ if !admit_buffers(512,4096,4096,8192,2048) || admit_buffers(512,4096,4095,8192,2048) {return 5;}
+ if admit_buffers(512,4096,4096,4096,2048) || admit_buffers(1,u64::MAX-3,8,0,4) {return 6;}
+ 42
+}
+#[test]
+fn boundaries() {
+ assert_eq!(checked_grid(0),1);
+ assert_eq!(checked_grid(1),2);
+ assert_eq!(checked_grid(256),2);
+ assert_eq!(checked_grid(257),3);
+ assert_eq!(checked_grid(4294967040),16777216);
+ assert_eq!(checked_grid(4294967041),0);
+ assert_eq!(checked_grid(u64::MAX),0);
+ assert_eq!(device_index(16777215,255),4294967295);
+ assert_eq!(locate(256,257,3),(1,0));
+ assert!(admit_buffers(1,0,8,8,4));
+ assert!(!admit_buffers(1,0,7,8,4));
+ assert!(!admit_buffers(1,0,8,4,4));
+ assert!(!admit_buffers(1,1,8,8,4));
+ assert!(!admit_buffers(1,u64::MAX-3,8,0,4));
+}

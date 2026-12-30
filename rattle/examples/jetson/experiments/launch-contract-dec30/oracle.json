@@ -1,0 +1,16 @@
+{
+ "buffers": 10600,
+ "grid": 14616,
+ "inverse": 42104,
+ "lane": 104551,
+ "negative_buffers": 8529,
+ "offset": 42104,
+ "positive_buffers": 2071,
+ "tails": 48877,
+ "wrong_alignment": 1,
+ "wrong_grid": 1,
+ "wrong_overflow": 1,
+ "wrong_overlap": 1,
+ "wrong_stride": 1,
+ "wrong_tail": 1
+}

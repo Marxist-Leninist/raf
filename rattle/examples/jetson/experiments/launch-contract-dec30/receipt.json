@@ -1,0 +1,59 @@
+{
+ "base": "b9fa30ac5372bfa910a9bd6649e6e784bd674af7",
+ "mutants": {
+  "bad-overlap": {
+   "log_sha256": "b6f8ca7b1d7a364e5bfaae1137bce3cf446319e1eb74bc116078eb076a54927d",
+   "receipt": {
+    "rc": 101,
+    "sampled_group_rss_kib": 684240,
+    "seconds": 19.60530146100001,
+    "stop": null
+   },
+   "source_sha256": "288c7d8c40e5c03ac787f9de1b3573200c9f1c051c71c42162db410ac1dd7028"
+  },
+  "bad-tail": {
+   "log_sha256": "0ed997819047b87d248c2a77318d1f61c107306fa55fa6cf2c5cb7a34241af4d",
+   "receipt": {
+    "rc": 101,
+    "sampled_group_rss_kib": 674912,
+    "seconds": 25.616029706999996,
+    "stop": null
+   },
+   "source_sha256": "059673e65423264bfcc192401da33579e1b9c29254668275aa02e3ea6f259cc8"
+  }
+ },
+ "oracle": {
+  "buffers": 10600,
+  "grid": 14616,
+  "inverse": 42104,
+  "lane": 104551,
+  "negative_buffers": 8529,
+  "offset": 42104,
+  "positive_buffers": 2071,
+  "tails": 48877,
+  "wrong_alignment": 1,
+  "wrong_grid": 1,
+  "wrong_overflow": 1,
+  "wrong_overlap": 1,
+  "wrong_stride": 1,
+  "wrong_tail": 1
+ },
+ "ordinary_theorem_sha256": "694e86355a6939eeb2f3bd0f82ddaac65820eea03a7c47ecd999653d1a6520ed",
+ "positive": {
+  "rc": 0,
+  "sampled_group_rss_kib": 873788,
+  "seconds": 41.100992636,
+  "stop": null
+ },
+ "proved_elf_exit": 42,
+ "proved_elf_sha256": "9f8356955bf523f37e96000c4df3554dd17e3c413df9ff91dae234e3ce7cbf0f",
+ "runtime": {
+  "rc": 0,
+  "sampled_group_rss_kib": 65648,
+  "seconds": 1.0541002630000094,
+  "stop": null
+ },
+ "source_sha256": "8573611aedef21a47bb1046934809addc9299535a98064a0fb2a895a80bc2f77",
+ "spec_sha256": "ad8ae446c56b8d4f7801432a90cc49f2452c94a20b19ec98bead6e20a7c195eb",
+ "tests_theorem_sha256": "d7f3566de1af2fef6164c0f2326f754786936443c62433af982a80ac93ee30c3"
+}
