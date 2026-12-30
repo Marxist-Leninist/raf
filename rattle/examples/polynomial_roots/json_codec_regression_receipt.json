@@ -1,0 +1,1 @@
+{"cases": 76, "counts": {"schema_invalid": 16, "syntax_invalid": 37, "valid": 23}, "scope": "bounded CLI JSON/schema differential on constant nonzero polynomials; not full formal codec proof", "solver_sha256": "613c2605233d764f12d4399db415ac68c6a9b6a6a1da301e7d95e19a76a007f4"}
