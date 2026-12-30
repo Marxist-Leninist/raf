@@ -177,3 +177,31 @@ grep -q 'prmt\.b32' jetson_sm87.ptx
 grep -q 'fma\.rn\.bf16' jetson_sm87.ptx
 grep -q 'rsqrt\.approx\.f32' jetson_sm87.ptx
 grep -q 'ex2\.approx\.f32' jetson_sm87.ptx
+
+# Orin is an Ampere GPU. Test the actual training kernel, including the packed store.
+"$rattle" bodies "${options[@]}" --crate-name jetson --output jetson.bodies \
+    "$here/../../examples/jetson/src/lib.rt"
+jetson=(--crate-name jetson --output jetson.ptx jetson.bodies core.bodies)
+"$emit_ptx" --print target-list | grep -Fxq sm_87
+for target in sm_80 sm_87 sm_90; do
+    "$emit_ptx" --target "$target" "${jetson[@]}"
+    grep -Fxq ".target $target" jetson.ptx
+    grep -Fq 'cvt.rn.bf16x2.f32 ' jetson.ptx
+done
+for target in sm_70 sm_75; do
+    cp kernels.ptx jetson.ptx
+    if "$emit_ptx" --target "$target" "${jetson[@]}" 2>jetson.err; then
+        echo "packed BF16 on $target"
+        exit 1
+    fi
+    grep -Fq 'packed BF16 requires sm_80' jetson.err
+    [[ ! -e jetson.ptx ]]
+done
+
+"$rattle" bodies "${options[@]}" --crate-name bad_pack --output bad_pack.bodies "$here/refused/bad_pack.rt"
+if "$emit_ptx" --target sm_87 --crate-name bad_pack --output bad_pack.ptx bad_pack.bodies core.bodies 2>pack.err; then
+    echo 'bad pack signature accepted'
+    exit 1
+fi
+grep -q 'with types other than its own' pack.err
+[[ ! -e bad_pack.ptx ]]

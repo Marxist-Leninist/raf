@@ -48,7 +48,9 @@ pub fn kernel(symbol: &str, function: &Function<'_>, module: &mut Module<'_>) ->
         return Err(String::from("it returns a value; a kernel writes its results through a pointer"));
     }
     let parameters = writer.kernel_parameters(symbol, function.parameters.len())?;
-    writer.refuse_panics(function.body.clone())?;
+    if crate::REFUSE_PANICS {
+        writer.refuse_panics(function.body.clone())?;
+    }
     writer.body(function.body.clone())?;
     writer.jump("ret");
     Ok(writer.finish(&format!(".visible .entry {symbol}({parameters})")))
@@ -63,7 +65,9 @@ pub fn function(symbol: &str, function: &Function<'_>, module: &mut Module<'_>) 
         declared = format!("(.reg .{} result) ", class.passed().number_type());
     }
     let parameters = writer.function_parameters(function.parameters.len())?;
-    writer.refuse_panics(function.body.clone())?;
+    if crate::REFUSE_PANICS {
+        writer.refuse_panics(function.body.clone())?;
+    }
     writer.body(function.body.clone())?;
     // Control doesn't get here in a function that has a result.
     writer.jump(if result.is_some() { "trap" } else { "ret" });
@@ -94,6 +98,8 @@ pub struct Writer<'a, 'm, 'c> {
     /// Whether nothing reaches the next instruction, until there is a label.
     is_dead: bool,
     pub uses_half: bool,
+    /// The packed conversion requires a .b32 destination even for a u32 result.
+    pub uses_pair: bool,
     pub layouts: Layouts<'c>,
     /// How many bytes of the thread's memory are in use, and the most that ever are.
     storage_size: u64,
@@ -130,6 +136,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
             labels: 0,
             is_dead: false,
             uses_half: false,
+            uses_pair: false,
             layouts,
             storage_size: 0,
             storage_most: 0,
@@ -214,6 +221,9 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
     fn finish(mut self, head: &str) -> String {
         let (text, in_memory) = self.accessed_text();
         let mut declarations = self.registers.declarations();
+        if self.uses_pair {
+            declarations.push_str("    .reg .b32 %pair;\n");
+        }
         if self.uses_half {
             declarations.push_str("    .reg .b16 %h<3>;\n");
         }
@@ -658,7 +668,10 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 self.jump(&format!("bra L{target}"));
             }
             Statement::Return(value) => self.return_value(value)?,
-            Statement::Abort(AbortKind::UserAbort) => return Err(String::from("it may panic")),
+            Statement::Abort(AbortKind::UserAbort) if crate::REFUSE_PANICS => {
+                return Err(String::from("it may panic"));
+            }
+            Statement::Abort(AbortKind::UserAbort) => self.jump("trap"),
             // Control doesn't get here. If it did, the driver would report the trap to the host.
             Statement::Unreachable => self.jump("trap"),
             Statement::Abort(_) => return Err(String::from("it may run out of memory for a type or a table")),

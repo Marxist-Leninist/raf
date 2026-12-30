@@ -11,6 +11,7 @@ logic_test(
     compiler = "//bazel:rattle",
     data = glob(["device/**", "driver/**", "kernels/**", "operations/**", "programs/**", "refused/**"]) + [
         "//compiler/cli/emit_ptx",
+        "//examples/jetson:src/lib.rt",
         "//library/access:access_files",
         "//library/alloc:alloc_files",
         "//library/core:core_files",

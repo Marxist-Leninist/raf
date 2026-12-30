@@ -31,6 +31,9 @@ pub enum Target {
 }
 
 impl Target {
+    /// In increasing compute capability. Used for both CLI reporting and parsing.
+    pub const ALL: [Self; 5] = [Self::Sm70, Self::Sm75, Self::Sm80, Self::Sm87, Self::Sm90];
+
     pub fn name(self) -> &'static str {
         match self {
             Target::Sm70 => "sm_70",
@@ -42,14 +45,7 @@ impl Target {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "sm_70" => Some(Target::Sm70),
-            "sm_75" => Some(Target::Sm75),
-            "sm_80" => Some(Target::Sm80),
-            "sm_87" => Some(Target::Sm87),
-            "sm_90" => Some(Target::Sm90),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|t| t.name() == name)
     }
 }
 
@@ -62,12 +58,12 @@ fn header(target: Target) -> String {
 
 /// Gives the text of a module with every kernel of the first crate, which is this one. Those after it are the crates
 /// below. Each has all of its bodies.
-pub fn compile(
+pub fn compile_for(
     crate_name: &str,
     crates: Vec<Bodies>,
-    target: Target,
     limits: CompilationConfig,
     pool: &Pool,
+    target: Target,
 ) -> Result<String, String> {
     let Some(own) = crates.first() else {
         return Err(String::from("there is no crate to compile"));

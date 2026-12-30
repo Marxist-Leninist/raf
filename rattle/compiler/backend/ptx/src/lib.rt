@@ -16,7 +16,7 @@
 //! - `aggregates`: the arrays and structs that lie in memory.
 //! - `registers`: what a register holds, and its name.
 //! - `names`: what items are called.
-//! - `builtins`: the foreign functions that stand for a thread's index, the shared memory, the barrier and atomics.
+//! - `builtins`: the foreign functions that stand for a thread's index, the shared memory, the barrier, atomics and 16-bit floats.
 //!
 //! Every address is generic, as in CUDA's own compilers: one pointer type leads to the device's memory, which the host
 //! passes, and to a thread's own, where the variables are that have an address.
@@ -34,7 +34,21 @@ mod names;
 mod registers;
 mod values;
 
-pub use kernels::{Target, compile};
+// RAF refuses potentially panicking kernels. Rattle reports a device trap to the driver.
+const REFUSE_PANICS: bool = true;
+
+pub use kernels::{compile_for, Target};
+
+/// Compatibility with RAF's original target-first call. New clients use compile_for on both trees.
+pub fn compile(
+    crate_name: &str,
+    crates: Vec<mir_library::Bodies>,
+    target: Target,
+    limits: limits::CompilationConfig,
+    pool: &pool::Pool,
+) -> Result<String, String> {
+    compile_for(crate_name, crates, limits, pool, target)
+}
 
 use mir::{Format, IntTy};
 use registers::Class;
