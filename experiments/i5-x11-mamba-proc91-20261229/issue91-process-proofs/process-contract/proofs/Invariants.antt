@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ℕ, Some, length, ◌≤◌, ◌<◌, ◌≢◌, ◌-◌
+from native.List use get_elem?
+from Rattle.process_contract_91.crate.given use is_nul_free-given, is_valid_env_key-given
+
+abbrev pub is_nul_free {𝓁} : is_nul_free-given {𝓁, _}
+is_nul_free = record {
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now) ×
+    ((j : ℕ) → j < now.i → get_elem? now.bytes.now j ≢ Some 0);
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub is_valid_env_key {𝓁} : is_valid_env_key-given {𝓁, _}
+is_valid_env_key = record {
+  loop-i = λ now.
+    (0 < length now.key.now) ×
+    (now.i ≤ length now.key.now) ×
+    ((j : ℕ) → j < now.i →
+      (get_elem? now.key.now j ≢ Some 0) × (get_elem? now.key.now j ≢ Some 61));
+  loop-i-measure = λ now. length now.key - now.i;
+}

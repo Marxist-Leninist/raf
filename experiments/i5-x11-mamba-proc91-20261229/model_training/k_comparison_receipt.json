@@ -1,0 +1,437 @@
+{
+  "baseline_sum_le_8": {
+    "test_id": {
+      "accuracy": 0.5869,
+      "bump_suppression_recall": 0.1504,
+      "false_reblank_rate": 0.0
+    },
+    "test_ood": {
+      "accuracy": 0.6312,
+      "bump_suppression_recall": 0.0,
+      "false_reblank_rate": 0.0
+    }
+  },
+  "models": [
+    {
+      "k_loops": 1,
+      "n_params": 689,
+      "mean_3seed_id": {
+        "accuracy": 0.9969,
+        "bump_suppression_recall": 0.994,
+        "false_reblank_rate": 0.0004
+      },
+      "mean_3seed_ood": {
+        "accuracy": 0.9975,
+        "bump_suppression_recall": 0.9932,
+        "false_reblank_rate": 0.0
+      },
+      "best_seed_run": {
+        "k_loops": 1,
+        "n_params": 689,
+        "train_seconds": 62.37,
+        "q8_vs_float_agreement": 1.0,
+        "test_id_q8": {
+          "accuracy": 0.9962,
+          "bump_suppression_recall": 0.9936,
+          "false_reblank_rate": 0.0012
+        },
+        "test_ood_q8": {
+          "accuracy": 0.9975,
+          "bump_suppression_recall": 0.9932,
+          "false_reblank_rate": 0.0
+        },
+        "by_regime_accuracy": {
+          "id:bump_then_intent": 1.0,
+          "id:deliberate_sweep": 0.9946,
+          "id:double_tap_bump": 0.9897,
+          "id:gentle_intentional_nudge": 1.0,
+          "id:key_click_scroll": 1.0,
+          "id:optical_emi_jitter": 1.0,
+          "id:oscillatory_vibration": 0.9865,
+          "id:single_bump": 1.0,
+          "ood:bump_then_intent": 1.0,
+          "ood:gentle_intentional_nudge": 1.0,
+          "ood:ood_heavy_thump": 1.0,
+          "ood:ood_slow_drag_settle": 1.0,
+          "ood:oscillatory_vibration": 0.9886
+        }
+      },
+      "seed_runs": [
+        {
+          "k_loops": 1,
+          "n_params": 689,
+          "train_seconds": 62.37,
+          "q8_vs_float_agreement": 1.0,
+          "test_id_q8": {
+            "accuracy": 0.9962,
+            "bump_suppression_recall": 0.9936,
+            "false_reblank_rate": 0.0012
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9932,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 0.9946,
+            "id:double_tap_bump": 0.9897,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9865,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.9886
+          }
+        },
+        {
+          "k_loops": 1,
+          "n_params": 689,
+          "train_seconds": 62.21,
+          "q8_vs_float_agreement": 0.9994,
+          "test_id_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9949,
+            "false_reblank_rate": 0.0
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9932,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 1.0,
+            "id:double_tap_bump": 0.9949,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9865,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.9886
+          }
+        },
+        {
+          "k_loops": 1,
+          "n_params": 689,
+          "train_seconds": 61.03,
+          "q8_vs_float_agreement": 1.0,
+          "test_id_q8": {
+            "accuracy": 0.9969,
+            "bump_suppression_recall": 0.9936,
+            "false_reblank_rate": 0.0
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9932,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 1.0,
+            "id:double_tap_bump": 0.9897,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9865,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.9886
+          }
+        }
+      ]
+    },
+    {
+      "k_loops": 2,
+      "n_params": 689,
+      "mean_3seed_id": {
+        "accuracy": 0.9964,
+        "bump_suppression_recall": 0.9936,
+        "false_reblank_rate": 0.0008
+      },
+      "mean_3seed_ood": {
+        "accuracy": 0.9971,
+        "bump_suppression_recall": 0.9921,
+        "false_reblank_rate": 0.0
+      },
+      "best_seed_run": {
+        "k_loops": 2,
+        "n_params": 689,
+        "train_seconds": 136.09,
+        "q8_vs_float_agreement": 1.0,
+        "test_id_q8": {
+          "accuracy": 0.9962,
+          "bump_suppression_recall": 0.9936,
+          "false_reblank_rate": 0.0012
+        },
+        "test_ood_q8": {
+          "accuracy": 0.9975,
+          "bump_suppression_recall": 0.9932,
+          "false_reblank_rate": 0.0
+        },
+        "by_regime_accuracy": {
+          "id:bump_then_intent": 1.0,
+          "id:deliberate_sweep": 0.9946,
+          "id:double_tap_bump": 0.9897,
+          "id:gentle_intentional_nudge": 1.0,
+          "id:key_click_scroll": 1.0,
+          "id:optical_emi_jitter": 1.0,
+          "id:oscillatory_vibration": 0.9865,
+          "id:single_bump": 1.0,
+          "ood:bump_then_intent": 1.0,
+          "ood:gentle_intentional_nudge": 1.0,
+          "ood:ood_heavy_thump": 1.0,
+          "ood:ood_slow_drag_settle": 1.0,
+          "ood:oscillatory_vibration": 0.9886
+        }
+      },
+      "seed_runs": [
+        {
+          "k_loops": 2,
+          "n_params": 689,
+          "train_seconds": 136.09,
+          "q8_vs_float_agreement": 1.0,
+          "test_id_q8": {
+            "accuracy": 0.9962,
+            "bump_suppression_recall": 0.9936,
+            "false_reblank_rate": 0.0012
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9932,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 0.9946,
+            "id:double_tap_bump": 0.9897,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9865,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.9886
+          }
+        },
+        {
+          "k_loops": 2,
+          "n_params": 689,
+          "train_seconds": 135.57,
+          "q8_vs_float_agreement": 1.0,
+          "test_id_q8": {
+            "accuracy": 0.9969,
+            "bump_suppression_recall": 0.9936,
+            "false_reblank_rate": 0.0
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9962,
+            "bump_suppression_recall": 0.9898,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 1.0,
+            "id:double_tap_bump": 0.9949,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9821,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.983
+          }
+        },
+        {
+          "k_loops": 2,
+          "n_params": 689,
+          "train_seconds": 131.49,
+          "q8_vs_float_agreement": 1.0,
+          "test_id_q8": {
+            "accuracy": 0.9962,
+            "bump_suppression_recall": 0.9936,
+            "false_reblank_rate": 0.0012
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9932,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 0.9946,
+            "id:double_tap_bump": 0.9897,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9865,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.9886
+          }
+        }
+      ]
+    },
+    {
+      "k_loops": 3,
+      "n_params": 689,
+      "mean_3seed_id": {
+        "accuracy": 0.9966,
+        "bump_suppression_recall": 0.994,
+        "false_reblank_rate": 0.0008
+      },
+      "mean_3seed_ood": {
+        "accuracy": 0.9979,
+        "bump_suppression_recall": 0.9943,
+        "false_reblank_rate": 0.0
+      },
+      "best_seed_run": {
+        "k_loops": 3,
+        "n_params": 689,
+        "train_seconds": 250.81,
+        "q8_vs_float_agreement": 1.0,
+        "test_id_q8": {
+          "accuracy": 0.9975,
+          "bump_suppression_recall": 0.9949,
+          "false_reblank_rate": 0.0
+        },
+        "test_ood_q8": {
+          "accuracy": 0.9988,
+          "bump_suppression_recall": 0.9966,
+          "false_reblank_rate": 0.0
+        },
+        "by_regime_accuracy": {
+          "id:bump_then_intent": 1.0,
+          "id:deliberate_sweep": 1.0,
+          "id:double_tap_bump": 0.9949,
+          "id:gentle_intentional_nudge": 1.0,
+          "id:key_click_scroll": 1.0,
+          "id:optical_emi_jitter": 1.0,
+          "id:oscillatory_vibration": 0.9865,
+          "id:single_bump": 1.0,
+          "ood:bump_then_intent": 1.0,
+          "ood:gentle_intentional_nudge": 1.0,
+          "ood:ood_heavy_thump": 1.0,
+          "ood:ood_slow_drag_settle": 1.0,
+          "ood:oscillatory_vibration": 0.9943
+        }
+      },
+      "seed_runs": [
+        {
+          "k_loops": 3,
+          "n_params": 689,
+          "train_seconds": 197.48,
+          "q8_vs_float_agreement": 1.0,
+          "test_id_q8": {
+            "accuracy": 0.9962,
+            "bump_suppression_recall": 0.9936,
+            "false_reblank_rate": 0.0012
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9932,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 0.9946,
+            "id:double_tap_bump": 0.9897,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9865,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.9886
+          }
+        },
+        {
+          "k_loops": 3,
+          "n_params": 689,
+          "train_seconds": 250.81,
+          "q8_vs_float_agreement": 1.0,
+          "test_id_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9949,
+            "false_reblank_rate": 0.0
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9988,
+            "bump_suppression_recall": 0.9966,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 1.0,
+            "id:double_tap_bump": 0.9949,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9865,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.9943
+          }
+        },
+        {
+          "k_loops": 3,
+          "n_params": 689,
+          "train_seconds": 195.75,
+          "q8_vs_float_agreement": 1.0,
+          "test_id_q8": {
+            "accuracy": 0.9962,
+            "bump_suppression_recall": 0.9936,
+            "false_reblank_rate": 0.0012
+          },
+          "test_ood_q8": {
+            "accuracy": 0.9975,
+            "bump_suppression_recall": 0.9932,
+            "false_reblank_rate": 0.0
+          },
+          "by_regime_accuracy": {
+            "id:bump_then_intent": 1.0,
+            "id:deliberate_sweep": 0.9946,
+            "id:double_tap_bump": 0.9897,
+            "id:gentle_intentional_nudge": 1.0,
+            "id:key_click_scroll": 1.0,
+            "id:optical_emi_jitter": 1.0,
+            "id:oscillatory_vibration": 0.9865,
+            "id:single_bump": 1.0,
+            "ood:bump_then_intent": 1.0,
+            "ood:gentle_intentional_nudge": 1.0,
+            "ood:ood_heavy_thump": 1.0,
+            "ood:ood_slow_drag_settle": 1.0,
+            "ood:oscillatory_vibration": 0.9886
+          }
+        }
+      ]
+    }
+  ],
+  "selected_k": 1
+}

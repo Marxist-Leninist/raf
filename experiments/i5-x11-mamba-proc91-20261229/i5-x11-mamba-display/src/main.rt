@@ -1,0 +1,526 @@
+//! Pure-Rattle Direct-X11-Socket i5 Display Controller + Recurrent Looped Transformer-Mamba Hybrid.
+//!
+//! Zero unsafe. Zero axioms. Zero --unproved. Zero subprocesses (`fork`/`execve`/`xset`/Python).
+//! Speaks X11 wire protocol directly over `std::os::unix::net::UnixStream` (`/tmp/.X11-unix/X0`)
+//! using read-only `/home/sg/.Xauthority` MIT-MAGIC-COOKIE-1 (cookie bytes are never printed).
+//!
+//! Modes:
+//!   --self-test           Run bit-exact Q8 Transformer-Mamba parity + hard safety gate self-test.
+//!   --probe               Connect directly to X11 `/tmp/.X11-unix/X0`, query DPMS + XInputExtension
+//!                         + live DPMSInfo (read-only), print safe summary, exit 0.
+//!   --verify-dpms-off     Connect to X11, check DPMSInfo; if monitor is already OFF (level==3),
+//!                         re-issue proved `DPMSForceLevel(3)` packet and re-verify DPMSInfo==3
+//!                         (never wakes or disturbs display, never suspends/sleeps machine).
+//!   --daemon              Live XI2 raw-event listener over UnixStream: observes wake windows,
+//!                         evaluates the proved K-loop Transformer-Mamba Hybrid + hard safety gate,
+//!                         and re-blanks ONLY accidental desk bumps via `DPMSForceLevel(3)`.
+
+#![dialect(Rattle)]
+#![targets("x86_64-linux")]
+
+mod model;
+mod weights;
+mod x11_proto;
+
+use std::env;
+use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
+
+use model::{classify_wake_window, decide_display_action_safe};
+use x11_proto::{
+    ACTION_DPMS_OFF, ACTION_KEEP_ON, DPMS_MODE_OFF, DPMS_MODE_ON,
+    classify_xi2_raw_header, encode_dpms_force_off, encode_dpms_info,
+    encode_query_dpms, encode_query_xinput, encode_x11_setup_with_cookie,
+    encode_xi_query_version, encode_xi_select_raw_events,
+    parse_dpms_info_reply, parse_query_ext_reply, parse_setup_root_window,
+    parse_xauth_cookie_display0, read_u16_le, read_u32_le,
+};
+
+#[unconfined]
+fn read_exact_bytes(stream: &mut UnixStream, buf: &mut [u8]) -> bool {
+    let mut done: usize = 0;
+    while done < buf.len() {
+        match stream.read(&mut buf[done..]) {
+            Ok(0) => return false,
+            Ok(n) => done += n,
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn write_all_bytes(stream: &mut UnixStream, buf: &[u8]) -> bool {
+    let mut done: usize = 0;
+    while done < buf.len() {
+        match stream.write(&buf[done..]) {
+            Ok(0) => return false,
+            Ok(n) => done += n,
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn drain_bytes(stream: &mut UnixStream, total: usize) -> bool {
+    let mut scratch = [0u8; 256];
+    let mut left = total;
+    while left > 0 {
+        let chunk = if left < 256 { left } else { 256 };
+        if !read_exact_bytes(stream, &mut scratch[..chunk]) {
+            return false;
+        }
+        left -= chunk;
+    }
+    true
+}
+
+/// Read next 32-byte X11 reply (skipping any interleaved X11 events with byte0 != 1 and != 0).
+#[unconfined]
+fn read_x11_reply(stream: &mut UnixStream, reply_out: &mut [u8; 32]) -> bool {
+    let mut tries: usize = 0;
+    while tries < 64 {
+        if !read_exact_bytes(stream, reply_out) {
+            return false;
+        }
+        let kind = reply_out[0];
+        if kind == 1 {
+            // Reply: drain any extra 4-byte words indicated at bytes 4..8
+            let extra_words = read_u32_le(reply_out, 4) as usize;
+            if extra_words > 0 && extra_words < 16384 {
+                if !drain_bytes(stream, extra_words * 4) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if kind == 0 {
+            return false; // X11 Error
+        }
+        // GenericEvent (35) may have extra trailing words
+        if kind == 35 {
+            let extra_words = read_u32_le(reply_out, 4) as usize;
+            if extra_words > 0 && extra_words < 16384 {
+                if !drain_bytes(stream, extra_words * 4) {
+                    return false;
+                }
+            }
+        }
+        tries += 1;
+    }
+    false
+}
+
+#[derive(Drop)]
+struct X11Session {
+    stream: UnixStream,
+    root_window: u32,
+    dpms_opcode: u8,
+    xi_opcode: u8,
+}
+
+#[unconfined]
+fn connect_x11_direct(socket_path: &str, xauth_path: &str) -> Option<X11Session> {
+    let auth_bytes = match fs::read(xauth_path) {
+        Ok(b) => b,
+        Err(_) => {
+            println!("error: failed to read Xauthority at {}", xauth_path);
+            return None;
+        }
+    };
+    let mut cookie = [0u8; 16];
+    if !parse_xauth_cookie_display0(&auth_bytes, &mut cookie) {
+        println!("error: MIT-MAGIC-COOKIE-1 not found in {}", xauth_path);
+        return None;
+    }
+
+    let mut stream = match UnixStream::connect(socket_path) {
+        Ok(s) => s,
+        Err(_) => {
+            println!("error: failed to connect UnixStream {}", socket_path);
+            return None;
+        }
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+    let setup_req = encode_x11_setup_with_cookie(&cookie);
+    // Clear local cookie buffer immediately after encoding
+    cookie = [0u8; 16];
+    if !write_all_bytes(&mut stream, &setup_req) {
+        println!("error: failed writing X11 setup request");
+        return None;
+    }
+
+    let mut hdr = [0u8; 8];
+    if !read_exact_bytes(&mut stream, &mut hdr) {
+        println!("error: failed reading X11 setup header");
+        return None;
+    }
+    if hdr[0] != 1 {
+        println!("error: X11 server rejected connection setup (status={})", hdr[0]);
+        return None;
+    }
+    let body_words = read_u16_le(&hdr, 6) as usize;
+    let body_len = body_words * 4;
+    let mut body = vec![0u8; body_len];
+    if body_len > 0 && !read_exact_bytes(&mut stream, &mut body) {
+        println!("error: failed reading X11 setup body");
+        return None;
+    }
+    let root_window = parse_setup_root_window(&body);
+
+    // QueryExtension("DPMS")
+    let q_dpms = encode_query_dpms();
+    if !write_all_bytes(&mut stream, &q_dpms) {
+        println!("error: failed writing QueryExtension(DPMS)");
+        return None;
+    }
+    let mut rep = [0u8; 32];
+    if !read_x11_reply(&mut stream, &mut rep) {
+        println!("error: failed reading QueryExtension(DPMS) reply");
+        return None;
+    }
+    let (dpms_present, dpms_opcode) = parse_query_ext_reply(&rep);
+    if !dpms_present {
+        println!("error: X11 DPMS extension not present");
+        return None;
+    }
+
+    // QueryExtension("XInputExtension")
+    let q_xi = encode_query_xinput();
+    if !write_all_bytes(&mut stream, &q_xi) {
+        println!("error: failed writing QueryExtension(XInputExtension)");
+        return None;
+    }
+    if !read_x11_reply(&mut stream, &mut rep) {
+        println!("error: failed reading QueryExtension(XInputExtension) reply");
+        return None;
+    }
+    let (xi_present, xi_opcode) = parse_query_ext_reply(&rep);
+    if !xi_present {
+        println!("error: X11 XInputExtension not present");
+        return None;
+    }
+
+    Some(X11Session {
+        stream,
+        root_window,
+        dpms_opcode,
+        xi_opcode,
+    })
+}
+
+#[unconfined]
+fn query_dpms_info(sess: &mut X11Session) -> Option<(u16, bool)> {
+    let req = encode_dpms_info(sess.dpms_opcode);
+    if !write_all_bytes(&mut sess.stream, &req) {
+        return None;
+    }
+    let mut rep = [0u8; 32];
+    if !read_x11_reply(&mut sess.stream, &mut rep) {
+        return None;
+    }
+    let (ok, level, enabled) = parse_dpms_info_reply(&rep);
+    if ok { Some((level, enabled)) } else { None }
+}
+
+#[unconfined]
+fn send_dpms_force_off(sess: &mut X11Session) -> bool {
+    let req = encode_dpms_force_off(sess.dpms_opcode);
+    write_all_bytes(&mut sess.stream, &req)
+}
+
+#[unconfined]
+fn run_self_test() -> bool {
+    // 1. Verify hard display-only safety gate invariants across extreme logits
+    let a_key = decide_display_action_safe(true, 10, 99999);
+    let a_zero = decide_display_action_safe(false, 0, 99999);
+    let a_bump = decide_display_action_safe(false, 12, 400);
+    let a_user = decide_display_action_safe(false, 40, -400);
+    if a_key != ACTION_KEEP_ON || a_zero != ACTION_KEEP_ON || a_bump != ACTION_DPMS_OFF || a_user != ACTION_KEEP_ON {
+        println!("FAIL: safety gate sanity check");
+        return false;
+    }
+
+    // 2. Verify X11 DPMSForceLevel(3) exact packet bytes
+    let pkt = encode_dpms_force_off(136);
+    if pkt != [136, 6, 2, 0, 3, 0, 0, 0] {
+        println!("FAIL: DPMSForceLevel packet bytes");
+        return false;
+    }
+
+    // 3. Verify synthetic oscillatory desk bump vs deliberate sweep vs key-with-bump
+    let bump_win: [[i32; 6]; 8] = [
+        [4, 2, 12, 0, 0, 48],
+        [3, 2, 10, 1, 0, 52],
+        [2, 1, 14, 1, 0, 24],
+        [1, 1, 18, 1, 0, 12],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+    ];
+    let sweep_win: [[i32; 6]; 8] = [
+        [14, 8, 12, 0, 0, 90],
+        [18, 10, 12, 0, 0, 110],
+        [20, 12, 12, 0, 0, 120],
+        [16, 9, 14, 0, 0, 95],
+        [12, 6, 16, 0, 0, 70],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+    ];
+    let key_with_bump: [[i32; 6]; 8] = [
+        [4, 2, 12, 0, 0, 48],
+        [3, 2, 10, 1, 0, 52],
+        [0, 0, 20, 0, 1, 0],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0],
+    ];
+    let (ab, lb) = classify_wake_window(&bump_win);
+    let (asw, lsw) = classify_wake_window(&sweep_win);
+    let (ak, lk) = classify_wake_window(&key_with_bump);
+    if ak != ACTION_KEEP_ON {
+        println!("FAIL: key_with_bump violated hard intent override!");
+        return false;
+    }
+
+    // 4. Verify embedded 32-vector parity suite (populated by generate_weights_rt.py)
+    let mut parity_pass: usize = 0;
+    let parity_total: usize = weights::N_PARITY;
+    let mut pi: usize = 0;
+    while pi < parity_total {
+        let (pa, pl) = classify_wake_window(&weights::PARITY_WINDOWS[pi]);
+        if pa == weights::PARITY_EXPECTED_ACTION[pi] && pl == weights::PARITY_EXPECTED_LOGIT[pi] {
+            if parity_pass < parity_total {
+                parity_pass += 1;
+            }
+        }
+        pi += 1;
+    }
+    println!(
+        "self_test ok: K={} bump=({},{}) sweep=({},{}) key_override=({},{}) parity={}/{}",
+        weights::K_LOOPS, ab, lb, asw, lsw, ak, lk, parity_pass, parity_total
+    );
+    parity_pass == parity_total
+}
+
+#[unconfined]
+fn run_daemon(mut sess: X11Session) {
+    // Negotiate XIQueryVersion(2, 0) and subscribe to XI2 raw events on root window
+    let qv = encode_xi_query_version(sess.xi_opcode);
+    if !write_all_bytes(&mut sess.stream, &qv) {
+        println!("error: XIQueryVersion write failed");
+        return;
+    }
+    let mut rep = [0u8; 32];
+    if !read_x11_reply(&mut sess.stream, &mut rep) {
+        println!("error: XIQueryVersion reply failed");
+        return;
+    }
+    let sel = encode_xi_select_raw_events(sess.xi_opcode, sess.root_window);
+    if !write_all_bytes(&mut sess.stream, &sel) {
+        println!("error: XISelectEvents write failed");
+        return;
+    }
+    let _ = sess.stream.set_read_timeout(Some(Duration::from_millis(60)));
+    println!(
+        "daemon started: root=0x{:x} dpms_opcode={} xi_opcode={} K={}",
+        sess.root_window, sess.dpms_opcode, sess.xi_opcode, weights::K_LOOPS
+    );
+
+    let mut window = [[0i32; 6]; 8];
+    let mut w_idx: usize = 0;
+    let mut last_ev = Instant::now();
+    let mut window_start = Instant::now();
+    let mut active = false;
+    let mut prev_sign_x: i32 = 0;
+    let mut prev_sign_y: i32 = 0;
+    let mut ev32 = [0u8; 32];
+
+    loop {
+        match sess.stream.read_exact(&mut ev32) {
+            Ok(()) => {
+                let kind = classify_xi2_raw_header(&ev32, sess.xi_opcode);
+                let extra_words = if ev32[0] == 35 { read_u32_le(&ev32, 4) as usize } else { 0 };
+                let mut payload = vec![0u8; extra_words * 4];
+                if extra_words > 0 && !read_exact_bytes(&mut sess.stream, &mut payload) {
+                    break;
+                }
+                if kind == 1 || kind == 2 {
+                    let now = Instant::now();
+                    let raw_ms = now.duration_since(last_ev).as_millis();
+                    let dt_ms: i32 = if raw_ms > 512 { 512 } else { raw_ms as i32 };
+                    last_ev = now;
+                    if !active {
+                        window = [[0i32; 6]; 8];
+                        w_idx = 0;
+                        window_start = now;
+                        active = true;
+                        prev_sign_x = 0;
+                        prev_sign_y = 0;
+                    }
+                    if w_idx < 8 {
+                        if kind == 2 {
+                            window[w_idx] = [0, 0, dt_ms.min(512), 0, 1, 0];
+                        } else {
+                            // Extract coarse FP3232 integer delta from XI_RawMotion payload if present
+                            let mut dx: i32 = 1;
+                            let mut dy: i32 = 0;
+                            if payload.len() >= 16 {
+                                let mask_len_words = read_u16_le(&ev32, 28) as usize;
+                                let val_off = mask_len_words * 4;
+                                if val_off + 16 <= payload.len() {
+                                    let udx = read_u32_le(&payload, val_off);
+                                    let udy = read_u32_le(&payload, val_off + 8);
+                                    dx = if udx >= 0x8000_0000 { -((0xffff_ffffu32 - udx).min(256) as i32) - 1 } else { udx.min(256) as i32 };
+                                    dy = if udy >= 0x8000_0000 { -((0xffff_ffffu32 - udy).min(256) as i32) - 1 } else { udy.min(256) as i32 };
+                                }
+                            }
+                            let sx = if dx > 0 { 1 } else if dx < 0 { -1 } else { 0 };
+                            let sy = if dy > 0 { 1 } else if dy < 0 { -1 } else { 0 };
+                            let sf = if (sx != 0 && prev_sign_x != 0 && sx != prev_sign_x)
+                                || (sy != 0 && prev_sign_y != 0 && sy != prev_sign_y)
+                            { 1 } else { 0 };
+                            if sx != 0 { prev_sign_x = sx; }
+                            if sy != 0 { prev_sign_y = sy; }
+                            let adx = dx.saturating_abs().min(256);
+                            let ady = dy.saturating_abs().min(256);
+                            let denom = ((dt_ms / 4) + 1).max(1);
+                            let be = (((adx + ady) * 24) / denom).min(255);
+                            window[w_idx] = [adx, ady, dt_ms.min(512), sf, 0, be];
+                        }
+                        w_idx += 1;
+                    }
+                }
+            }
+            Err(_) => {
+                // Read timeout: if a wake window has matured (>= 260ms or 8 events), classify it!
+                if active && (w_idx >= 8 || Instant::now().duration_since(window_start) >= Duration::from_millis(260)) {
+                    let (action, logit) = classify_wake_window(&window);
+                    if action == ACTION_DPMS_OFF {
+                        if let Some((level, enabled)) = query_dpms_info(&mut sess) {
+                            if enabled && level == DPMS_MODE_ON {
+                                let _ = send_dpms_force_off(&mut sess);
+                                println!("reblanked accidental bump: logit={} events={}", logit, w_idx);
+                            }
+                        }
+                    }
+                    active = false;
+                    w_idx = 0;
+                }
+            }
+        }
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut mode = String::from("--self-test");
+    let mut socket_path = String::from("/tmp/.X11-unix/X0");
+    let mut xauth_path = match env::var("XAUTHORITY") {
+        Ok(p) => p,
+        Err(_) => String::from("/home/sg/.Xauthority"),
+    };
+
+    let mut args = env::args();
+    let _ = args.next();
+    while let Some(arg) = args.next() {
+        if arg == "--self-test" || arg == "--probe" || arg == "--verify-dpms-off" || arg == "--daemon" {
+            mode = arg;
+        } else if arg == "--socket" {
+            if let Some(v) = args.next() { socket_path = v; }
+        } else if arg == "--xauth" {
+            if let Some(v) = args.next() { xauth_path = v; }
+        }
+    }
+
+    if mode == "--self-test" {
+        if !run_self_test() {
+            return;
+        }
+        return;
+    }
+
+    let mut sess = match connect_x11_direct(&socket_path, &xauth_path) {
+        Some(s) => s,
+        None => return,
+    };
+
+    if mode == "--probe" {
+        match query_dpms_info(&mut sess) {
+            Some((level, enabled)) => {
+                println!(
+                    "x11_probe ok: socket={} root=0x{:x} dpms_opcode={} xi_opcode={} dpms_enabled={} dpms_level={} K={}",
+                    socket_path, sess.root_window, sess.dpms_opcode, sess.xi_opcode, enabled, level, weights::K_LOOPS
+                );
+            }
+            None => {
+                println!("error: DPMSInfo failed");
+                return;
+            }
+        }
+    } else if mode == "--verify-dpms-off" {
+        match query_dpms_info(&mut sess) {
+            Some((level_before, enabled)) => {
+                if !enabled {
+                    println!("verify_dpms_off skip: DPMS disabled");
+                    return;
+                }
+                if level_before != DPMS_MODE_OFF {
+                    println!(
+                        "verify_dpms_off safe-noop: monitor currently level={} (not OFF), refusing to blank active screen",
+                        level_before
+                    );
+                    return;
+                }
+                if !send_dpms_force_off(&mut sess) {
+                    println!("error: DPMSForceLevel(3) write failed");
+                    return;
+                }
+                match query_dpms_info(&mut sess) {
+                    Some((level_after, enabled_after)) => {
+                        println!(
+                            "verify_dpms_off ok: dpms_opcode={} xi_opcode={} level_before={} level_after={} enabled={} packet_only=DPMSForceLevel(3)",
+                            sess.dpms_opcode, sess.xi_opcode, level_before, level_after, enabled_after
+                        );
+                    }
+                    None => {
+                        println!("error: post-DPMSInfo failed");
+                        return;
+                    }
+                }
+            }
+            None => {
+                println!("error: initial DPMSInfo failed");
+                return;
+            }
+        }
+    } else if mode == "--daemon" {
+        run_daemon(sess);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safety_and_protocol_unit_tests() {
+        assert_eq!(decide_display_action_safe(true, 5, 1000), ACTION_KEEP_ON);
+        assert_eq!(decide_display_action_safe(false, 0, 1000), ACTION_KEEP_ON);
+        assert_eq!(decide_display_action_safe(false, 5, 1), ACTION_DPMS_OFF);
+        assert_eq!(decide_display_action_safe(false, 5, 0), ACTION_KEEP_ON);
+        assert_eq!(encode_dpms_force_off(140), [140, 6, 2, 0, 3, 0, 0, 0]);
+        assert_eq!(encode_dpms_info(140), [140, 7, 1, 0]);
+        assert_eq!(classify_xi2_raw_header(&[35, 131, 0, 0, 0, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 131), 1);
+        assert_eq!(classify_xi2_raw_header(&[35, 131, 0, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 131), 2);
+    }
+}

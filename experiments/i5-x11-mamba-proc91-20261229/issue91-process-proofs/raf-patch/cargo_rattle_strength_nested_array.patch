@@ -1,0 +1,47 @@
+# Root-cause fix for Preview 4 `cargo-rattle strength` RecursionError on nested fixed-size arrays
+# (e.g. `[[i32; 6]; 8]`) discovered while proving `i5_x11_mamba_display`.
+#
+# Bug: In `cargo_rattle.py:14545`, `re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+?)(?:;\s*\w+)?\])$", kind)`
+# uses `[^;]+?`, which fails to match nested array types like `[[i32; 6]; 8]` because the inner
+# `[i32; 6]` contains a `;`. Execution then falls through to `self.facts("x", kind, value)` (line 14549),
+# which falls through back to `self.term(kind, value)` (line 14523), causing infinite mutual recursion
+# (`RecursionError: maximum recursion depth exceeded`).
+#
+# Fix:
+#   1. Split `[T; N]` at the top-level `;` (respecting nested `[...]`, `<...>`, `(...)`) so nested
+#      fixed-size arrays like `[[i32; 6]; 8]` are cleanly parsed as element type `[i32; 6]`.
+#   2. Never recurse from `term()` back into `facts()` on an unparsed fallback type; raise `_StNoValues(kind)`.
+
+--- a/rattle/tools/cargo_rattle/strength.py
++++ b/rattle/tools/cargo_rattle/strength.py
+@@ -14542,10 +14542,27 @@ class _StTypes:
+         option = re.match(r"^Option\s*<(.+)>$", kind)
+         if option:
+             return "None" if value == ("None",) else "(Some %s)" % self.term(option.group(1), value[1])
+-        listed = re.match(r"^(?:Vec\s*<(.+)>|\[([^;]+?)(?:;\s*\w+)?\])$", kind)
+-        if listed:
+-            each = listed.group(1) or listed.group(2)
++        each = None
++        vec_m = re.match(r"^Vec\s*<(.+)>$", kind)
++        if vec_m:
++            each = vec_m.group(1).strip()
++        elif kind.startswith("[") and kind.endswith("]"):
++            inner = kind[1:-1]
++            depth = 0
++            split_at = -1
++            for idx, ch in enumerate(inner):
++                if ch in "[<(":
++                    depth += 1
++                elif ch in "]>)":
++                    depth -= 1
++                elif ch == ";" and depth == 0:
++                    split_at = idx
++            each = (inner[:split_at] if split_at >= 0 else inner).strip()
++        if each is not None:
+             return "(%s[])" % "".join("%s ∷ " % self.term(each, v) for v in value) if value else "[]"
++        if kind not in self.structs and not kind.startswith("("):
++            raise _StNoValues(kind)
+         facts = self.facts("x", kind, value)
+         if len(facts) == 1 and facts[0][0] == "x":
+             return facts[0][1]
+         raise _StNoValues(kind)

@@ -1,0 +1,195 @@
+-- Issue #91 / RFC #1125: Formal Linux Process-Family Syscall Model in AnTT
+-- Aligned with x86-model (Fork.antt, Execve/Call.antt, Wait.antt) and RattleLinux.Calls.
+-- Zero axioms, zero holes.
+
+from std.Bool use Bool, false, true, not, ◌&&◌, ◌||◌, cond
+from std.Nat use ℕ, zero, suc
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- Linux x86_64 syscall numbers touched by std::process::spawn (both vetted & left_out).
+pub data ProcessSysno : Type 0 where
+  sys_read : ProcessSysno                  -- 0   (already vetted in Calls.antt)
+  sys_write : ProcessSysno                 -- 1   (already vetted in Calls.antt)
+  sys_rt_sigaction : ProcessSysno          -- 13  (left_out: needed to reset SIGPIPE to SIG_DFL)
+  sys_rt_sigprocmask_setmask : ProcessSysno -- 14 (left_out how=SIG_SETMASK=2; only SIG_BLOCK vetted)
+  sys_dup2 : ProcessSysno                  -- 33  (already vetted)
+  sys_fork : ProcessSysno                  -- 57  (left_out: x86-model Fork.antt)
+  sys_execve : ProcessSysno                -- 59  (left_out: x86-model Execve/Call.antt)
+  sys_wait4 : ProcessSysno                 -- 61  (left_out: x86-model Wait.antt)
+  sys_fcntl_setfd : ProcessSysno           -- 72  (already vetted)
+  sys_chdir : ProcessSysno                 -- 80  (already vetted)
+  sys_exit_group : ProcessSysno            -- 231 (already vetted; exit_group_at_once in spawn)
+  sys_pipe2 : ProcessSysno                 -- 293 (already vetted with O_CLOEXEC)
+  sys_close_range_cloexec : ProcessSysno   -- 436 (already vetted)
+  sys_abort_signal : ProcessSysno          -- ud2 / SIGILL (fixed fail() path when error pipe write fails)
+
+abbrev pub sysno_num : ProcessSysno → ℕ
+sysno_num sys_read = 0
+sysno_num sys_write = 1
+sysno_num sys_rt_sigaction = 13
+sysno_num sys_rt_sigprocmask_setmask = 14
+sysno_num sys_dup2 = 33
+sysno_num sys_fork = 57
+sysno_num sys_execve = 59
+sysno_num sys_wait4 = 61
+sysno_num sys_fcntl_setfd = 72
+sysno_num sys_chdir = 80
+sysno_num sys_exit_group = 231
+sysno_num sys_pipe2 = 293
+sysno_num sys_close_range_cloexec = 436
+sysno_num sys_abort_signal = 6
+
+-- Whether a syscall is async-signal-safe and permitted in Phase 1 (fork -> execve child).
+abbrev pub allowed_in_phase1_child : ProcessSysno → Bool
+allowed_in_phase1_child sys_read = false
+allowed_in_phase1_child sys_write = true
+allowed_in_phase1_child sys_rt_sigaction = true
+allowed_in_phase1_child sys_rt_sigprocmask_setmask = true
+allowed_in_phase1_child sys_dup2 = true
+allowed_in_phase1_child sys_fork = false
+allowed_in_phase1_child sys_execve = true
+allowed_in_phase1_child sys_wait4 = false
+allowed_in_phase1_child sys_fcntl_setfd = true
+allowed_in_phase1_child sys_chdir = true
+allowed_in_phase1_child sys_exit_group = true
+allowed_in_phase1_child sys_pipe2 = false
+allowed_in_phase1_child sys_close_range_cloexec = true
+allowed_in_phase1_child sys_abort_signal = true
+
+-- Natural-number equality and ordering on ℕ (total, computable, zero axioms).
+abbrev pub nat_eq : ℕ → ℕ → Bool
+nat_eq zero zero = true
+nat_eq zero (suc _) = false
+nat_eq (suc _) zero = false
+nat_eq (suc a) (suc b) = nat_eq a b
+
+abbrev pub nat_ge3 : ℕ → Bool
+nat_ge3 zero = false
+nat_ge3 (suc zero) = false
+nat_ge3 (suc (suc zero)) = false
+nat_ge3 (suc (suc (suc _))) = true
+
+abbrev pub nat_lt : ℕ → ℕ → Bool
+nat_lt _ zero = false
+nat_lt zero (suc _) = true
+nat_lt (suc a) (suc b) = nat_lt a b
+
+-- File descriptor entry: closed, or open with (description_id, cloexec_flag).
+pub data FdEntry : Type 0 where
+  fd_closed : FdEntry
+  fd_open : ℕ → Bool → FdEntry
+
+abbrev pub FdTable : Type 0
+FdTable = ℕ → FdEntry
+
+abbrev pub clear_cloexec : FdEntry → FdEntry
+clear_cloexec fd_closed = fd_closed
+clear_cloexec (fd_open id _) = fd_open id false
+
+abbrev pub set_cloexec : FdEntry → FdEntry
+set_cloexec fd_closed = fd_closed
+set_cloexec (fd_open id _) = fd_open id true
+
+abbrev pub execve_filter_entry : FdEntry → FdEntry
+execve_filter_entry fd_closed = fd_closed
+execve_filter_entry (fd_open id true) = fd_closed
+execve_filter_entry (fd_open id false) = fd_open id false
+
+-- dup2(from_fd, to_fd): copies description of from_fd to to_fd with cloexec=false.
+abbrev pub step_dup2 : FdTable → ℕ → ℕ → FdTable
+step_dup2 tbl from_fd to_fd q =
+  cond (nat_eq q to_fd) (clear_cloexec (tbl from_fd)) (tbl q)
+
+-- Sequence of the three standard-stream bindings in spawn.rt::run_child:
+-- dup2(s0, 0), then dup2(s1, 1), then dup2(s2, 2).
+abbrev pub run_dup2_streams : FdTable → ℕ → ℕ → ℕ → FdTable
+run_dup2_streams tbl s0 s1 s2 =
+  step_dup2 (step_dup2 (step_dup2 tbl s0 0) s1 1) s2 2
+
+-- close_range(3, UINT_MAX, CLOSE_RANGE_CLOEXEC): marks every open fd >= 3 as cloexec=true.
+abbrev pub step_close_range_3_inf : FdTable → FdTable
+step_close_range_3_inf tbl fd =
+  cond (nat_ge3 fd) (set_cloexec (tbl fd)) (tbl fd)
+
+-- Old buggy fallback in spawn.rt: only loops fd < limit (e.g. 4096) when close_range fails.
+abbrev pub step_close_range_bounded : ℕ → FdTable → FdTable
+step_close_range_bounded limit tbl fd =
+  cond (nat_ge3 fd && nat_lt fd limit) (set_cloexec (tbl fd)) (tbl fd)
+
+-- Kernel execve descriptor filter (matches x86-model Execve/Call.antt `State-handsOn`):
+-- every descriptor marked cloexec=true is closed atomically on successful execve.
+abbrev pub post_execve_fds : FdTable → FdTable
+post_execve_fds tbl fd = execve_filter_entry (tbl fd)
+
+-- Error-pipe observation read by parent after closing its write end.
+pub data PipeObs : Type 0 where
+  pipe_eof : PipeObs
+  pipe_errno : ℕ → PipeObs
+
+-- wait4(pid, 0) status observation (WUNTRACED not set, matching spawn.rt::wait_for).
+pub data WaitObs : Type 0 where
+  ws_exited : ℕ → WaitObs
+  ws_signaled : ℕ → WaitObs
+
+-- Policy for spawn.rt::fail() when writing the 4-byte errno to the error pipe fails.
+pub data FailPolicy : Type 0 where
+  policy_fixed_signal_death : FailPolicy   -- PR #1125 fix: abort/SIGILL/SIGKILL on write error
+  policy_old_exit127 : FailPolicy          -- Old buggy spawn.rt: unconditionally exit_group(127)
+
+-- Complete enumeration of Phase-1 -> Phase-2 child lifecycle outcomes under a FailPolicy.
+pub data ChildTrace : Type 0 where
+  tr_exec_ok_exited : ℕ → ChildTrace        -- execve succeeded; new program exited(code)
+  tr_exec_ok_signaled : ℕ → ChildTrace      -- execve succeeded; new program killed by signal s
+  tr_pre_exec_signaled : ℕ → ChildTrace     -- child killed by external signal s before execve
+  tr_exec_fail_pipe_ok : ℕ → ChildTrace     -- execve failed(e); fail() wrote 4B errno, exited(127)
+  tr_exec_fail_pipe_broken : ℕ → ChildTrace -- execve failed(e); fail() write to pipe failed!
+
+abbrev pub trace_exec_succeeded : ChildTrace → Bool
+trace_exec_succeeded (tr_exec_ok_exited _) = true
+trace_exec_succeeded (tr_exec_ok_signaled _) = true
+trace_exec_succeeded (tr_pre_exec_signaled _) = false
+trace_exec_succeeded (tr_exec_fail_pipe_ok _) = false
+trace_exec_succeeded (tr_exec_fail_pipe_broken _) = false
+
+abbrev pub trace_pipe_obs : ChildTrace → PipeObs
+trace_pipe_obs (tr_exec_ok_exited _) = pipe_eof
+trace_pipe_obs (tr_exec_ok_signaled _) = pipe_eof
+trace_pipe_obs (tr_pre_exec_signaled _) = pipe_eof
+trace_pipe_obs (tr_exec_fail_pipe_ok e) = pipe_errno e
+trace_pipe_obs (tr_exec_fail_pipe_broken _) = pipe_eof
+
+abbrev pub trace_wait_obs : FailPolicy → ChildTrace → WaitObs
+trace_wait_obs _ (tr_exec_ok_exited code) = ws_exited code
+trace_wait_obs _ (tr_exec_ok_signaled sig) = ws_signaled sig
+trace_wait_obs _ (tr_pre_exec_signaled sig) = ws_signaled sig
+trace_wait_obs _ (tr_exec_fail_pipe_ok _) = ws_exited 127
+trace_wait_obs policy_fixed_signal_death (tr_exec_fail_pipe_broken _) = ws_signaled 4  -- SIGILL (ud2/abort)
+trace_wait_obs policy_old_exit127 (tr_exec_fail_pipe_broken _) = ws_exited 127         -- BUG!
+
+-- Parent spawn result + reap state after reading error pipe.
+pub record ParentSpawnState : Type 0 where
+  pub returned_ok : Bool
+  pub child_reaped : Bool
+
+-- Models spawn.rt::start() lines 371-378: on Some(errno), parent calls wait_for(pid, 0) and returns Err.
+abbrev pub parent_handle_pipe : PipeObs → ParentSpawnState
+parent_handle_pipe pipe_eof = record { returned_ok = true; child_reaped = false }
+parent_handle_pipe (pipe_errno _) = record { returned_ok = false; child_reaped = true }
+
+-- Explicit Phase-2 (post-execve) Linux isolation assumptions (RFC #1125):
+-- A child process after execve has a separate address space (copy-on-write severed),
+-- so it cannot mutate parent private RAM unless ptrace, /proc/PID/mem, or a shared writable
+-- mapping (MAP_SHARED) is used.
+pub record IsolationAssumptions : Type 0 where
+  pub no_ptrace : Bool
+  pub no_proc_pid_mem : Bool
+  pub no_shared_writable_mmap : Bool
+
+abbrev pub is_isolated : IsolationAssumptions → Bool
+is_isolated a = a.no_ptrace && a.no_proc_pid_mem && a.no_shared_writable_mmap
+
+-- Abstract parent private memory state (snapshot tag) stepped across a post-execve child action.
+abbrev pub parent_mem_after_child : IsolationAssumptions → ℕ → ℕ → ℕ
+parent_mem_after_child a parent_mem child_mutation =
+  cond (is_isolated a) parent_mem child_mutation

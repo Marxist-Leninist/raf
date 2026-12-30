@@ -1,0 +1,12 @@
+{
+  "name": "process_contract_91",
+  "version": "0.1.0",
+  "crates": {
+    "process_contract_91": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

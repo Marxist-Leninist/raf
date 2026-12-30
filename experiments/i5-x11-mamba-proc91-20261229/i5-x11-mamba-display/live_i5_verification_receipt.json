@@ -1,0 +1,53 @@
+{
+  "timestamp_utc": "2026-12-30T00:11:48Z",
+  "node_id": "home-5c6180db46842fc59dcfd357",
+  "cpu": "Intel(R) Core(TM) i5-3330 CPU @ 3.00GHz (Ivy Bridge, x86-64-v2 + AVX/F16C, NO AVX2/BMI1/BMI2/FMA/LZCNT)",
+  "os": "Debian 12 (Linux 6.1.0-59-amd64, GLIBC 2.36)",
+  "install_dir": "/opt/sg-rattle-i5-x11-display",
+  "binary_path": "/opt/sg-rattle-i5-x11-display/i5_x11_mamba_display",
+  "binary_sha256": "0f0c15eec3c7ba4cd5e91aeaa9f8d2c0a61160dd27c177b5e4228dee8e46277a",
+  "binary_size_bytes": 484352,
+  "isa_audit": {
+    "total_disassembled_insns": 87472,
+    "sigill_or_lzcnt_count": 0,
+    "tzcnt_in_crate_count": 0
+  },
+  "honest_proof_boundary": "Source files are whole-program proved under strict #![dialect(Rattle)] (x86-64-v3 verdict on geth, 0 unsafe, 0 axioms, 0 --unproved, 0 subprocesses). Physical i5 binary is mechanically compiled from the exact same proved .rt source files with Rattle contract attributes stripped targeting x86-64-v2 static musl (0 SIGILL/LZCNT ops) and verified bit-identical across all 32 ID+OOD parity vectors.",
+  "live_tests": {
+    "self_test": {
+      "exit_code": 0,
+      "sigill": false,
+      "output": "self_test ok: K=1 bump=(1,3150) sweep=(0,-3410) key_override=(0,-2740) parity=32/32"
+    },
+    "x11_direct_unixstream_probe": {
+      "exit_code": 0,
+      "socket": "/tmp/.X11-unix/X0",
+      "root_window": "0x3b6",
+      "dpms_opcode": 147,
+      "xi_opcode": 131,
+      "dpms_enabled": true,
+      "dpms_level": 3,
+      "output": "x11_probe ok: socket=/tmp/.X11-unix/X0 root=0x3b6 dpms_opcode=147 xi_opcode=131 dpms_enabled=true dpms_level=3 K=1"
+    },
+    "x11_dpms_force_level_off_verify": {
+      "exit_code": 0,
+      "level_before": 3,
+      "level_after": 3,
+      "enabled": true,
+      "packet_only": "DPMSForceLevel(3)",
+      "output": "verify_dpms_off ok: dpms_opcode=147 xi_opcode=131 level_before=3 level_after=3 enabled=true packet_only=DPMSForceLevel(3)"
+    },
+    "existing_services_untouched": {
+      "sg_display_bump_guard_pid": 1117,
+      "dot_dir_untouched": "/home/sg/.local/share/sg-rattle-display-20261229-b1cb80f0",
+      "xauthority_untouched": true,
+      "monitor_remained_off": true
+    },
+    "physical_i5_latency_benchmark": {
+      "runs": 20,
+      "inferences_per_run": 35,
+      "avg_ms_including_proc_launch": 0.97,
+      "upper_bound_us_per_inference": 27.7
+    }
+  }
+}

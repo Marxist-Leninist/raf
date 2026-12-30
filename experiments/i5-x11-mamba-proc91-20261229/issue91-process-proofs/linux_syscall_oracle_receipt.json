@@ -1,0 +1,89 @@
+{
+  "kernel": "6.8.0-107-generic",
+  "passed": 10,
+  "failed": 0,
+  "cases": {
+    "1_fork_execve_wait4_exit0": {
+      "ok": true,
+      "ms": 5.0,
+      "detail": {
+        "pipe_bytes": 0,
+        "exited": true,
+        "exit_code": 0,
+        "zombie": false
+      }
+    },
+    "2_fork_execve_nonzero_exit": {
+      "ok": true,
+      "ms": 5.9,
+      "detail": {
+        "pipe_bytes": 0,
+        "exit_code": 42
+      }
+    },
+    "3_enoent_error_pipe_zero_zombies": {
+      "ok": true,
+      "ms": 4.1,
+      "detail": {
+        "errno": 2,
+        "errno_name": "ENOENT",
+        "reaped_zero_zombies": true
+      }
+    },
+    "4_shebang_interpreter_argv_rewrite": {
+      "ok": true,
+      "ms": 7.1,
+      "detail": {
+        "shebang_stdout": "/mnt/geth-vol1/agy-rattle-i5-mamba-proc91-20261229/tmp/oracle_shebang.sh|arg_rattle91"
+      }
+    },
+    "5_fd_cloexec_leak_test_high_fd": {
+      "ok": true,
+      "ms": 8.7,
+      "detail": {
+        "tested_high_fd": 512,
+        "close_range_result": "CLOSED"
+      }
+    },
+    "6_echild_double_wait": {
+      "ok": true,
+      "ms": 3.0,
+      "detail": {
+        "second_wait_errno": "ECHILD"
+      }
+    },
+    "7_pre_exec_vs_post_exec_sigkill": {
+      "ok": true,
+      "ms": 6.8,
+      "detail": {
+        "pre_exec_eof_and_sigkill": true,
+        "post_exec_eof_and_sigkill": true,
+        "confirms_pr1125_disjunction": true
+      }
+    },
+    "8_wnohang_and_wuntraced_excluded": {
+      "ok": true,
+      "ms": 256.4,
+      "detail": {
+        "wnohang_running_returns_0": true,
+        "sigstop_ignored_without_wuntraced": true
+      }
+    },
+    "9_child_writes_inherited_pipe": {
+      "ok": true,
+      "ms": 8.9,
+      "detail": {
+        "stdout": "rattle-proc91-pipe-ok"
+      }
+    },
+    "10_fail_damaged_pipe_signal_death_fix": {
+      "ok": true,
+      "ms": 7.3,
+      "detail": {
+        "old_bug_reproduced_eof_exited_127": true,
+        "fixed_fail_eof_signaled_not_exited": true,
+        "fixed_termsig": 9
+      }
+    }
+  }
+}

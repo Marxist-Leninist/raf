@@ -1,0 +1,172 @@
+//! Issue #91 / RFC #1125 Pure-Rattle Process-Launch Contract Proof Crate.
+//! Zero unsafe, zero axioms, zero --unproved, proved whole-program by `cargo-rattle prove`.
+//! ALL 8 public functions have tight biconditional/exact contracts (`8 fixed, 0 loose, 0 open`).
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_elem? };
+
+#[total]
+pub fn wstatus_is_exited(wstatus: u32) -> bool
+    ensures exited_iff { (result ≡ true) ↔ ((wstatus % 128) ≡ 0) }
+{
+    (wstatus % 128) == 0
+}
+
+#[total]
+pub fn wstatus_exit_code(wstatus: u32) -> u8
+    ensures code_exact { result ≡ (wstatus / 256) % 256 }
+{
+    ((wstatus / 256) % 256) as u8
+}
+
+#[total]
+pub fn wstatus_term_signal(wstatus: u32) -> u8
+    ensures sig_exact { result ≡ wstatus % 128 }
+{
+    (wstatus % 128) as u8
+}
+
+pub const NO_STREAM: u32 = 0xffff_ffff;
+
+#[total]
+pub fn fd_is_above_two_or_none(fd: u32) -> bool
+    ensures above_two_iff { (result ≡ true) ↔ ((fd ≡ 4294967295) ⊎ (3 ≤ fd)) }
+{
+    fd == NO_STREAM || fd >= 3
+}
+
+#[total]
+pub fn plan_streams_non_clobbering(s0: u32, s1: u32, s2: u32, err_fd: u32) -> bool
+    ensures non_clobber_iff {
+        (result ≡ true) ↔
+            ((3 ≤ err_fd) ×
+             ((s0 ≡ 4294967295) ⊎ (3 ≤ s0)) ×
+             ((s1 ≡ 4294967295) ⊎ (3 ≤ s1)) ×
+             ((s2 ≡ 4294967295) ⊎ (3 ≤ s2)))
+    }
+{
+    err_fd >= 3
+        && fd_is_above_two_or_none(s0)
+        && fd_is_above_two_or_none(s1)
+        && fd_is_above_two_or_none(s2)
+}
+
+pub const OUTCOME_EXEC_SUCCEEDED_EXITED: u8 = 0;
+pub const OUTCOME_EXEC_OR_PRE_SIGNALED: u8 = 1;
+pub const OUTCOME_EXEC_FAILED_ERRNO: u8 = 2;
+pub const OUTCOME_PROTOCOL_INVALID: u8 = 3;
+
+#[total]
+pub fn classify_spawn_observation(pipe_len: u8, wstatus: u32) -> u8
+    ensures bounded { result ≤ 3 }
+    ensures exec_ok_iff { (result ≡ 0) ↔ ((pipe_len ≡ 0) × ((wstatus % 128) ≡ 0)) }
+    ensures signaled_iff { (result ≡ 1) ↔ ((pipe_len ≡ 0) × (0 < (wstatus % 128)) × ((wstatus % 128) < 127)) }
+    ensures failed_iff { (result ≡ 2) ↔ (pipe_len ≡ 4) }
+{
+    if pipe_len == 4 {
+        OUTCOME_EXEC_FAILED_ERRNO
+    } else if pipe_len == 0 {
+        let sig = wstatus % 128;
+        if sig == 0 {
+            OUTCOME_EXEC_SUCCEEDED_EXITED
+        } else if sig < 127 {
+            OUTCOME_EXEC_OR_PRE_SIGNALED
+        } else {
+            OUTCOME_PROTOCOL_INVALID
+        }
+    } else {
+        OUTCOME_PROTOCOL_INVALID
+    }
+}
+
+#[total]
+pub fn is_nul_free(bytes: &[u8]) -> bool
+    ensures nul_free_iff {
+        (result ≡ true) ↔ ((j : ℕ) → j < length bytes.now → get_elem? bytes.now j ≢ Some 0)
+    }
+{
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+pub fn is_valid_env_key(key: &[u8]) -> bool
+    ensures valid_key_iff {
+        (result ≡ true) ↔
+            ((0 < length key.now) ×
+             ((j : ℕ) → j < length key.now →
+                (get_elem? key.now j ≢ Some 0) × (get_elem? key.now j ≢ Some 61)))
+    }
+{
+    if key.len() == 0 {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < key.len() {
+        if key[i] == 0 || key[i] == 61 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[unconfined]
+fn main() {
+    let ok_plan = plan_streams_non_clobbering(3, 4, NO_STREAM, 5);
+    let bad_plan = plan_streams_non_clobbering(3, 0, NO_STREAM, 5);
+    let o_ok = classify_spawn_observation(0, 42u32 * 256u32);
+    let o_sig = classify_spawn_observation(0, 9u32);
+    let o_err = classify_spawn_observation(4, 127u32 * 256u32);
+    let o_short = classify_spawn_observation(2, 127u32 * 256u32);
+    let k_ok = is_valid_env_key(b"PATH");
+    let k_bad = is_valid_env_key(b"BAD=KEY");
+    let p_ok = is_nul_free(b"/bin/true");
+    let p_bad = is_nul_free(b"/bin\0true");
+    println!(
+        "process_contract_91 ok: plan=({},{}) outcomes=({},{},{},{}) key=({},{}) path=({},{}) exit42={}",
+        ok_plan,
+        bad_plan,
+        o_ok,
+        o_sig,
+        o_err,
+        o_short,
+        k_ok,
+        k_bad,
+        p_ok,
+        p_bad,
+        wstatus_exit_code(42u32 * 256u32)
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verifies_above_two_and_outcomes() {
+        assert!(plan_streams_non_clobbering(3, 4, 5, 6));
+        assert!(plan_streams_non_clobbering(NO_STREAM, NO_STREAM, NO_STREAM, 3));
+        assert!(!plan_streams_non_clobbering(0, 4, 5, 6));
+        assert!(!plan_streams_non_clobbering(3, 4, 5, 2));
+        assert_eq!(classify_spawn_observation(0, 0), OUTCOME_EXEC_SUCCEEDED_EXITED);
+        assert_eq!(classify_spawn_observation(0, 42 * 256), OUTCOME_EXEC_SUCCEEDED_EXITED);
+        assert_eq!(wstatus_exit_code(42 * 256), 42);
+        assert_eq!(classify_spawn_observation(0, 9), OUTCOME_EXEC_OR_PRE_SIGNALED);
+        assert_eq!(wstatus_term_signal(9), 9);
+        assert_eq!(classify_spawn_observation(4, 127 * 256), OUTCOME_EXEC_FAILED_ERRNO);
+        assert_eq!(classify_spawn_observation(1, 127 * 256), OUTCOME_PROTOCOL_INVALID);
+        assert!(is_nul_free(b"/usr/bin/env"));
+        assert!(!is_nul_free(b"a\0b"));
+        assert!(is_valid_env_key(b"DISPLAY"));
+        assert!(!is_valid_env_key(b""));
+        assert!(!is_valid_env_key(b"A=B"));
+    }
+}

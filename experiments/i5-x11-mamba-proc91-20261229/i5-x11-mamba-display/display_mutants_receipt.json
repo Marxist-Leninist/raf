@@ -1,0 +1,36 @@
+{
+  "mutants_tested": 5,
+  "mutants_rejected": 5,
+  "cases": {
+    "mutant1_allow_sleep_action_2": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Returning action=2 (sleep/suspend) violates display_only_bound (result <= 1)!",
+      "diagnostic": "error: `model-decide_display_action_safe` has goals that its tactic doesn't prove"
+    },
+    "mutant2_drop_non_motion_override": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Dropping keyboard/click/scroll override violates non_motion_forces_keep_on!",
+      "diagnostic": "error: `model-decide_display_action_safe` has goals that its tactic doesn't prove"
+    },
+    "mutant3_wrong_dpms_level_suspend": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Changing DPMS level 3 (Off) to 2 (Suspend) violates exact_dpms_force_off_pkt!",
+      "diagnostic": "error: `x11_proto-encode_dpms_force_off` has goals that its tactic doesn't prove"
+    },
+    "mutant4_wrong_dpms_minor_opcode": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Changing minor opcode 6 (DPMSForceLevel) to 5 (DPMSDisable) violates exact_dpms_force_off_pkt!",
+      "diagnostic": "error: `x11_proto-encode_dpms_force_off` has goals that its tactic doesn't prove"
+    },
+    "mutant5_break_xi2_classifier_bound": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Returning 3 from classify_xi2_raw_header violates result <= 2!",
+      "diagnostic": "error: `x11_proto-classify_xi2_raw_header` has goals that its tactic doesn't prove"
+    }
+  }
+}

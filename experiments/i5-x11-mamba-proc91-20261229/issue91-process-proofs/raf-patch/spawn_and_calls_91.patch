@@ -1,0 +1,43 @@
+diff --git a/rattle/library/std/src/process/spawn.rt b/rattle/library/std/src/process/spawn.rt
+index 98cd6b4dd..15e9b0e87 100644
+--- a/rattle/library/std/src/process/spawn.rt
++++ b/rattle/library/std/src/process/spawn.rt
+@@ -484,7 +484,19 @@ pub(crate) fn wait_for(pid: i32, options: u32) -> io::Result<Option<i32>> {
+ #[unconfined]
+ fn fail(plan: &Plan, number: isize) -> ! {
+     let bytes = (-number as u32).to_le_bytes();
+-    linux::write(plan.errors, &bytes);
++    let mut written = 0usize;
++    while written < 4 {
++        let n = linux::write(plan.errors, bytes.split_at(written).1);
++        if n == EINTR {
++            continue;
++        }
++        if n <= 0 {
++            // PR #1125 / Issue #91 soundness fix: terminate by signal on error-pipe
++            // write failure so wait4 never reports WIFEXITED(127) alongside EOF.
++            crate::intrinsics::abort();
++        }
++        written += n as usize;
++    }
+     unproved::exit_group_at_once(127);
+     crate::intrinsics::abort()
+ }
+@@ -530,12 +542,11 @@ fn run_child(plan: &Plan) -> ! {
+ 
+     // Every descriptor above 2 closes on `execve`: the ends of the pipes that the parent made, and any that another
+     // thread of the parent had open without `O_CLOEXEC`.
+-    if linux::close_range_cloexec(3, 0xffff_ffff, CLOSE_RANGE_CLOEXEC) < 0 {
+-        let mut fd = 3;
+-        while fd < 4096 {
+-            linux::fcntl_setfd(fd, F_SETFD, 1);
+-            fd += 1;
+-        }
++    // PR #1125 / Issue #91 soundness fix: fail closed if close_range_cloexec fails,
++    // rather than stopping at fd < 4096 and silently leaking descriptors >= 4096.
++    let cr = linux::close_range_cloexec(3, 0xffff_ffff, CLOSE_RANGE_CLOEXEC);
++    if cr < 0 {
++        fail(plan, cr);
+     }
+ 
+     // The files that `execvp` would try, in its order. It goes on after a missing file, a path that is not a

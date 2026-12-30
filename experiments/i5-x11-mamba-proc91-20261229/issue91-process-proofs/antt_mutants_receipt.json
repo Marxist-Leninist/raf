@@ -1,0 +1,30 @@
+{
+  "mutants_tested": 4,
+  "mutants_rejected": 4,
+  "cases": {
+    "mutant1_old_exit127_breaks_airtight_theorem": {
+      "rejected": true,
+      "exit_code": 1,
+      "why": "Old buggy spawn.rt::fail() exits 127 on pipe write failure; EOF+exited(127) no longer implies execve succeeded!",
+      "diagnostic": "/mnt/geth-vol1/agy-rattle-i5-mamba-proc91-20261229/tmp/antt_mutants/mutant1_old_exit127_breaks_airtight_theorem/src/TwoPhaseRefinement.antt:158:110: TypeMismatch: in `airtight_eof_exited_implies_exec_succeeded`: as printed, the two types fi"
+    },
+    "mutant2_drop_above_two_stdout_clobber": {
+      "rejected": true,
+      "exit_code": 1,
+      "why": "Without above_two (s1 >= 3), dup2(s0, 0) can clobber s1 when s1 == 0!",
+      "diagnostic": "/mnt/geth-vol1/agy-rattle-i5-mamba-proc91-20261229/tmp/antt_mutants/mutant2_drop_above_two_stdout_clobber/src/TwoPhaseRefinement.antt:105:75: TypeMismatch: in `above_two_binds_stdout`: computed as far as they go, the two types are `Path Boo"
+    },
+    "mutant3_bounded_4096_fallback_leaks_fd": {
+      "rejected": true,
+      "exit_code": 1,
+      "why": "The old <4096 fallback fails to mark fd >= 4096 with FD_CLOEXEC, leaking descriptors across execve!",
+      "diagnostic": "/mnt/geth-vol1/agy-rattle-i5-mamba-proc91-20261229/tmp/antt_mutants/mutant3_bounded_4096_fallback_leaks_fd/src/TwoPhaseRefinement.antt:135:3: TypeMismatch: in `close_range_zero_fd_leak`: as printed, the two types differ only where one has `"
+    },
+    "mutant4_drop_ptrace_isolation_assumption": {
+      "rejected": true,
+      "exit_code": 1,
+      "why": "Without the explicit no_ptrace assumption, Phase-2 parent memory isolation does NOT hold!",
+      "diagnostic": "/mnt/geth-vol1/agy-rattle-i5-mamba-proc91-20261229/tmp/antt_mutants/mutant4_drop_ptrace_isolation_assumption/src/TwoPhaseRefinement.antt:232:6: TypeMismatch: in `phase2_parent_memory_isolation`: as printed, the two types differ only where o"
+    }
+  }
+}

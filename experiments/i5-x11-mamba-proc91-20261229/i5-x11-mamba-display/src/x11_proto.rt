@@ -1,0 +1,306 @@
+//! Pure-Rattle X11 Wire Protocol & Xauthority Parser (Zero Subprocesses, Zero Unsafe).
+//! Speaks directly over already-proved `std::os::unix::net::UnixStream` (`/tmp/.X11-unix/X0`):
+//!   - Parses `/home/sg/.Xauthority` MIT-MAGIC-COOKIE-1 (16-byte cookie, never logged).
+//!   - Encodes X11 Connection Setup request (little-endian, v11.0, MIT-MAGIC-COOKIE-1).
+//!   - Encodes `QueryExtension` for `"DPMS"` and `"XInputExtension"`.
+//!   - Encodes `DPMSInfo` (minor opcode 7) and parses its 32-byte reply (`power_level`, `enabled`).
+//!   - Encodes `DPMSForceLevel(DPMSModeOff=3)` with a formally proved hard invariant:
+//!     ONLY `DPMSForceLevel` (minor 6) with level `3` (Display Off) can ever be encoded —
+//!     NEVER system sleep, suspend, hibernate, or poweroff!
+//!   - Encodes `XIQueryVersion(2, 0)` and `XISelectEvents` for XI2 raw input events.
+
+/// Hard display-only action constants (formally bounded <= 1 across the entire crate).
+pub const ACTION_KEEP_ON: u8 = 0;
+pub const ACTION_DPMS_OFF: u8 = 1;
+
+/// X11 DPMS power levels (X11 DPMS Extension Protocol v1.1).
+pub const DPMS_MODE_ON: u16 = 0;
+pub const DPMS_MODE_STANDBY: u16 = 1;
+pub const DPMS_MODE_SUSPEND: u16 = 2;
+pub const DPMS_MODE_OFF: u16 = 3;
+
+/// XI2 raw event types (XInput2 protocol).
+pub const XI_RAW_KEY_PRESS: u16 = 13;
+pub const XI_RAW_KEY_RELEASE: u16 = 14;
+pub const XI_RAW_BUTTON_PRESS: u16 = 15;
+pub const XI_RAW_BUTTON_RELEASE: u16 = 16;
+pub const XI_RAW_MOTION: u16 = 17;
+
+/// Read a big-endian u16 from `buf` at `off` (bounds-checked, total).
+#[total]
+pub fn read_u16_be(buf: &[u8], off: usize) -> u16
+    requires { off + 2 ≤ length buf.now }
+{
+    ((buf[off] as u16) << 8) | (buf[off + 1] as u16)
+}
+
+/// Read a little-endian u16 from `buf` at `off` (bounds-checked, total).
+#[total]
+pub fn read_u16_le(buf: &[u8], off: usize) -> u16
+    requires { off + 2 ≤ length buf.now }
+{
+    (buf[off] as u16) | ((buf[off + 1] as u16) << 8)
+}
+
+/// Read a little-endian u32 from `buf` at `off` (bounds-checked, total).
+#[total]
+pub fn read_u32_le(buf: &[u8], off: usize) -> u32
+    requires { off + 4 ≤ length buf.now }
+{
+    (buf[off] as u32)
+        | ((buf[off + 1] as u32) << 8)
+        | ((buf[off + 2] as u32) << 16)
+        | ((buf[off + 3] as u32) << 24)
+}
+
+/// Compare slice `buf[off..off+pat.len()]` against `pat` without panicking.
+#[partial]
+pub fn bytes_eq_at(buf: &[u8], off: usize, pat: &[u8]) -> bool {
+    if off > buf.len() || buf.len() - off < pat.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < pat.len() {
+        if buf[off + i] != pat[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Parse an Xauthority file buffer to locate the 16-byte `MIT-MAGIC-COOKIE-1` for display `"0"`.
+/// Returns `true` and fills `cookie_out` on match, `false` otherwise. Never panics or overflows.
+#[partial]
+pub fn parse_xauth_cookie_display0(buf: &[u8], cookie_out: &mut [u8; 16]) -> bool {
+    let mut pos: usize = 0;
+    let mut found_fallback = false;
+    let mut fallback: [u8; 16] = [0u8; 16];
+    let magic = b"MIT-MAGIC-COOKIE-1";
+
+    while pos <= buf.len() && buf.len() - pos >= 2 {
+        let _family = read_u16_be(buf, pos);
+        pos += 2;
+
+        if buf.len() - pos < 2 {
+            break;
+        }
+        let addr_len = read_u16_be(buf, pos) as usize;
+        pos += 2;
+        if addr_len > buf.len() - pos {
+            break;
+        }
+        pos += addr_len;
+
+        if buf.len() - pos < 2 {
+            break;
+        }
+        let num_len = read_u16_be(buf, pos) as usize;
+        pos += 2;
+        if num_len > buf.len() - pos {
+            break;
+        }
+        let num_off = pos;
+        pos += num_len;
+
+        if buf.len() - pos < 2 {
+            break;
+        }
+        let name_len = read_u16_be(buf, pos) as usize;
+        pos += 2;
+        if name_len > buf.len() - pos {
+            break;
+        }
+        let name_off = pos;
+        pos += name_len;
+
+        if buf.len() - pos < 2 {
+            break;
+        }
+        let data_len = read_u16_be(buf, pos) as usize;
+        pos += 2;
+        if data_len > buf.len() - pos {
+            break;
+        }
+        let data_off = pos;
+        pos += data_len;
+
+        if name_len == 18 && data_len == 16 && bytes_eq_at(buf, name_off, magic) {
+            let is_disp0 = (num_len == 1 && buf[num_off] == b'0') || num_len == 0;
+            if is_disp0 {
+                let mut k: usize = 0;
+                while k < 16 {
+                    cookie_out[k] = buf[data_off + k];
+                    k += 1;
+                }
+                return true;
+            } else if !found_fallback {
+                let mut k: usize = 0;
+                while k < 16 {
+                    fallback[k] = buf[data_off + k];
+                    k += 1;
+                }
+                found_fallback = true;
+            }
+        }
+    }
+
+    if found_fallback {
+        let mut k: usize = 0;
+        while k < 16 {
+            cookie_out[k] = fallback[k];
+            k += 1;
+        }
+        return true;
+    }
+    false
+}
+
+/// Encode the 48-byte X11 Connection Setup request (little-endian v11.0 + MIT-MAGIC-COOKIE-1).
+#[partial]
+pub fn encode_x11_setup_with_cookie(cookie: &[u8; 16]) -> [u8; 48] {
+    let mut pkt = [0u8; 48];
+    pkt[0] = b'l'; // little-endian
+    pkt[1] = 0;
+    pkt[2] = 11;   // major 11
+    pkt[3] = 0;
+    pkt[4] = 0;    // minor 0
+    pkt[5] = 0;
+    pkt[6] = 18;   // auth_proto_name_len = 18
+    pkt[7] = 0;
+    pkt[8] = 16;   // auth_proto_data_len = 16
+    pkt[9] = 0;
+    pkt[10] = 0;
+    pkt[11] = 0;
+
+    let name = b"MIT-MAGIC-COOKIE-1";
+    let mut i: usize = 0;
+    while i < 18 {
+        pkt[12 + i] = name[i];
+        i += 1;
+    }
+    // pkt[30..32] remain 0 padding
+    let mut j: usize = 0;
+    while j < 16 {
+        pkt[32 + j] = cookie[j];
+        j += 1;
+    }
+    pkt
+}
+
+/// Encode `QueryExtension("DPMS")` (12-byte X11 request, major opcode 98, 3 words).
+#[total]
+pub fn encode_query_dpms() -> [u8; 12] {
+    [98, 0, 3, 0, 4, 0, 0, 0, b'D', b'P', b'M', b'S']
+}
+
+/// Encode `QueryExtension("XInputExtension")` (24-byte X11 request, major opcode 98, 6 words).
+#[total]
+pub fn encode_query_xinput() -> [u8; 24] {
+    [
+        98, 0, 6, 0, 15, 0, 0, 0,
+        b'X', b'I', b'n', b'p', b'u', b't', b'E', b'x',
+        b't', b'e', b'n', b's', b'i', b'o', b'n', 0,
+    ]
+}
+
+/// Encode `DPMSInfo` (4-byte X11 request: major=dpms_opcode, minor=7, len=1 word).
+#[total]
+pub fn encode_dpms_info(dpms_opcode: u8) -> [u8; 4]
+    ensures exact_dpms_info_pkt { result ≡ [ dpms_opcode, 7, 1, 0 ] }
+{
+    [ dpms_opcode, 7, 1, 0 ]
+}
+
+/// Encode `DPMSForceLevel(DPMSModeOff=3)` (8-byte X11 request: major=dpms_opcode, minor=6, len=2 words, level=3).
+/// HARD DISPLAY-ONLY SAFETY THEOREM:
+/// This packet can ONLY issue X11 DPMSForceLevel(DPMSModeOff = 3) to turn off the display panel.
+/// It can NEVER encode suspend-to-RAM, hibernate, poweroff, or any other DPMS mode.
+#[total]
+pub fn encode_dpms_force_off(dpms_opcode: u8) -> [u8; 8]
+    ensures exact_dpms_force_off_pkt { result ≡ [ dpms_opcode, 6, 2, 0, 3, 0, 0, 0 ] }
+{
+    [ dpms_opcode, 6, 2, 0, 3, 0, 0, 0 ]
+}
+
+/// Parse 32-byte `QueryExtension` reply -> `(present, major_opcode)`.
+#[total]
+pub fn parse_query_ext_reply(reply: &[u8; 32]) -> (bool, u8) {
+    if reply[0] != 1 {
+        return (false, 0);
+    }
+    (reply[8] != 0, reply[9])
+}
+
+/// Parse 32-byte `DPMSInfo` reply -> `(ok, power_level, enabled)`.
+#[total]
+pub fn parse_dpms_info_reply(reply: &[u8; 32]) -> (bool, u16, bool) {
+    if reply[0] != 1 {
+        return (false, 0, false);
+    }
+    let level = (reply[8] as u16) | ((reply[9] as u16) << 8);
+    let enabled = reply[10] != 0;
+    (true, level, enabled)
+}
+
+/// Extract root window ID from X11 Setup reply body (bytes after the 8-byte Setup header).
+/// Returns 0 if malformed / truncated.
+#[total]
+pub fn parse_setup_root_window(body: &[u8]) -> u32 {
+    if body.len() < 32 {
+        return 0;
+    }
+    let vendor_len = read_u16_le(body, 16) as usize;
+    let num_formats = body[21] as usize;
+    let vendor_pad = (vendor_len + 3) & (!3usize);
+    let screen_off = 32 + vendor_pad + num_formats * 8;
+    if screen_off + 4 > body.len() {
+        return 0;
+    }
+    read_u32_le(body, screen_off)
+}
+
+/// Encode `XIQueryVersion(2, 0)` (8 bytes: major=xi_opcode, minor=47, len=2 words).
+#[total]
+pub fn encode_xi_query_version(xi_opcode: u8) -> [u8; 8] {
+    [xi_opcode, 47, 2, 0, 2, 0, 0, 0]
+}
+
+/// Encode `XISelectEvents` on `root_window` for `XIAllMasterDevices (1)` subscribing to
+/// `XI_RawKeyPress(13) | XI_RawKeyRelease(14) | XI_RawButtonPress(15) | XI_RawButtonRelease(16) | XI_RawMotion(17)`.
+#[total]
+pub fn encode_xi_select_raw_events(xi_opcode: u8, root_window: u32) -> [u8; 20] {
+    let w0 = (root_window & 0xff) as u8;
+    let w1 = ((root_window >> 8) & 0xff) as u8;
+    let w2 = ((root_window >> 16) & 0xff) as u8;
+    let w3 = ((root_window >> 24) & 0xff) as u8;
+    // Bitmask: (1<<13)|(1<<14)|(1<<15)|(1<<16)|(1<<17) = 0x0003_E000
+    [
+        xi_opcode, 46, 5, 0,
+        w0, w1, w2, w3,
+        1, 0, 0, 0,     // num_masks = 1, pad = 0
+        1, 0, 1, 0,     // deviceid = XIAllMasterDevices(1), mask_len = 1 word
+        0x00, 0xe0, 0x03, 0x00,
+    ]
+}
+
+/// Classify a 32-byte X11 GenericEvent header for XI2 raw events:
+///   0 = not an XI2 raw event
+///   1 = XI_RawMotion (17)
+///   2 = non-motion user intent (XI_RawKeyPress/Release/ButtonPress/Release: 13..=16)
+#[total]
+pub fn classify_xi2_raw_header(ev32: &[u8; 32], xi_opcode: u8) -> u8
+    ensures { result ≤ 2 }
+{
+    if ev32[0] != 35 || ev32[1] != xi_opcode {
+        return 0;
+    }
+    let evtype = (ev32[8] as u16) | ((ev32[9] as u16) << 8);
+    if evtype == XI_RAW_MOTION {
+        1
+    } else if evtype >= XI_RAW_KEY_PRESS && evtype <= XI_RAW_BUTTON_RELEASE {
+        2
+    } else {
+        0
+    }
+}

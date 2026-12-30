@@ -1,0 +1,12 @@
+{
+  "name": "i5_x11_mamba_display",
+  "version": "0.1.0",
+  "crates": {
+    "i5_x11_mamba_display": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}
