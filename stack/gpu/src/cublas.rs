@@ -55,7 +55,17 @@ fn open() -> Option<*mut c_void> {
 
     const RTLD_NOW: c_int = 2;
 
-    [c"libcublas.so.13", c"libcublas.so.12", c"libcublas.so"].into_iter().find_map(|name| {
+    [
+        c"libcublas.so.13",
+        c"libcublas.so.12",
+        c"libcublas.so",
+        c"/usr/local/cuda/lib64/libcublas.so.13",
+        c"/usr/local/cuda/lib64/libcublas.so.12",
+        c"/usr/local/cuda/targets/aarch64-linux/lib/libcublas.so.13",
+        c"/usr/local/cuda/targets/aarch64-linux/lib/libcublas.so.12",
+    ]
+    .into_iter()
+    .find_map(|name| {
         // SAFETY: the name ends in 0.
         let library = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
         (!library.is_null()).then_some(library)

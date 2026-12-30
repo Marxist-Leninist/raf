@@ -289,3 +289,62 @@ fn cublas_multiplies_and_adds_as_the_host_does() {
     assert!(matches!(blas.saxpy(1.0, &e0, &mut y_d), Err(Error::Lengths { buffer: 0, slice: 1000 })));
     assert!(matches!(blas.sgemm(2, 2, 2, 1.0, &x_d, &x_d, 0.0, &mut y_d), Err(Error::Lengths { .. })));
 }
+
+#[test]
+fn device_reports_compute_capability_and_ptx_target() {
+    let Some(gpu) = first() else { return };
+    let (major, minor) = gpu.compute_capability().unwrap();
+    assert!(major >= 5, "unexpected CUDA compute capability {major}.{minor}");
+    let target = gpu.ptx_target().unwrap();
+    assert!(matches!(target, "sm_70" | "sm_75" | "sm_80" | "sm_87" | "sm_90"));
+    let _integrated = gpu.is_integrated().unwrap();
+    let _managed = gpu.supports_managed_memory().unwrap();
+}
+
+#[test]
+fn managed_unified_memory_runs_zero_copy_kernel() {
+    let Some(gpu) = first() else { return };
+    if !gpu.supports_managed_memory().unwrap_or(false) {
+        return;
+    }
+    let module = gpu.load(ADD).unwrap();
+    let left = gpu.managed_from(&[1.5_f32, 2.5, 3.5, 4.5]).unwrap();
+    let right = gpu.managed_from(&[10.0_f32, 20.0, 30.0, 40.0]).unwrap();
+    let out = gpu.managed::<f32>(4).unwrap();
+    let launch = Launch::over(4, 32).unwrap();
+    // SAFETY: all three unified buffers hold 4 f32 values and `launch` synchronizes before host reads.
+    unsafe { module.launch("vector_add", &launch, &[left.arg(), right.arg(), out.arg(), Arg::U32(4)]).unwrap() };
+    assert_eq!(&*out, &[11.5, 22.5, 33.5, 44.5]);
+}
+
+#[test]
+fn precompiled_cubin_loads_matches_ptx_and_rejects_corrupt_header() {
+    let Some(gpu) = first() else { return };
+    assert!(matches!(gpu.load_cubin(b"not-an-elf", ADD), Err(Error::Module(_))));
+    let target = gpu.ptx_target().unwrap();
+    let ptxas = ["/usr/local/cuda/bin/ptxas", "ptxas"]
+        .into_iter()
+        .find(|cand| std::process::Command::new(cand).arg("--version").output().is_ok());
+    let Some(ptxas) = ptxas else { return };
+    let dir = std::env::temp_dir().join(format!("rattle_gpu_cubin_test_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let ptx_path = dir.join("add.ptx");
+    let cubin_path = dir.join("add.cubin");
+    std::fs::write(&ptx_path, ADD).unwrap();
+    let status = std::process::Command::new(ptxas)
+        .args([format!("--gpu-name={target}"), "-O3".into(), ptx_path.to_string_lossy().into_owned(), "-o".into(), cubin_path.to_string_lossy().into_owned()])
+        .status()
+        .unwrap();
+    assert!(status.success(), "ptxas failed for {target}");
+    let cubin = std::fs::read(&cubin_path).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let module = gpu.load_cubin(&cubin, ADD).unwrap();
+    let a = gpu.buffer_from(&[3.0_f32, 4.0, 5.0, 6.0]).unwrap();
+    let b = gpu.buffer_from(&[7.0_f32, 8.0, 9.0, 10.0]).unwrap();
+    let out = gpu.buffer::<f32>(4).unwrap();
+    // SAFETY: buffers hold 4 f32 values.
+    unsafe { module.launch("vector_add", &Launch::over(4, 32).unwrap(), &[a.arg(), b.arg(), out.arg(), Arg::U32(4)]).unwrap() };
+    let mut got = [0.0_f32; 4];
+    out.read(&mut got).unwrap();
+    assert_eq!(got, [10.0, 12.0, 14.0, 16.0]);
+}

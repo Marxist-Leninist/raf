@@ -140,3 +140,40 @@ refused_with_std() {
 
 refused_with_std allocation "has no body for a GPU"
 refused_with_std output "uses a static"
+
+# FP16/BF16 target gating and Jetson AGX Orin (sm_87) builtins.
+"$rattle" bodies "${options[@]}" --crate-name narrow --output narrow.bodies "$here/kernels/narrow.rt"
+if "$emit_ptx" --crate-name narrow --output narrow.ptx --target sm_70 narrow.bodies core.bodies 2>narrow.err; then
+    echo "narrow: emit_ptx accepted BF16 on sm_70"
+    exit 1
+fi
+grep -q "BF16 requires sm_80 or newer" narrow.err
+[[ ! -e narrow.ptx ]]
+
+"$emit_ptx" --crate-name narrow --output narrow.ptx --target sm_80 narrow.bodies core.bodies
+grep -q '^\.target sm_80$' narrow.ptx
+grep -q 'fma\.rn\.bf16' narrow.ptx
+
+"$emit_ptx" --crate-name narrow --output orin.ptx --target sm_87 narrow.bodies core.bodies
+grep -q '^\.target sm_87$' orin.ptx
+[[ $(grep -c 'fma\.rn\.bf16' orin.ptx) -eq 4 ]]
+! awk '/^\.visible \.entry native_/,/^\}/' orin.ptx | grep -q '\.f32'
+
+"$emit_ptx" --crate-name narrow --output hopper.ptx --target sm_90 narrow.bodies core.bodies
+grep -q '^\.target sm_90$' hopper.ptx
+grep -q 'add\.rn\.bf16' hopper.ptx
+
+"$rattle" bodies "${options[@]}" --crate-name jetson_sm87 --output jetson_sm87.bodies "$here/kernels/jetson_sm87.rt"
+"$emit_ptx" --crate-name jetson_sm87 --output jetson_sm87.ptx --target sm_87 jetson_sm87.bodies core.bodies
+grep -q '^\.target sm_87$' jetson_sm87.ptx
+grep -q 'fma\.rn\.f32' jetson_sm87.ptx
+grep -q 'div\.rn\.f32' jetson_sm87.ptx
+grep -q 'ld\.global\.nc\.f32' jetson_sm87.ptx
+grep -q 'ld\.global\.nc\.u8' jetson_sm87.ptx
+grep -q 'ld\.global\.nc\.u16' jetson_sm87.ptx
+grep -q 'ld\.global\.nc\.u32' jetson_sm87.ptx
+grep -q 'ld\.global\.nc\.u64' jetson_sm87.ptx
+grep -q 'prmt\.b32' jetson_sm87.ptx
+grep -q 'fma\.rn\.bf16' jetson_sm87.ptx
+grep -q 'rsqrt\.approx\.f32' jetson_sm87.ptx
+grep -q 'ex2\.approx\.f32' jetson_sm87.ptx

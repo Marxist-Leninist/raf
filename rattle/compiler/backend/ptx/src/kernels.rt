@@ -15,21 +15,57 @@ use mir_library::{Bodies, Declared, Library};
 use mir_optimizer::Budget;
 use pool::Pool;
 
-/// PTX 8.0 for Volta, which drivers compile for that and every later processor.
-const HEADER: &str = "\
-//
-// Written by rattle's emit_ptx. No theorem covers this code.
-//
-.version 8.0
-.target sm_70
-.address_size 64
-";
+/// The minimum GPU that the PTX requires. A later one can run it too; an earlier one cannot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// Volta: has FP16, no BF16.
+    Sm70,
+    /// Turing (e.g. RTX 2060 / T4): FP16 + DP4A / warp shuffles, no BF16.
+    Sm75,
+    /// Ampere: adds BF16 conversions and fused multiply-add.
+    Sm80,
+    /// Ampere embedded (NVIDIA Jetson AGX Orin / Orin NX / Orin Nano): BF16 FMA + unified LPDDR5.
+    Sm87,
+    /// Hopper: adds native BF16 add, sub and mul.
+    Sm90,
+}
+
+impl Target {
+    pub fn name(self) -> &'static str {
+        match self {
+            Target::Sm70 => "sm_70",
+            Target::Sm75 => "sm_75",
+            Target::Sm80 => "sm_80",
+            Target::Sm87 => "sm_87",
+            Target::Sm90 => "sm_90",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "sm_70" => Some(Target::Sm70),
+            "sm_75" => Some(Target::Sm75),
+            "sm_80" => Some(Target::Sm80),
+            "sm_87" => Some(Target::Sm87),
+            "sm_90" => Some(Target::Sm90),
+            _ => None,
+        }
+    }
+}
+
+fn header(target: Target) -> String {
+    format!(
+        "//\n// Written by rattle's emit_ptx. No theorem covers this code.\n//\n.version 8.0\n.target {}\n.address_size 64\n",
+        target.name(),
+    )
+}
 
 /// Gives the text of a module with every kernel of the first crate, which is this one. Those after it are the crates
 /// below. Each has all of its bodies.
 pub fn compile(
     crate_name: &str,
     crates: Vec<Bodies>,
+    target: Target,
     limits: CompilationConfig,
     pool: &Pool,
 ) -> Result<String, String> {
@@ -64,7 +100,7 @@ pub fn compile(
         pool,
     );
 
-    let mut module = Module::new(names, library.declarations().items(), &program[0], &rewrite);
+    let mut module = Module::new(names, library.declarations().items(), &program[0], &rewrite, target);
     let mut texts = String::new();
     for (symbol, id) in &kernels {
         let refused = |reason: String| refused(symbol, &reason);
@@ -80,7 +116,7 @@ pub fn compile(
     } else {
         String::new()
     };
-    Ok(format!("{HEADER}{shared}{}{texts}", module.text))
+    Ok(format!("{}{shared}{}{texts}", header(target), module.text))
 }
 
 fn refused(symbol: &str, reason: &str) -> String {

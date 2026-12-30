@@ -13,3 +13,7 @@ The PTX may come from [`emit_ptx`](../../rattle/docs/REFERENCE.md), which writes
 The tests that launch kernels need a GPU. Where there is none, as on CI, they say so and launch nothing, so CI checks that this builds and refuses cleanly, not that kernels run. They were run on one machine: Windows 11 with an RTX 5070, and cuBLAS of CUDA 13.3. No one has run them on Linux, or with CUDA 12.
 
 The products are compared with sums in `f64`, on numbers that neither TF32 nor binary16 holds. The bound is worked out, not chosen: 2^-24 for each step in `f32`, and for `gemm_tf32` and `gemm_f16_f32` also 2^-11 for each of the two numbers of a term, about 1e-3 of the sum of the terms' sizes. On that machine `sgemm` was off by at most 7e-8 of that sum, and the other two by at most 1.9e-4.
+
+## NVIDIA Jetson AGX Orin (`sm_87`) & Unified Memory
+
+On Jetson / L4T `aarch64-linux`, `stack/gpu` automatically probes Tegra driver locations (`/usr/lib/aarch64-linux-gnu/{,nvidia/,tegra/}libcuda.so.1`, `/opt/nvidia/l4t-gpu-libs/nvgpu/libcuda.so.1`) and CUDA toolkit cuBLAS paths (`/usr/local/cuda/lib64/libcublas.so.{13,12}`, `/usr/local/cuda/targets/aarch64-linux/lib/libcublas.so.{13,12}`), exposes `Gpu::compute_capability`, `Gpu::ptx_target` (returning `"sm_87"` on Orin), `Gpu::is_integrated`, `Gpu::supports_managed_memory`, `Gpu::managed` / `Gpu::managed_from` (`Managed<T>` zero-copy unified memory), and ELF-checked `Gpu::load_cubin` for precompiled `ptxas --gpu-name=sm_87` CUBIN binaries.

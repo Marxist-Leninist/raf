@@ -2158,3 +2158,18 @@ files:
   - {"path": "rattle/library/core/proofs/Sequences/Search.antt", "change": "edited", "why": "Answer the `are_equal-ends` and `are_equal-allowed` goals of `starts_with` and `ends_with` (#452)"}
   - {"path": "rattle/library/alloc/proofs/Vec/Answers.antt", "change": "edited", "why": "The needs record of `PartialEq for Vec` (#452)"}
   - {"path": "rattle/library/alloc/proofs/Lib.antt", "change": "edited", "why": "Export the needs record of `PartialEq for Vec` (#452)"}
+  - {"path": "rattle/compiler/backend/ptx/src/lib.rt", "change": "edited", "why": "Export Target (sm_70/sm_75/sm_80/sm_87/sm_90) from ptx backend"}
+  - {"path": "rattle/compiler/backend/ptx/src/kernels.rt", "change": "edited", "why": "Add Target enum including sm_87 (Jetson AGX Orin) and dynamic .target header"}
+  - {"path": "rattle/compiler/backend/ptx/src/module.rt", "change": "edited", "why": "Carry PTX Target on Module for architecture-gated builtins"}
+  - {"path": "rattle/compiler/backend/ptx/src/kernel.rt", "change": "edited", "why": "Declare .reg .b16 %h<3> when FP16/BF16 builtins are used"}
+  - {"path": "rattle/compiler/backend/ptx/src/builtins.rt", "change": "edited", "why": "Add FP16/BF16 (fma.rn.bf16 on sm_80/sm_87), SM87/Jetson builtins (fma_rn_f32, div_rn_f32, prmt_b32, f32 bitcasts, ld_global_nc_*), SFU, and warp shuffles"}
+  - {"path": "rattle/compiler/cli/emit_ptx/src/main.rt", "change": "edited", "why": "Add --target sm_70|sm_75|sm_80|sm_87|sm_90 and --print target-list to emit_ptx"}
+  - {"path": "rattle/tests/ptx/build_check.sh", "change": "edited", "why": "Verify emit_ptx --target sm_87 BF16 expansion and Jetson SM87 builtins"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Document --target sm_87 (Jetson Orin), FP16/BF16, and SM87 PTX builtins"}
+  - {"path": "ptx-model/antt/src/Lib.antt", "change": "edited", "why": "Export PTXModel.JetsonSM87 formal proof module"}
+  - {"path": "stack/gpu/src/driver.rs", "change": "edited", "why": "Add Tegra/Jetson L4T libcuda.so.1 fallback paths, cuDeviceGetAttribute, and optional cuMemAllocManaged"}
+  - {"path": "stack/gpu/src/cublas.rs", "change": "edited", "why": "Add Linux/Jetson CUDA toolkit libcublas.so.{13,12} fallback paths"}
+  - {"path": "stack/gpu/src/lib.rs", "change": "edited", "why": "Add compute_capability, ptx_target, is_integrated, supports_managed_memory, and ELF-checked load_cubin"}
+  - {"path": "stack/gpu/src/memory.rs", "change": "edited", "why": "Add Managed<T> zero-copy CUDA unified memory support for Jetson Orin"}
+  - {"path": "stack/gpu/src/tests.rs", "change": "edited", "why": "Add live compute-capability, zero-copy managed memory, and precompiled sm_87 CUBIN tests"}
+  - {"path": "stack/gpu/README.md", "change": "edited", "why": "Document Jetson AGX Orin sm_87 support, unified memory, and load_cubin"}

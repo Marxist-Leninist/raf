@@ -31,7 +31,7 @@ mod stream;
 mod tests;
 
 pub use cublas::{Blas, f32_to_f16_bits};
-pub use memory::{Buffer, Element, Pinned};
+pub use memory::{Buffer, Element, Managed, Pinned};
 pub use stream::{Event, Scope, Stream};
 
 use driver::{Api, Handle};
@@ -138,6 +138,48 @@ impl Gpu {
         Ok(unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned())
     }
 
+    /// Queries a CUDA device attribute (`CUdevice_attribute`).
+    pub fn attribute(&self, attribute: c_int) -> Result<i32, Error> {
+        let mut value: c_int = 0;
+        // SAFETY: `value` is a valid out-pointer and `self.device` is a valid CUDA device handle.
+        result("cuDeviceGetAttribute", unsafe {
+            (self.api.device_get_attribute)(&mut value, attribute, self.device)
+        })?;
+        Ok(value as i32)
+    }
+
+    /// Returns `(major, minor)` CUDA compute capability (e.g. `(8, 7)` for NVIDIA Jetson AGX Orin).
+    pub fn compute_capability(&self) -> Result<(u32, u32), Error> {
+        let major = self.attribute(driver::CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR)?;
+        let minor = self.attribute(driver::CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR)?;
+        if major < 0 || minor < 0 {
+            return Err(Error::Driver { call: "cuDeviceGetAttribute", code: -1 });
+        }
+        Ok((major as u32, minor as u32))
+    }
+
+    /// Best matching `emit_ptx --target` architecture string for this GPU (e.g. `"sm_87"` on Jetson Orin).
+    pub fn ptx_target(&self) -> Result<&'static str, Error> {
+        let (major, minor) = self.compute_capability()?;
+        Ok(match (major, minor) {
+            (9.., _) => "sm_90",
+            (8, 7) => "sm_87",
+            (8, _) => "sm_80",
+            (7, 5..) => "sm_75",
+            _ => "sm_70",
+        })
+    }
+
+    /// Returns `true` when the GPU shares unified physical memory with the host CPU (e.g. Jetson Orin).
+    pub fn is_integrated(&self) -> Result<bool, Error> {
+        Ok(self.attribute(driver::CU_DEVICE_ATTRIBUTE_INTEGRATED)? != 0)
+    }
+
+    /// Returns `true` when the device and driver support CUDA Managed (Unified) Memory.
+    pub fn supports_managed_memory(&self) -> Result<bool, Error> {
+        Ok(self.api.managed.is_some() && self.attribute(driver::CU_DEVICE_ATTRIBUTE_MANAGED_MEMORY)? != 0)
+    }
+
     /// Waits for all that has been launched or copied.
     pub fn synchronize(&self) -> Result<(), Error> {
         self.enter()?;
@@ -169,6 +211,35 @@ impl Gpu {
             return Err(Error::Module(format!("CUDA error {code}: {said}")));
         }
         Ok(Module { gpu: self, handle: module, ptx: String::from(ptx) })
+    }
+
+    /// Loads a precompiled CUBIN ELF binary directly (skipping driver JIT), paired with its matching
+    /// PTX source for kernel parameter checking. Useful on Jetson AGX Orin (`ptxas --gpu-name=sm_87`).
+    pub fn load_cubin(&self, cubin: &[u8], ptx_for_signatures: &str) -> Result<Module<'_>, Error> {
+        if cubin.len() < 4 || &cubin[..4] != b"\x7fELF" {
+            return Err(Error::Module(String::from("CUBIN does not start with an ELF header")));
+        }
+        self.enter()?;
+        let mut module = std::ptr::null_mut();
+        let mut log = [0u8; 8192];
+        let mut options: [c_int; 2] = [5, 6];
+        let mut values: [*mut c_void; 2] = [log.as_mut_ptr().cast(), log.len() as *mut c_void];
+        // SAFETY: `cubin` is a valid ELF byte slice and the option arrays match its count.
+        let code = unsafe {
+            (self.api.module_load)(
+                &mut module,
+                cubin.as_ptr().cast(),
+                2,
+                options.as_mut_ptr(),
+                values.as_mut_ptr(),
+            )
+        };
+        if code != 0 {
+            let end = log.iter().position(|&b| b == 0).unwrap_or(log.len());
+            let said = String::from_utf8_lossy(&log[..end]);
+            return Err(Error::Module(format!("CUDA error {code}: {said}")));
+        }
+        Ok(Module { gpu: self, handle: module, ptx: String::from(ptx_for_signatures) })
     }
 }
 

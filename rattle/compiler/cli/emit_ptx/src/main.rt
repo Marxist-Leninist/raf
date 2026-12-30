@@ -20,7 +20,7 @@ use mir_library::Bodies;
 use pool::Pool;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: emit_ptx --crate-name NAME --output FILE BODIES...";
+const USAGE: &str = "usage: emit_ptx --crate-name NAME --output FILE [--target sm_70|sm_75|sm_80|sm_87|sm_90] BODIES...";
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -33,12 +33,17 @@ fn main() -> ExitCode {
 
 #[unconfined]
 fn run(words: &[String]) -> Result<(), String> {
-    let (mut name, mut output, mut paths) = (None, None, Vec::new());
+    if words.len() == 2 && words[0] == "--print" && words[1] == "target-list" {
+        println!("sm_70\nsm_75\nsm_80\nsm_87\nsm_90");
+        return Ok(());
+    }
+    let (mut name, mut output, mut target_name, mut paths) = (None, None, None, Vec::new());
     let mut rest = words.iter();
     while let Some(word) = rest.next() {
         match word.as_str() {
             "--crate-name" => name = rest.next(),
             "--output" => output = rest.next(),
+            "--target" => target_name = rest.next(),
             option if option.starts_with("--") => {
                 return Err(format!("error: there is no option `{option}`\n{USAGE}"));
             }
@@ -48,6 +53,17 @@ fn run(words: &[String]) -> Result<(), String> {
     let (Some(name), Some(output)) = (name, output) else {
         return Err(String::from(USAGE));
     };
+    let target = match target_name {
+        None => ptx::Target::Sm70,
+        Some(value) => match ptx::Target::from_name(value) {
+            Some(target) => target,
+            None => {
+                return Err(format!(
+                    "error: `{value}` is not a supported PTX target; expected sm_70, sm_75, sm_80, sm_87 or sm_90"
+                ));
+            }
+        },
+    };
     disk::remove_old_output(output)?;
 
     let limits = CompilationConfig::default();
@@ -56,6 +72,6 @@ fn run(words: &[String]) -> Result<(), String> {
         let (_, bodies) = disk::read_with_limits::<Bodies>(path, Kind::Bodies, limits)?;
         crates.push(bodies);
     }
-    let text = ptx::compile(name, crates, limits, &Pool::new(1)).map_err(|error| format!("error: {error}"))?;
+    let text = ptx::compile(name, crates, target, limits, &Pool::new(1)).map_err(|error| format!("error: {error}"))?;
     disk::write(output, text.as_bytes())
 }

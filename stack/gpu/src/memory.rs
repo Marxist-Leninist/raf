@@ -1,6 +1,7 @@
 //! The device's memory, and memory of the host that stays where it is, for copies that go on while the host does.
 
-use crate::driver::Address;
+use crate::driver::{self, Address};
+use std::ops::{Deref, DerefMut};
 use crate::{result, Error, Gpu};
 use gpu_core::Arg;
 use std::ffi::c_void;
@@ -168,5 +169,86 @@ impl Gpu {
             unsafe { std::ptr::write_bytes(start.cast::<u8>(), 0, size) };
         }
         Ok(Pinned { gpu: self, start: start.cast(), length })
+    }
+}
+
+/// CUDA Managed (Unified) Memory accessible by both CPU and GPU without explicit copies.
+/// Particularly effective on integrated-memory platforms such as NVIDIA Jetson AGX Orin (`sm_87`).
+pub struct Managed<'g, T: Element> {
+    gpu: &'g Gpu,
+    address: Address,
+    length: usize,
+    element: PhantomData<T>,
+}
+
+impl<T: Element> Managed<'_, T> {
+    pub fn len(&self) -> usize {
+        self.length
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.length == 0
+    }
+
+    /// As an argument to a kernel, where it is a pointer to the shared allocation.
+    pub fn arg(&self) -> Arg {
+        Arg::U64(self.address)
+    }
+}
+
+impl<T: Element> Deref for Managed<'_, T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        if self.length == 0 {
+            return &[];
+        }
+        // SAFETY: `address` is a host-accessible unified allocation of `length` initialized `T`s.
+        unsafe { std::slice::from_raw_parts(self.address as *const T, self.length) }
+    }
+}
+
+impl<T: Element> DerefMut for Managed<'_, T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        if self.length == 0 {
+            return &mut [];
+        }
+        // SAFETY: `&mut self` grants exclusive access to the unified allocation.
+        unsafe { std::slice::from_raw_parts_mut(self.address as *mut T, self.length) }
+    }
+}
+
+impl<T: Element> Drop for Managed<'_, T> {
+    fn drop(&mut self) {
+        if self.address != 0 && self.gpu.enter().is_ok() {
+            // SAFETY: `address` came from `cuMemAllocManaged` and is freed once.
+            unsafe { (self.gpu.api.memory_free)(self.address) };
+        }
+    }
+}
+
+impl Gpu {
+    /// Allocates `length` zero-initialized elements in CUDA Managed (Unified) Memory.
+    pub fn managed<T: Element>(&self, length: usize) -> Result<Managed<'_, T>, Error> {
+        let size = bytes::<T>(length)?;
+        let managed_api = self.api.managed.as_ref().ok_or(Error::OldDriver("cuMemAllocManaged"))?;
+        self.enter()?;
+        let mut address: Address = 0;
+        if size > 0 {
+            // SAFETY: `address` is a valid out-pointer and `CU_MEM_ATTACH_GLOBAL` makes it host+GPU accessible.
+            result("cuMemAllocManaged", unsafe {
+                (managed_api.memory_alloc_managed)(&mut address, size, driver::CU_MEM_ATTACH_GLOBAL)
+            })?;
+            // SAFETY: unified memory of `size` bytes is host-writable immediately after allocation.
+            unsafe { std::ptr::write_bytes(address as *mut u8, 0, size) };
+        }
+        Ok(Managed { gpu: self, address, length, element: PhantomData })
+    }
+
+    /// Allocates unified memory initialized with `numbers`.
+    pub fn managed_from<T: Element>(&self, numbers: &[T]) -> Result<Managed<'_, T>, Error> {
+        let mut buf = self.managed(numbers.len())?;
+        buf.copy_from_slice(numbers);
+        Ok(buf)
     }
 }

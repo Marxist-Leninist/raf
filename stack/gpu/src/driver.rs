@@ -51,9 +51,22 @@ pub(crate) mod platform {
     const RTLD_NOW: c_int = 2;
 
     pub fn open() -> Option<*mut c_void> {
-        // SAFETY: the name ends in 0.
-        let library = unsafe { dlopen(c"libcuda.so.1".as_ptr(), RTLD_NOW) };
-        (!library.is_null()).then_some(library)
+        // Standard soname first, then Jetson/L4T Tegra paths for headless/minimal environments.
+        const CANDIDATES: [&std::ffi::CStr; 5] = [
+            c"libcuda.so.1",
+            c"/usr/lib/aarch64-linux-gnu/libcuda.so.1",
+            c"/usr/lib/aarch64-linux-gnu/nvidia/libcuda.so.1",
+            c"/usr/lib/aarch64-linux-gnu/tegra/libcuda.so.1",
+            c"/opt/nvidia/l4t-gpu-libs/nvgpu/libcuda.so.1",
+        ];
+        for name in CANDIDATES {
+            // SAFETY: each candidate is a static NUL-terminated CStr.
+            let library = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
+            if !library.is_null() {
+                return Some(library);
+            }
+        }
+        None
     }
 
     /// # Safety
@@ -86,6 +99,7 @@ macro_rules! api {
     ($($field:ident = $symbol:literal ($($argument:ty),*);)*) => {
         pub struct Api {
             $(pub $field: unsafe extern "system" fn($($argument),*) -> c_int,)*
+            pub managed: Option<ManagedApi>,
         }
 
         impl Api {
@@ -102,6 +116,7 @@ macro_rules! api {
                         // SAFETY: `cuda.h` declares the function of this name with these types.
                         unsafe { std::mem::transmute::<*mut c_void, unsafe extern "system" fn($($argument),*) -> c_int>(symbol) }
                     },)*
+                    managed: ManagedApi::try_load(library),
                 })
             }
         }
@@ -112,6 +127,7 @@ api! {
     init = "cuInit"(c_uint);
     device_get = "cuDeviceGet"(*mut c_int, c_int);
     device_get_name = "cuDeviceGetName"(*mut c_char, c_int, c_int);
+    device_get_attribute = "cuDeviceGetAttribute"(*mut c_int, c_int, c_int);
     context_retain = "cuDevicePrimaryCtxRetain"(*mut Handle, c_int);
     context_release = "cuDevicePrimaryCtxRelease_v2"(c_int);
     context_set_current = "cuCtxSetCurrent"(Handle);
@@ -139,3 +155,29 @@ api! {
         Handle, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, Handle, *mut *mut c_void, *mut *mut c_void
     );
 }
+
+/// Optional CUDA Managed (Unified) Memory API, used for zero-copy host/GPU sharing on Jetson Orin.
+pub struct ManagedApi {
+    pub memory_alloc_managed: unsafe extern "system" fn(*mut Address, usize, c_uint) -> c_int,
+}
+
+impl ManagedApi {
+    fn try_load(library: *mut c_void) -> Option<Self> {
+        // SAFETY: `library` is from `platform::open`, and the name ends in 0.
+        let sym = unsafe { platform::symbol(library, "cuMemAllocManaged\0") };
+        if sym.is_null() {
+            return None;
+        }
+        // SAFETY: `cuda.h` declares `CUresult cuMemAllocManaged(CUdeviceptr*, size_t, unsigned int)`.
+        let memory_alloc_managed = unsafe {
+            std::mem::transmute::<*mut c_void, unsafe extern "system" fn(*mut Address, usize, c_uint) -> c_int>(sym)
+        };
+        Some(ManagedApi { memory_alloc_managed })
+    }
+}
+
+pub const CU_MEM_ATTACH_GLOBAL: c_uint = 1;
+pub const CU_DEVICE_ATTRIBUTE_INTEGRATED: c_int = 18;
+pub const CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR: c_int = 75;
+pub const CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
+pub const CU_DEVICE_ATTRIBUTE_MANAGED_MEMORY: c_int = 83;
