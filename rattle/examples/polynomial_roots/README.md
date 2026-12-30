@@ -38,9 +38,24 @@ as `segment_ray_code`. The corollary `refinement_preserves_unit` in
 The contract retains the common image rectangle. In
 `proofs/Chords.antt`, `chord_blend_nonzero` uses this witness to show that
 every straight-line interpolation between points on two such chords
-avoids zero, even for real interpolation parameters. The chord endpoints
-are exact evaluations at Gaussian-rational inputs. This leaves the
-continuous polynomial curve between samples as a separate obligation.
+avoids zero, even for real interpolation parameters.
+
+### From rational samples to the full polynomial curve
+
+For an accepted segment from `a` to `b`, the entire curve
+`p(a + t(b - a))` lies in that same zero-excluding rectangle for every
+real `t` in [0,1]. The straight-line deformation from this curve to the
+chord joining `p(a)` and `p(b)` also avoids zero at every stage.
+
+`proofs/Clamp.antt` approximates a Dedekind real by rationals clipped
+to [0,1], including at the endpoints. In `proofs/Curve.antt`,
+`horner_limit` passes these approximations through the polynomial one
+coefficient at a time. The four **closed** coordinate bounds pass to the
+limit, so `curve_inside` can use the verifier's actual enclosure witness.
+Pointwise nonvanishing at rational inputs alone would leave a gap here.
+`vertex_eval` identifies the exact rational evaluations with the complex
+values at the endpoints. Convexity gives `curve_and_chord_nonzero` from
+the same `stable` postcondition used for subdivision.
 
 The result concerns the winding test. Grid order, work limits and
 enclosure checks still apply to a replacement certificate. The remaining

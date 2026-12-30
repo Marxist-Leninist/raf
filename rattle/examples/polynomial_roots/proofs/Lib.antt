@@ -22,6 +22,8 @@ pub mod MathBridge
 pub mod Solver
 pub mod ArithBridge
 pub mod Chords
+pub mod Clamp
+pub mod Curve
 from ArithBridge use box_zero_free_of_excl, poly_is_one_eval_ne_zero
 from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq
 

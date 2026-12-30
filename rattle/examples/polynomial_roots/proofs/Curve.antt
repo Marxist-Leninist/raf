@@ -1,0 +1,120 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Lift the rectangle actually returned by the verifier to the entire
+-- polynomial curve. The witness bounds are closed. This matters here:
+-- a proof of nonvanishing at rational samples alone would not pass to a limit.
+from Rattle.poly_roots.specs.Arith use Gauss, box_contains, poly_eval, seg_box_contains
+from Rattle.poly_roots.specs.Refinement use encloses, stable
+from Rattle.poly_roots.specs.Solver use spec_edge_point_q
+use Rattle.poly_roots.specs.MathBridge as M
+from Rattle.poly_roots.crate.proofs.ArithBridge use gauss_to_c, poly_to_c
+from Rattle.poly_roots.crate.proofs.Chords use embed_inside, strict_side, unit_interval, vertex
+from Rattle.poly_roots.crate.proofs.Clamp use unit_approx
+from Rattle.poly_roots.crate.proofs.MathBridge use
+    cbox_convex, cbox_excludes_zero_sound, emb_cbox_excludes_zero, iv_span_lerp_sound
+from Rattle.poly_roots.crate.proofs.Arith use
+    q_le_max_left, q_le_max_right, q_min_le_left, q_min_le_right
+use native.Rat as Q
+from native.Rat use ℚ
+from reals.Dedekind use ℝ
+from reals.Dedekind.Add use Tends-add, Tends-neg
+from reals.Dedekind.Mul use Tends-mul
+from reals.Dedekind.Real use ℝ_field
+from reals.Dedekind.Tends use Filter, Tends, Tends-rat, toward, ≤_of_Tends, ≡_of_Tends
+from reals.Field.CompleteField use operations
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Ordered use OrderedAlgebra
+from std.List use List, [], ◌∷◌
+from std.Path use ap₂, refl, ◌≡◌
+
+abbrev R : OrderedAlgebra {1}
+R = M.𝓡ℝ_spec
+
+abbrev approaching : Filter ℚ → (ℚ → Gauss) → M.C R → Type 0
+approaching F z x = Tends F (λ i. (z i).re) x.0 × Tends F (λ i. (z i).im) x.1
+
+-- Horner evaluation commutes with taking this limit. Coefficients stay exact.
+horner_limit : (F : Filter ℚ) (p : List Gauss) (z : ℚ → Gauss) (x : M.C R)
+    → approaching F z x
+    → approaching F (λ i. poly_eval p (z i)) (M.c_eval R (M.embed_poly (poly_to_c p)) x)
+unfolding operations ℝ_field
+horner_limit F [] z x h = (Tends-rat Q.𝟘, Tends-rat Q.𝟘)
+horner_limit F (c ∷ cs) z x h =
+    let tail = horner_limit F cs z x h in
+    (Tends-add (Tends-rat c.re)
+        (Tends-add (Tends-mul h.0 tail.0) (Tends-neg (Tends-mul h.1 tail.1))),
+     Tends-add (Tends-rat c.im)
+        (Tends-add (Tends-mul h.0 tail.1) (Tends-mul h.1 tail.0)))
+
+-- In particular the vertices used by the rational crossing computation
+-- are exactly the complex polynomial evaluated at the embedded inputs.
+pub vertex_eval : (p : List Gauss) (a : Gauss)
+    → vertex p a ≡ M.c_eval R (M.embed_poly (poly_to_c p)) (M.embed_c (gauss_to_c a))
+unfolding operations ℝ_field
+vertex_eval p a =
+    let F = toward (M.𝟘 R) in
+    let h = horner_limit F p (λ _. a) (M.embed_c (gauss_to_c a)) (Tends-rat a.re, Tends-rat a.im) in
+    ap₂ (λ x y. (x, y))
+        (≡_of_Tends (Tends-rat (poly_eval p a).re) h.0 (λ _. refl))
+        (≡_of_Tends (Tends-rat (poly_eval p a).im) h.1 (λ _. refl))
+
+closed_box : (F : Filter ℚ) (l r d u : ℚ) (z : ℚ → Gauss) (x : M.C R)
+    → approaching F z x → ((i : ℚ) → box_contains l r d u (z i))
+    → M.InCBox R x (M.embed_cbox ((l, r), (d, u)))
+unfolding operations ℝ_field
+closed_box F l r d u z x h b =
+    ((≤_of_Tends (Tends-rat l) h.0 (F.always λ i. (b i).0.0),
+      ≤_of_Tends h.0 (Tends-rat r) (F.always λ i. (b i).0.1)),
+     (≤_of_Tends (Tends-rat d) h.1 (F.always λ i. (b i).1.0),
+      ≤_of_Tends h.1 (Tends-rat u) (F.always λ i. (b i).1.1)))
+
+abbrev point : Gauss → Gauss → ℚ → Gauss
+point a b = spec_edge_point_q a.re a.im b.re b.im
+
+abbrev edge : Gauss → Gauss → ℝ → M.C R
+edge a b = M.c_lerp R (M.embed_c (gauss_to_c a)) (M.embed_c (gauss_to_c b))
+
+edge_limit : (a b : Gauss) (t : ℝ) (q : ℚ → ℚ) → Tends (toward t) q t
+    → approaching (toward t) (λ i. point a b (q i)) (edge a b t)
+unfolding operations ℝ_field
+edge_limit a b t q h =
+    (Tends-add (Tends-rat a.re) (Tends-mul h (Tends-add (Tends-rat b.re) (Tends-neg (Tends-rat a.re)))),
+     Tends-add (Tends-rat a.im) (Tends-mul h (Tends-add (Tends-rat b.im) (Tends-neg (Tends-rat a.im)))))
+
+abbrev pub curve : List Gauss → Gauss → Gauss → ℝ → M.C R
+curve p a b t = M.c_eval R (M.embed_poly (poly_to_c p)) (edge a b t)
+
+pub curve_inside : (l r d u : ℚ) (p : List Gauss) (a b : Gauss) (t : ℝ)
+    → encloses l r d u p a b → unit_interval t
+    → M.InCBox R (curve p a b t) (M.embed_cbox ((l, r), (d, u)))
+curve_inside l r d u p a b t enc ht =
+    let (q, limit, bounds) = unit_approx t ht.0 ht.1 in
+    let z : ℚ → Gauss = λ i. point a b (q i) in
+    let inside : (i : ℚ) → seg_box_contains a b (z i) = λ i.
+          (iv_span_lerp_sound ℚ_algebra a.re b.re (q i) (bounds i).0 (bounds i).1,
+           iv_span_lerp_sound ℚ_algebra a.im b.im (q i) (bounds i).0 (bounds i).1) in
+    let h = horner_limit (toward t) p z (edge a b t) (edge_limit a b t q limit) in
+    closed_box (toward t) l r d u (λ i. poly_eval p (z i)) (curve p a b t) h
+        (λ i. enc (z i) (inside i))
+
+-- Both the actual curve and its straight-line deformation onto the chord
+-- used for the ray count avoid zero, including irrational t and s.
+pub curve_and_chord_nonzero : (p : List Gauss) (a b : Gauss) (t s : ℝ)
+    → stable p a b → unit_interval t → unit_interval s
+    → ¬ (curve p a b t ≡ M.c_zero R)
+      × ¬ (M.c_lerp R (curve p a b t) (M.c_lerp R (vertex p a) (vertex p b) t) s ≡ M.c_zero R)
+curve_and_chord_nonzero p a b t s ((l, r, d, u, free, enc), _) ht hs =
+    let B : M.CBox ℚ_algebra = ((l, r), (d, u)) in
+    let E = M.embed_cbox B in
+    let ex = emb_cbox_excludes_zero B (strict_side l r d u free) in
+    let ha = embed_inside l r d u (poly_eval p a) (enc a
+          ((q_min_le_left a.re b.re, q_le_max_left a.re b.re),
+           (q_min_le_left a.im b.im, q_le_max_left a.im b.im))) in
+    let hb = embed_inside l r d u (poly_eval p b) (enc b
+          ((q_min_le_right a.re b.re, q_le_max_right a.re b.re),
+           (q_min_le_right a.im b.im, q_le_max_right a.im b.im))) in
+    let chord = cbox_convex R (vertex p a) (vertex p b) t E ha hb ht.0 ht.1 in
+    let actual = curve_inside l r d u p a b t enc ht in
+    (cbox_excludes_zero_sound R E _ ex actual,
+     cbox_excludes_zero_sound R E _ ex (cbox_convex R _ _ s E actual chord hs.0 hs.1))

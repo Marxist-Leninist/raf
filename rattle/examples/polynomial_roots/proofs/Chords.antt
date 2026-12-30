@@ -21,13 +21,13 @@ from reals.Solver.Ordered use OrderedAlgebra
 abbrev R : OrderedAlgebra {1}
 R = M.𝓡ℝ_spec
 
-abbrev unit_interval : ℝ → Type 0
+abbrev pub unit_interval : ℝ → Type 0
 unit_interval t = (R.◌≤◌ (M.𝟘 R) t) × (R.◌≤◌ t (M.𝟙 R))
 
-abbrev vertex : List Gauss → Gauss → M.C R
+abbrev pub vertex : List Gauss → Gauss → M.C R
 vertex p x = M.embed_c (gauss_to_c (poly_eval p x))
 
-strict_side : (l r d u : ℚ) → box_excludes_zero_pred l r d u →
+pub strict_side : (l r d u : ℚ) → box_excludes_zero_pred l r d u →
     M.cbox_excludes_zero ℚ_algebra ((l, r), (d, u))
 strict_side l r d u free =
     elim (Q.≤_dec l Q.𝟘) [
@@ -41,7 +41,7 @@ strict_side l r d u free =
       ]
     ]
 
-embed_inside : (l r d u : ℚ) (w : Gauss) → box_contains l r d u w →
+pub embed_inside : (l r d u : ℚ) (w : Gauss) → box_contains l r d u w →
     M.InCBox R (M.embed_c (gauss_to_c w)) (M.embed_cbox ((l, r), (d, u)))
 embed_inside l r d u w ((hl, hr), (hd, hu)) =
     ((emb_mono l w.re hl, emb_mono w.re r hr), (emb_mono d w.im hd, emb_mono w.im u hu))

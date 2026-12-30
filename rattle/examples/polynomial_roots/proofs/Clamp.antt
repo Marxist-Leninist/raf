@@ -1,0 +1,56 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Restrict the rational approximants to [0,1]. This also handles t = 0,
+-- where the filter toward t approaches the endpoint from outside the interval.
+use Rattle.poly_roots.specs.MathBridge as M
+from Rattle.poly_roots.crate.proofs.Arith use
+    q_le_max_left, q_le_max_right, q_max_le, q_min_le_left, q_min_le_right
+use native.Rat as Q
+from native.Rat use ℚ
+from reals.Dedekind use ℝ
+from reals.Dedekind.CutOrder use Above-of_≤, Above-rat, Below-rat, rat
+from reals.Dedekind.Real use ℝ_field
+from reals.Dedekind.Tends use Tends, Tends-toward, map, toward
+from reals.Field.CompleteField use operations
+from std.Logic use inl, inr
+
+abbrev clip : ℚ → ℚ
+clip x = Q.max Q.𝟘 (Q.min x Q.𝟙)
+
+clip_bounds : (x : ℚ) → (Q.◌≤◌ Q.𝟘 (clip x)) × (Q.◌≤◌ (clip x) Q.𝟙)
+clip_bounds x =
+    (q_le_max_left Q.𝟘 (Q.min x Q.𝟙),
+     q_max_le Q.𝟘 (Q.min x Q.𝟙) Q.𝟙 (Q.total Q.𝟙 Q.𝟘 Q.zero-lt-one) (q_min_le_right x Q.𝟙))
+
+lt_clip : (p x : ℚ) → Q.◌<◌ p Q.𝟙 → Q.◌<◌ p x → Q.◌<◌ p (clip x)
+lt_clip p x p1 px =
+    let h : Q.◌<◌ p (Q.min x Q.𝟙) =
+          elim (Q.≤_dec x Q.𝟙) [
+          | inl l ↦ rw (Q.min-eq_left x Q.𝟙 l) px
+          | inr l ↦ rw (Q.min-eq_right x Q.𝟙 (Q.total x Q.𝟙 l)) p1
+          ] in
+    Q.<_of_<_of_≤ p (Q.min x Q.𝟙) (clip x) h (q_le_max_right Q.𝟘 (Q.min x Q.𝟙))
+
+clip_lt : (p x : ℚ) → Q.◌<◌ Q.𝟘 p → Q.◌<◌ x p → Q.◌<◌ (clip x) p
+clip_lt p x h0 xp =
+    let y = Q.min x Q.𝟙 in
+    elim (Q.≤_dec Q.𝟘 y) [
+    | inl l ↦ rw (Q.max-eq_right Q.𝟘 y l) (Q.<_of_≤_of_< y x p (q_min_le_left x Q.𝟙) xp)
+    | inr l ↦ rw (Q.max-eq_left Q.𝟘 y (Q.total Q.𝟘 y l)) h0
+    ]
+
+pub unit_approx : (t : ℝ) →
+    M.𝓡ℝ_spec.◌≤◌ (M.𝟘 M.𝓡ℝ_spec) t →
+    M.𝓡ℝ_spec.◌≤◌ t (M.𝟙 M.𝓡ℝ_spec) →
+    (q : ℚ → ℚ) × Tends (toward t) q t × ((x : ℚ) → (Q.◌≤◌ Q.𝟘 (q x)) × (Q.◌≤◌ (q x) Q.𝟙))
+unfolding operations ℝ_field
+unit_approx t h0 h1 =
+    let f = toward t in
+    let a = Tends-toward t in
+    let h : Tends f clip t = record {
+          above = λ p l. map f (λ x. lt_clip p x ((Below-rat Q.𝟙 p).0 (h1 p l))) (a.above p l);
+          below = λ p u. map f (λ x. clip_lt p x
+              ((Above-rat Q.𝟘 p).0 (Above-of_≤ (rat Q.𝟘) t h0 p u))) (a.below p u);
+        } in
+    (clip, h, clip_bounds)
