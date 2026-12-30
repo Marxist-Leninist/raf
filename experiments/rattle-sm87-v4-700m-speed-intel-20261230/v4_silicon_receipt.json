@@ -1,0 +1,67 @@
+{
+  "cubin_sha256": "dbd198e6736afc4d6dde05f77fcfd0cdddc0192532b968bf4e9bc33d78fb72aa",
+  "device": "Orin",
+  "tests": {
+    "vpad_fa2": {
+      "bit_exact_pad_unpad": true,
+      "fa2_vs_math_max_diff": 0.01953,
+      "gv_cos": 1.0,
+      "rattle_vpad_ms": 0.4999,
+      "torch_fpad_ms": 0.7457,
+      "fa2_rattle_ms": 2.1644,
+      "memeff_ms": 2.3611,
+      "math_ms": 25.5942,
+      "speedup_vs_memeff": 1.09,
+      "speedup_vs_math": 11.83
+    },
+    "fused_bias_relu": {
+      "fwd_bit_exact": true,
+      "bwd_bit_exact": true,
+      "rattle_ms": 1.1074,
+      "pytorch_ms": 2.976,
+      "speedup": 2.69
+    },
+    "w8a16_qkv_3072x1024": {
+      "max_diff_vs_dequant_f32": 0.00947,
+      "cos_vs_bf16_orig": 0.999968,
+      "rattle_ms": 0.1832,
+      "pytorch_bf16_ms": 0.3516,
+      "speedup": 1.92
+    },
+    "w8a16_ff0_relu_4096x1024": {
+      "max_diff_vs_dequant_f32": 0.00778,
+      "cos_vs_bf16_orig": 0.999967,
+      "rattle_ms": 0.3487,
+      "pytorch_bf16_ms": 0.3723,
+      "speedup": 1.07
+    },
+    "w8a16_ff2_add_1024x4096": {
+      "max_diff_vs_dequant_f32": 0.01552,
+      "cos_vs_bf16_orig": 0.999967,
+      "rattle_ms": 0.3501,
+      "pytorch_bf16_ms": 0.3681,
+      "speedup": 1.05
+    },
+    "w8a16_ar_head_128815x1024": {
+      "max_diff_vs_dequant_f32": 0.0,
+      "cos_vs_bf16_orig": 0.999969,
+      "rattle_ms": 4.8989,
+      "pytorch_bf16_ms": 7.9555,
+      "speedup": 1.62
+    },
+    "decode_attn_pos32_bucket256": {
+      "max_diff": 0.00391,
+      "cos": 0.999998,
+      "rattle_ms": 0.1714,
+      "pytorch_sdpa_masked_ms": 0.3412,
+      "speedup": 1.99
+    },
+    "layernorm_1024": {
+      "max_diff": 0.0,
+      "cos": 1.0,
+      "rattle_ms": 0.147,
+      "pytorch_ms": 0.1594,
+      "speedup": 1.08
+    }
+  }
+}

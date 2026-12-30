@@ -1,0 +1,51 @@
+{
+  "nll_bf16_8rows": {
+    "val_fineweb_edu": {
+      "K1": 4.81495,
+      "K4": 4.81512
+    },
+    "val_finemath": {
+      "K1": 4.04888,
+      "K4": 4.04603
+    }
+  },
+  "nll_w8a16_8rows": {
+    "val_fineweb_edu": {
+      "K1": 4.81481,
+      "K4": 4.81541
+    },
+    "val_finemath": {
+      "K1": 4.05175,
+      "K4": 4.0497
+    }
+  },
+  "nll_delta_w8_minus_bf16": {
+    "val_fineweb_edu": {
+      "K1": -0.00014,
+      "K4": 0.00029
+    },
+    "val_finemath": {
+      "K1": 0.00287,
+      "K4": 0.00367
+    }
+  },
+  "vram_w8_only_mib": 889.8,
+  "pingpong_w8_speeds_under_training_load": {
+    "K1": {
+      "tok_s": 41.89,
+      "sec_64tok": 1.528
+    },
+    "K2": {
+      "tok_s": 26.5,
+      "sec_64tok": 2.416
+    },
+    "K4": {
+      "tok_s": 17.71,
+      "sec_64tok": 3.613
+    },
+    "K6": {
+      "tok_s": 12.92,
+      "sec_64tok": 4.952
+    }
+  }
+}

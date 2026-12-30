@@ -1,0 +1,231 @@
+{
+  "ts_utc": "2026-12-30T15:01:12Z",
+  "start_ckpt": "best_merged_hf (Step 5,500)",
+  "data_shard": "rattle_train_v3_20261230/stream/057.u32 (stratified unseen, 98,304 tok/arm)",
+  "guard_start": {
+    "mem_avail_mib": 13739,
+    "gpu_temp_c": 64.34,
+    "safe_grant_mib": 5547
+  },
+  "guard_end": {
+    "mem_avail_mib": 12505,
+    "gpu_temp_c": 64.41,
+    "safe_grant_mib": 4313
+  },
+  "baseline_eval_ctrl": {
+    "eval_s": 59.49,
+    "combined_K4": 4.51021,
+    "note": "measured_on_identical_subset_prior_run"
+  },
+  "baseline_eval_v4": {
+    "val_fineweb_edu": {
+      "K1": 4.80345,
+      "K2": 4.8038,
+      "K4": 4.80598,
+      "K6": 4.80883
+    },
+    "val_finemath": {
+      "K1": 4.21691,
+      "K2": 4.21516,
+      "K4": 4.21532,
+      "K6": 4.21679
+    },
+    "combined_K1": 4.51018,
+    "combined_K4": 4.51065,
+    "combined_K6": 4.51281,
+    "loop_delta_K4_minus_K1": 0.00047,
+    "loop_delta_K6_minus_K1": 0.00263,
+    "dory_dev_K4": 2.96394,
+    "gammas": [
+      0.0764,
+      0.0644,
+      0.0541,
+      0.0462,
+      0.0337,
+      0.0798
+    ],
+    "betas": [
+      0.3944,
+      0.3936,
+      0.3964,
+      0.3997,
+      0.3981,
+      0.5
+    ],
+    "eval_s": 47.2
+  },
+  "baseline_samples": {
+    "hi": "1. The problem statement is that the problem statement is true.",
+    "ice": "1. The ice is a liquid that is used to make it easier to use.",
+    "math_add": "Subtract 0 from both sides to get 0.5.</think>\nAnswer: 349",
+    "math_alg": "Subtract 11 from both sides to get 2x = 12. Divide both sides by"
+  },
+  "eval_speedup_v4_vs_ctrl": 1.26,
+  "arm_a_control": {
+    "arm": "A_control_train_v3",
+    "n_steps": 12,
+    "tokens": 98304,
+    "avg_tok_s": 340.8,
+    "median_tok_s": 334.0,
+    "median_step_s": 24.524,
+    "total_train_s": 288.47,
+    "peak_cuda_gb": 6.69,
+    "v4_launches": 13500,
+    "v3_launches": 7896,
+    "mean_loss_last5": 4.2244,
+    "eval": {
+      "val_fineweb_edu": {
+        "K1": 4.8172,
+        "K2": 4.81675,
+        "K4": 4.81874,
+        "K6": 4.82107
+      },
+      "val_finemath": {
+        "K1": 4.23247,
+        "K2": 4.23003,
+        "K4": 4.22957,
+        "K6": 4.23017
+      },
+      "combined_K1": 4.52483,
+      "combined_K4": 4.52416,
+      "combined_K6": 4.52562,
+      "loop_delta_K4_minus_K1": -0.00068,
+      "loop_delta_K6_minus_K1": 0.00079,
+      "dory_dev_K4": 3.06939,
+      "gammas": [
+        0.076,
+        0.0626,
+        0.0525,
+        0.0462,
+        0.0337,
+        0.0798
+      ],
+      "betas": [
+        0.3945,
+        0.3934,
+        0.3961,
+        0.3997,
+        0.3981,
+        0.5
+      ],
+      "eval_s": 48.01
+    },
+    "samples": {
+      "hi": "1. The problem statement is that the function is a function of the function. The function is",
+      "ice": "1. The ice is a liquid, and it is a liquid.",
+      "math_add": "Subtract 0 from both sides to get 0.5.</think>\nAnswer: 348",
+      "math_alg": "Subtract 11 from both sides to get 37.</think>\nAnswer: 37"
+    }
+  },
+  "arm_b_rattle_v4": {
+    "arm": "B_rattle_v4_muon_looprevival",
+    "n_steps": 12,
+    "tokens": 98304,
+    "avg_tok_s": 192.0,
+    "median_tok_s": 183.3,
+    "median_step_s": 44.701,
+    "total_train_s": 511.87,
+    "peak_cuda_gb": 6.65,
+    "v4_launches": 33732,
+    "v3_launches": 6904,
+    "mean_loss_last5": 4.2394,
+    "eval": {
+      "val_fineweb_edu": {
+        "K1": 4.81538,
+        "K2": 4.81336,
+        "K4": 4.81353,
+        "K6": 4.81664
+      },
+      "val_finemath": {
+        "K1": 4.23169,
+        "K2": 4.22839,
+        "K4": 4.22531,
+        "K6": 4.22609
+      },
+      "combined_K1": 4.52354,
+      "combined_K4": 4.51942,
+      "combined_K6": 4.52136,
+      "loop_delta_K4_minus_K1": -0.00412,
+      "loop_delta_K6_minus_K1": -0.00217,
+      "dory_dev_K4": 3.01995,
+      "gammas": [
+        0.0798,
+        0.0798,
+        0.0798,
+        0.0798,
+        0.0798,
+        0.0798
+      ],
+      "betas": [
+        0.3931,
+        0.3923,
+        0.3949,
+        0.3997,
+        0.3981,
+        0.5
+      ],
+      "eval_s": 67.05
+    },
+    "samples": {
+      "hi": "1. The problem statement is that the problem statement is not true. The problem statement is that",
+      "ice": "1. The ice is a liquid that is not in the water.",
+      "math_add": "Subtract 0 from both sides to get 0.5.</think>\nAnswer: 348",
+      "math_alg": "Subtract 11 from both sides to get 37.</think>\nAnswer: 37"
+    }
+  },
+  "arm_b_plus_chat_hygiene_4steps": {
+    "eval": {
+      "val_fineweb_edu": {
+        "K1": 4.8285,
+        "K2": 4.82604,
+        "K4": 4.82503,
+        "K6": 4.82784
+      },
+      "val_finemath": {
+        "K1": 4.24542,
+        "K2": 4.24116,
+        "K4": 4.23742,
+        "K6": 4.2378
+      },
+      "combined_K1": 4.53696,
+      "combined_K4": 4.53123,
+      "combined_K6": 4.53282,
+      "loop_delta_K4_minus_K1": -0.00574,
+      "loop_delta_K6_minus_K1": -0.00414,
+      "dory_dev_K4": 3.00555,
+      "gammas": [
+        0.0798,
+        0.0798,
+        0.0798,
+        0.0798,
+        0.0798,
+        0.0798
+      ],
+      "betas": [
+        0.3928,
+        0.3918,
+        0.3945,
+        0.3997,
+        0.3981,
+        0.5
+      ],
+      "eval_s": 75.09
+    },
+    "samples": {
+      "hi": "1. The problem statement is that the function is a function of the function. The function is",
+      "ice": "1. The ice is a liquid that is not in the water.",
+      "math_add": "Subtract 279 from both sides to get 0.5.</think>\nAnswer: 348",
+      "math_alg": "Subtract 11 from both sides to get 37.</think>\nAnswer: 37"
+    }
+  },
+  "summary_comparison": {
+    "train_med_tok_s_speedup": 0.55,
+    "train_avg_tok_s_speedup": 0.56,
+    "eval_speedup": 0.72,
+    "delta_combined_K4_B_minus_A": -0.00474,
+    "delta_dory_K4_B_minus_A": -0.04944,
+    "loop_delta_K4_minus_K1_baseline": 0.00047,
+    "loop_delta_K4_minus_K1_arm_a": -0.00068,
+    "loop_delta_K4_minus_K1_arm_b": -0.00412
+  }
+}

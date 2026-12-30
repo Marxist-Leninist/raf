@@ -1,0 +1,35 @@
+{
+  "kernels": [
+    "rattle_sm87_vpad64_to_128_bf16",
+    "rattle_sm87_vunpad128_to_64_bf16",
+    "rattle_sm87_fused_bias_relu_bf16",
+    "rattle_sm87_fused_relu_bwd_bf16",
+    "rattle_sm87_w8a16_gemv_bf16",
+    "rattle_sm87_w8a16_gemv_relu_bf16",
+    "rattle_sm87_w8a16_gemv_add_bf16",
+    "rattle_sm87_w8a16_gemv_f32",
+    "rattle_sm87_decode_attn_bf16",
+    "rattle_sm87_layernorm_bf16"
+  ],
+  "kernel_count": 10,
+  "compiler_mutants_rejected": "8/8",
+  "rejected": [
+    "m1_bad_target",
+    "m2_bad_vec_w8a16",
+    "m3_drop_align",
+    "m4_unbounded_k",
+    "m5_drop_eps_gt0",
+    "m6_wrong_intrinsic",
+    "m7_swap_args",
+    "m8_dup_symbol"
+  ],
+  "cubin_bytes": 46880,
+  "spills_zero": true,
+  "sha256": {
+    "rattle_v4_kernels.rt": "dfb6c536178f91a89772c05da109b753605237e4aca80f02a239dd58f3a7ea2b",
+    "rattle_v4_compiler.py": "6a6337c904289e6a86c0f9d1acc86c4a6752f8dc58271b89b50fc29b5bfe6d64",
+    "rattle_sm87_v4_all.ptx": "633217b6bad79154b418de29bad3d904a290c65234b2efa865e472eabedb3b75",
+    "rattle_sm87_v4_all.sm87.cubin": "dbd198e6736afc4d6dde05f77fcfd0cdddc0192532b968bf4e9bc33d78fb72aa"
+  },
+  "ptxas_log": "ptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function 'rattle_sm87_layernorm_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_layernorm_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 34 registers, used 1 barriers, 32 bytes smem, 392 bytes cmem[0]\nptxas info    : Compile time = 14.945 ms\nptxas info    : Compiling entry function 'rattle_sm87_decode_attn_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_decode_attn_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 28 registers, used 1 barriers, 16 bytes smem, 396 bytes cmem[0]\nptxas info    : Compile time = 13.202 ms\nptxas info    : Compiling entry function 'rattle_sm87_w8a16_gemv_f32' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_w8a16_gemv_f32\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 40 registers, used 1 barriers, 400 bytes cmem[0]\nptxas info    : Compile time = 11.450 ms\nptxas info    : Compiling entry function 'rattle_sm87_w8a16_gemv_add_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_w8a16_gemv_add_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 40 registers, used 1 barriers, 412 bytes cmem[0]\nptxas info    : Compile time = 11.876 ms\nptxas info    : Compiling entry function 'rattle_sm87_w8a16_gemv_relu_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_w8a16_gemv_relu_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 40 registers, used 1 barriers, 400 bytes cmem[0]\nptxas info    : Compile time = 11.141 ms\nptxas info    : Compiling entry function 'rattle_sm87_w8a16_gemv_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_w8a16_gemv_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 40 registers, used 1 barriers, 404 bytes cmem[0]\nptxas info    : Compile time = 11.740 ms\nptxas info    : Compiling entry function 'rattle_sm87_fused_relu_bwd_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_fused_relu_bwd_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 21 registers, used 0 barriers, 380 bytes cmem[0]\nptxas info    : Compile time = 2.777 ms\nptxas info    : Compiling entry function 'rattle_sm87_fused_bias_relu_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_fused_bias_relu_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 22 registers, used 0 barriers, 384 bytes cmem[0]\nptxas info    : Compile time = 3.350 ms\nptxas info    : Compiling entry function 'rattle_sm87_vunpad128_to_64_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_vunpad128_to_64_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 14 registers, used 0 barriers, 372 bytes cmem[0]\nptxas info    : Compile time = 1.806 ms\nptxas info    : Compiling entry function 'rattle_sm87_vpad64_to_128_bf16' for 'sm_87'\nptxas info    : Function properties for rattle_sm87_vpad64_to_128_bf16\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 14 registers, used 0 barriers, 372 bytes cmem[0]\nptxas info    : Compile time = 1.813 ms"
+}

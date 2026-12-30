@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+// Rattle SM87 v4 Training & Inference Kernel Module for AGILLM-3 700M Looped.
+// Compiled by rattle_v4_compiler.py (PTX 8.5, sm_87, 0 spills) + proved by AnTT PTXModelV4 (0 axioms).
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_vpad64_to_128_bf16(out: *mut bf16, v: *const bf16, n_rows: u32)
+requires { aligned16(out, v) && n_rows > 0 && n_rows <= 4194304 }
+ensures { forall r < n_rows: (forall c < 64: out[r*128 + c] == v[r*64 + c]) && (forall c < 64: out[r*128 + 64 + c] == 0) }
+{ vpad64_to_128_bf16x8(out, v, n_rows); }
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_vunpad128_to_64_bf16(out: *mut bf16, z: *const bf16, n_rows: u32)
+requires { aligned16(out, z) && n_rows > 0 && n_rows <= 4194304 }
+ensures { forall r < n_rows: forall c < 64: out[r*64 + c] == z[r*128 + c] }
+{ vunpad128_to_64_bf16x8(out, z, n_rows); }
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_fused_bias_relu_bf16(out: *mut bf16, x: *const bf16, bias: *const bf16, d: u32, n: u32)
+requires { aligned16(out, x, bias) && d > 0 && d % 8 == 0 && n % 8 == 0 && n <= 268435456 }
+ensures { forall i < n: out[i] == bf16_rn(max(0.0, f32(x[i]) + f32(bias[i % d]))) }
+{ fused_bias_relu_bf16x8(out, x, bias, d, n); }
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_fused_relu_bwd_bf16(dx: *mut bf16, dy: *const bf16, y: *const bf16, n: u32)
+requires { aligned16(dx, dy, y) && n % 8 == 0 && n <= 268435456 }
+ensures { forall i < n: dx[i] == select(f32(y[i]) > 0.0, dy[i], 0) }
+{ fused_relu_bwd_bf16x8(dx, dy, y, n); }
+
+#[target(sm_87)]
+#[vec(16, s8)]
+gpu fn rattle_sm87_w8a16_gemv_bf16(out: *mut bf16, w_i8: *const s8, scale: *const f32, bias: *const bf16, x: *const bf16, has_bias: u32, m: u32, k: u32)
+requires { aligned16(w_i8, x) && m > 0 && k > 0 && k % 512 == 0 && k <= 4096 }
+ensures { forall r < m: out[r] == bf16_rn(scale[r] * sum_j(s8(w_i8[r*k+j]) * f32(x[j])) + select(has_bias != 0, f32(bias[r]), 0.0)) }
+{ w8a16_gemv_warp16(out, w_i8, scale, bias, x, has_bias, m, k); }
+
+#[target(sm_87)]
+#[vec(16, s8)]
+gpu fn rattle_sm87_w8a16_gemv_relu_bf16(out: *mut bf16, w_i8: *const s8, scale: *const f32, bias: *const bf16, x: *const bf16, m: u32, k: u32)
+requires { aligned16(w_i8, x) && m > 0 && k > 0 && k % 512 == 0 && k <= 4096 }
+ensures { forall r < m: out[r] == bf16_rn(max(0.0, scale[r] * sum_j(s8(w_i8[r*k+j]) * f32(x[j])) + f32(bias[r]))) }
+{ w8a16_gemv_relu_warp16(out, w_i8, scale, bias, x, m, k); }
+
+#[target(sm_87)]
+#[vec(16, s8)]
+gpu fn rattle_sm87_w8a16_gemv_add_bf16(out: *mut bf16, w_i8: *const s8, scale: *const f32, bias: *const bf16, x: *const bf16, res: *const bf16, has_bias: u32, m: u32, k: u32)
+requires { aligned16(w_i8, x) && m > 0 && k > 0 && k % 512 == 0 && k <= 4096 }
+ensures { forall r < m: out[r] == bf16_rn(f32(res[r]) + scale[r] * sum_j(s8(w_i8[r*k+j]) * f32(x[j])) + select(has_bias != 0, f32(bias[r]), 0.0)) }
+{ w8a16_gemv_add_warp16(out, w_i8, scale, bias, x, res, has_bias, m, k); }
+
+#[target(sm_87)]
+#[vec(16, s8)]
+gpu fn rattle_sm87_w8a16_gemv_f32(out: *mut f32, w_i8: *const s8, scale: *const f32, bias: *const bf16, x: *const bf16, m: u32, k: u32)
+requires { aligned16(w_i8, x) && m > 0 && k > 0 && k % 512 == 0 && k <= 4096 }
+ensures { forall r < m: out[r] == scale[r] * sum_j(s8(w_i8[r*k+j]) * f32(x[j])) + f32(bias[r]) }
+{ w8a16_gemv_f32_warp16(out, w_i8, scale, bias, x, m, k); }
+
+#[target(sm_87)]
+#[vec(1, bf16)]
+gpu fn rattle_sm87_decode_attn_bf16(out: *mut bf16, q: *const bf16, kb: *const bf16, vb: *const bf16, pos_ptr: *const u64, max_kv: u32)
+requires { aligned16(out, q, kb, vb) && max_kv > 0 && max_kv <= 4096 }
+ensures { forall h < 16: forall d < 64: out[h*64+d] == bf16_rn(online_softmax_attn_128x64(q[h], kb[h,0..pos+1], vb[h,0..pos+1], 0.125)[d]) }
+{ decode_attn_online_128x64(out, q, kb, vb, pos_ptr, max_kv); }
+
+#[target(sm_87)]
+#[vec(8, bf16)]
+gpu fn rattle_sm87_layernorm_bf16(out: *mut bf16, x: *const bf16, weight: *const bf16, bias: *const bf16, eps: f32, d: u32)
+requires { aligned16(out, x, weight, bias) && d == 1024 && eps > 0.0 }
+ensures { forall i < 1024: out[i] == bf16_rn(((f32(x[i]) - mean(x)) * rsqrt(var(x) + eps)) * f32(weight[i]) + f32(bias[i])) }
+{ layernorm_1024_bf16x8(out, x, weight, bias, eps, d); }
