@@ -1,0 +1,12 @@
+{
+  "name": "powerloss_physics",
+  "version": "0.1.0",
+  "crates": {
+    "powerloss_physics": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

@@ -1,0 +1,76 @@
+-- Standalone zero-axiom machine-checked electrical & commit-durability theorems
+-- and proof helpers for `powerloss_physics`.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, ThisTarget, cond, eqb, false, leb, ltb, true, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.powerloss_physics.specs use
+    spec_barrier_admits_ack, spec_cap_energy_pj, spec_classify_recovery,
+    spec_min_ocv_mv, spec_sector_outcome, spec_usable_holdup_pj
+from Rattle.powerloss_physics.crate.needs use
+    physics-usable_holdup_energy_pj-overflow_sub-result-goal
+
+-- Arithmetic monotonicity lemmas (constructive induction on ℕ, zero axioms).
+pub sq_le_rev : (a b : ℕ) → a * a ≤ b * b → a ≤ b
+sq_le_rev a b h = grind
+
+pub mul_le_right : (a b c : ℕ) → b ≤ c → a * b ≤ a * c
+mul_le_right zero b c h = grind
+mul_le_right (suc a) b c h = grind (mul_le_right a b c h)
+
+pub mul_le_left : (a b c : ℕ) → a ≤ b → a * c ≤ b * c
+mul_le_left a b c h = grind (mul_le_right c a b h)
+
+pub sq_mono : (v1 v2 : ℕ) → v1 ≤ v2 → v1 * v1 ≤ v2 * v2
+sq_mono v1 v2 h = grind (mul_le_right v1 v1 v2 h, mul_le_left v1 v2 v2 h)
+
+-- Theorem 1: Capacitor stored energy E = floor(C * V^2 / 2) is monotone in voltage V.
+pub law_cap_energy_monotone :
+    (c v1 v2 : ℕ) → v1 ≤ v2 → spec_cap_energy_pj c v1 ≤ spec_cap_energy_pj c v2
+law_cap_energy_monotone c v1 v2 h =
+    grind (mul_le_right c (v1 * v1) (v2 * v2) (sq_mono v1 v2 h))
+
+-- Proof obligation for `usable_holdup_energy_pj` subtraction non-underflow.
+pub physics-usable_holdup_energy_pj-overflow_sub-result {𝓁} :
+    physics-usable_holdup_energy_pj-overflow_sub-result-goal {𝓁}
+physics-usable_holdup_energy_pj-overflow_sub-result known =
+    grind (law_cap_energy_monotone known.args.cap_uf known.args.v_uvlo_mv known.args.v_init_mv)
+
+-- Theorem 2: Minimum OCV to stay above UVLO under ESR load is always >= V_uvlo.
+pub law_min_ocv_ge_uvlo : (v_uvlo esr p_in : ℕ) → v_uvlo ≤ spec_min_ocv_mv v_uvlo esr p_in
+law_min_ocv_ge_uvlo v_uvlo esr p_in = grind
+
+-- Theorem 3: Usable holdup energy is strictly zero at or below UVLO cutoff.
+pub law_usable_zero_below_uvlo :
+    (c v_init v_uvlo : ℕ) → v_init ≤ v_uvlo → spec_usable_holdup_pj c v_init v_uvlo ≡ 0
+law_usable_zero_below_uvlo c v_init v_uvlo h = grind
+
+-- Theorem 4: Barrier-enforced ACK safety — whenever barriers admit ACK, recovery is
+-- guaranteed to be RECOVERY_NEW_CLEAN (1), ruling out torn corruption (2) and
+-- phantom-ACK loss (3) for all boolean hardware fault states.
+pub law_barrier_ack_always_new_clean :
+    (d_dur d_torn r_dur m_torn : Bool) →
+    spec_barrier_admits_ack d_dur d_torn r_dur m_torn ≡ true →
+    spec_classify_recovery d_dur d_torn r_dur m_torn true ≡ 1
+law_barrier_ack_always_new_clean d_dur d_torn r_dur m_torn h = grind
+
+-- Theorem 5: Unbarriered ACK counterexample witness — acknowledging before durable
+-- flush causes RECOVERY_PHANTOM_ACK_LOST (3) on sudden power cut.
+pub law_unbarriered_ack_phantom_loss :
+    spec_classify_recovery false false false false true ≡ 3
+law_unbarriered_ack_phantom_loss = grind
+
+-- Theorem 6: Sector interruption outcome is always well-classified in {0, 1, 2}.
+pub law_sector_outcome_bounded :
+    (start dur holdup : ℕ) → spec_sector_outcome start dur holdup ≤ 2
+law_sector_outcome_bounded start dur holdup = grind
+
+-- Theorem 7: Full-holdup guarantee — if holdup >= start + dur, sector is durable (2).
+pub law_sector_durable_after_window :
+    (start dur holdup : ℕ) → 1 ≤ dur → start + dur ≤ holdup →
+    spec_sector_outcome start dur holdup ≡ 2
+law_sector_durable_after_window start dur holdup hdur hhold = grind
+
+pub ruleset default_tactic = (auto, sq_le_rev)

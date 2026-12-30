@@ -1,0 +1,62 @@
+{
+  "total": 5,
+  "rejected": 5,
+  "all_rejected": true,
+  "results": [
+    {
+      "mutant": "m1_dropped_esr_drop",
+      "rejected": true,
+      "rc": 101,
+      "sec": 20.64,
+      "excerpt": [
+        "error: `physics-terminal_voltage_mv` has goals that its tactic doesn't prove",
+        "error: the proof of `powerloss_physics` with its tests failed, so nothing is proved"
+      ]
+    },
+    {
+      "mutant": "m2_wrong_jacobi_factor_2_vs_4",
+      "rejected": true,
+      "rc": 101,
+      "sec": 25.3,
+      "excerpt": [
+        "error: `physics-within_jacobi_limit` has goals that its tactic doesn't prove",
+        "error: the proof of `powerloss_physics` with its tests failed, so nothing is proved"
+      ]
+    },
+    {
+      "mutant": "m3_torn_sector_off_by_one",
+      "rejected": true,
+      "rc": 101,
+      "sec": 25.42,
+      "excerpt": [
+        "error: `physics-sector_interrupt_outcome` has goals that its tactic doesn't prove",
+        "    values at this goal: in `physics-sector_interrupt_outcome` (src/physics.rt:270), the `ensures clause-exact_outcome` does not follow. start_us = 0, dur_us = 1, holdup_us = 1, then value = 1 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.",
+        "      -- change the statement, or bring in a hypothesis that rules out the values shown \u2014 `grind_qf`: the goal does not follow.",
+        "error: the proof of `powerloss_physics` with its tests failed, so nothing is proved"
+      ]
+    },
+    {
+      "mutant": "m4_broken_barrier_allows_phantom_ack",
+      "rejected": true,
+      "rc": 101,
+      "sec": 25.89,
+      "excerpt": [
+        "error: `physics-barrier_admits_ack` has goals that its tactic doesn't prove",
+        "      -- change the statement, or bring in a hypothesis that rules out the values shown \u2014 `grind_qf`: the goal does not follow.",
+        "error: the proof of `powerloss_physics` with its tests failed, so nothing is proved"
+      ]
+    },
+    {
+      "mutant": "m5_isqrt_off_by_one_return",
+      "rejected": true,
+      "rc": 101,
+      "sec": 24.81,
+      "excerpt": [
+        "error: `physics-isqrt_mv2` has goals that its tactic doesn't prove",
+        "    values at this goal: in `physics-isqrt_mv2` (src/physics.rt:64), the `ensures clause-lo_sq` does not follow. n = 0, now.lo = 0, now.hi = 1 fit everything that is known here. Either the code is wrong there, or an invariant or a `requires` is missing.",
+        "      -- change the statement, or bring in a hypothesis that rules out the values shown \u2014 `grind_qf`: the goal does not follow.",
+        "error: the proof of `powerloss_physics` with its tests failed, so nothing is proved"
+      ]
+    }
+  ]
+}

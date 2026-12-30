@@ -1,0 +1,79 @@
+-- Pure mathematical specifications for the deterministic electrical power-loss
+-- and storage-controller durability physics kernels.
+-- Zero axioms; all definitions are constructive arithmetic and boolean formulas.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true
+from std.Path use ◌≡◌
+
+-- Stored capacitor energy E = floor(C * V^2 / 2) in exact picojoules.
+abbrev pub spec_cap_energy_pj : ℕ → ℕ → ℕ
+spec_cap_energy_pj cap_uf v_mv = (cap_uf * (v_mv * v_mv)) / 2
+
+-- Usable holdup energy between initial OCV and cutoff threshold in picojoules.
+abbrev pub spec_usable_holdup_pj : ℕ → ℕ → ℕ → ℕ
+spec_usable_holdup_pj cap_uf v_init_mv v_uvlo_mv =
+    cond (leb v_init_mv v_uvlo_mv)
+      0
+      (spec_cap_energy_pj cap_uf v_init_mv - spec_cap_energy_pj cap_uf v_uvlo_mv)
+
+-- Conservative DC-DC buck regulator input power P_in = ceil(P_load * 1000 / eta) in mW.
+abbrev pub spec_buck_input_mw : ℕ → ℕ → ℕ
+spec_buck_input_mw p_load_mw eta_permille =
+    ((p_load_mw * 1000) + (eta_permille - 1)) / eta_permille
+
+-- Minimum capacitor open-circuit voltage V_c_min (mV) required to hold V_term >= V_uvlo
+-- across internal ESR while delivering P_in.
+abbrev pub spec_min_ocv_mv : ℕ → ℕ → ℕ → ℕ
+spec_min_ocv_mv v_uvlo_mv esr_mohm p_in_mw =
+    v_uvlo_mv + ((((((p_in_mw * 1000) + (v_uvlo_mv - 1)) / v_uvlo_mv) * esr_mohm) + 999) / 1000)
+
+-- Conservative internal ESR Joule heat loss P_esr = ceil(I^2 * R_esr / 10^6) in mW.
+abbrev pub spec_esr_heat_mw : ℕ → ℕ → ℕ
+spec_esr_heat_mw current_ma esr_mohm =
+    (((current_ma * current_ma) * esr_mohm) + 999999) / 1000000
+
+-- Conservative PLP holdup budget admission predicate:
+-- true iff V_init > V_c_min and ESR-derated usable capacitor energy covers
+-- (P_in + P_esr_max) * flush_us * 1000 pJ.
+abbrev pub spec_plp_admits : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+spec_plp_admits cap_uf v_init_mv v_uvlo_mv esr_mohm p_load_mw eta_permille flush_us =
+    cond
+      (leb v_init_mv (spec_min_ocv_mv v_uvlo_mv esr_mohm (spec_buck_input_mw p_load_mw eta_permille)))
+      false
+      (leb
+        (((spec_buck_input_mw p_load_mw eta_permille) +
+          spec_esr_heat_mw
+            ((((spec_buck_input_mw p_load_mw eta_permille) * 1000) + (v_uvlo_mv - 1)) / v_uvlo_mv)
+            esr_mohm) * flush_us * 1000)
+        (spec_usable_holdup_pj
+          cap_uf
+          v_init_mv
+          (spec_min_ocv_mv v_uvlo_mv esr_mohm (spec_buck_input_mw p_load_mw eta_permille))))
+
+-- Sector interruption outcome: 0 = unwritten, 1 = torn partial, 2 = durable.
+abbrev pub spec_sector_outcome : ℕ → ℕ → ℕ → ℕ
+spec_sector_outcome start_us dur_us holdup_us =
+    cond (leb holdup_us start_us)
+      0
+      (cond (ltb holdup_us (start_us + dur_us)) 1 2)
+
+-- Barrier-enforced ACK admission gate.
+abbrev pub spec_barrier_admits_ack : Bool → Bool → Bool → Bool → Bool
+spec_barrier_admits_ack data_durable data_torn rename_durable meta_torn =
+    cond data_durable
+      (cond data_torn false (cond rename_durable (cond meta_torn false true) false))
+      false
+
+-- Atomic commit recovery classifier:
+-- 0 = OLD_CLEAN, 1 = NEW_CLEAN, 2 = CORRUPT_TORN, 3 = PHANTOM_ACK_LOST.
+abbrev pub spec_classify_recovery : Bool → Bool → Bool → Bool → Bool → ℕ
+spec_classify_recovery data_durable data_torn rename_durable meta_torn ack_sent =
+    cond meta_torn
+      2
+      (cond (cond rename_durable data_torn false)
+        2
+        (cond (cond data_durable rename_durable false)
+          1
+          (cond ack_sent 3 0)))

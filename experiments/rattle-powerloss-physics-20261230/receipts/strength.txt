@@ -1,0 +1,31 @@
+    Checking the proof kit of /mnt/geth-vol1/agy-rattle-upgrade-20261229/toolchain/preview4-linux/rattle-x86_64-linux
+      Asking 18 public functions of powerloss_physics
+fixed  isqrt_mv2  powerloss_physics:src/physics.rt:49
+fixed  cap_energy_pj  powerloss_physics:src/physics.rt:70
+fixed  usable_holdup_energy_pj  powerloss_physics:src/physics.rt:80
+fixed  total_load_power_mw  powerloss_physics:src/physics.rt:95
+open   buck_input_power_mw  powerloss_physics:src/physics.rt:112
+       proved equal under its `requires`, but no input that meets them was found (they may contradict each other)
+fixed  max_transfer_power_mw  powerloss_physics:src/physics.rt:125
+fixed  within_jacobi_limit  powerloss_physics:src/physics.rt:137
+open   solve_current_ma  powerloss_physics:src/physics.rt:152
+       no proof that it is fixed, and no checked counterexample
+fixed  terminal_voltage_mv  powerloss_physics:src/physics.rt:174
+open   min_ocv_for_uvlo_mv  powerloss_physics:src/physics.rt:200
+       proved equal under its `requires`, but no input that meets them was found (they may contradict each other)
+fixed  esr_heat_loss_mw  powerloss_physics:src/physics.rt:215
+fixed  step_capacitor_uv  powerloss_physics:src/physics.rt:228
+fixed  sector_interrupt_outcome  powerloss_physics:src/physics.rt:257
+fixed  sector_torn_bytes  powerloss_physics:src/physics.rt:275
+fixed  classify_commit_recovery  powerloss_physics:src/physics.rt:303
+fixed  barrier_admits_ack  powerloss_physics:src/physics.rt:329
+open   barrier_ack_recovery_guaranteed  powerloss_physics:src/physics.rt:346
+       proved equal under its `requires`, but no input that meets them was found (they may contradict each other)
+open   plp_budget_guarantees_flush  powerloss_physics:src/physics.rt:365
+       proved equal under its `requires`, but no input that meets them was found (they may contradict each other)
+
+13 fixed, 0 loose (0 on purpose), 5 open, in 40.8s.
+fixed: the contract allows one outcome for each input. It doesn't say that it is the right one.
+       An outcome is the result and what is left in `&mut` arguments, as clauses see them.
+loose: two outcomes keep the contract; the compiler checked both. open: neither was shown.
+Nothing here says that the code keeps its contract: that is `cargo-rattle prove`.

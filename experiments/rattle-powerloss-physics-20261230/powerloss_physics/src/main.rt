@@ -1,0 +1,664 @@
+//! Pure-Rattle Deterministic Electrical Power-Loss & Storage-Controller Simulator CLI.
+//!
+//! Zero unsafe, zero axioms, zero --unproved.
+//! Drives multi-step capacitor/ESR/DC-DC ODE discharge, controller writeback queues,
+//! sector-level tearing, and atomic commit durability sweeps using the proved kernels
+//! in `physics.rt`.
+
+#![dialect(Rattle)]
+#![targets("x86_64-linux")]
+
+mod physics;
+
+use std::env;
+use physics::{
+    RECOVERY_CORRUPT_TORN, RECOVERY_NEW_CLEAN, RECOVERY_OLD_CLEAN, RECOVERY_PHANTOM_ACK_LOST,
+    SECTOR_DURABLE, SECTOR_TORN_PARTIAL, SECTOR_UNWRITTEN,
+    barrier_ack_recovery_guaranteed, barrier_admits_ack, buck_input_power_mw, cap_energy_pj,
+    classify_commit_recovery, esr_heat_loss_mw, isqrt_mv2, max_transfer_power_mw,
+    min_ocv_for_uvlo_mv, plp_budget_guarantees_flush, sector_interrupt_outcome, sector_torn_bytes,
+    solve_current_ma, step_capacitor_uv, terminal_voltage_mv, total_load_power_mw,
+    usable_holdup_energy_pj, within_jacobi_limit,
+};
+
+#[derive(Copy, Clone, Drop)]
+struct Profile {
+    name: &'static str,
+    cap_uf: u64,
+    v_init_mv: u64,
+    v_uvlo_mv: u64,
+    esr_mohm: u64,
+    p_idle_mw: u64,
+    p_bg_mw: u64,
+    p_write_mw: u64,
+    eta_permille: u64,
+    us_per_sector: u64,
+    data_sectors: u64,
+    meta_sectors: u64,
+}
+
+#[derive(Copy, Clone, Drop)]
+struct SimResult {
+    holdup_us: u64,
+    steps: u64,
+    v_final_mv: u64,
+    v_term_final_mv: u64,
+    peak_current_ma: u64,
+    energy_init_pj: u64,
+    energy_final_pj: u64,
+    energy_buck_in_pj: u64,
+    energy_esr_heat_pj: u64,
+    jacobi_collapsed: bool,
+    durable_sectors: u64,
+    torn_sectors: u64,
+    unwritten_sectors: u64,
+    torn_byte_offset: u64,
+    data_durable: bool,
+    data_torn: bool,
+    rename_durable: bool,
+    meta_torn: bool,
+    recovery_with_barrier_ack: u8,
+    recovery_no_barrier_ack: u8,
+    recovery_pre_ack_cut: u8,
+    plp_admitted: bool,
+}
+
+fn simulate_discharge(p: &Profile, dt_us: u64, max_steps: u64) -> SimResult {
+    let cap_uf = if p.cap_uf < 1 {
+        1
+    } else if p.cap_uf > 1_000_000 {
+        1_000_000
+    } else {
+        p.cap_uf
+    };
+    let v_init_mv = if p.v_init_mv > 60_000 { 60_000 } else { p.v_init_mv };
+    let v_uvlo_mv = if p.v_uvlo_mv < 1_000 {
+        1_000
+    } else if p.v_uvlo_mv > 60_000 {
+        60_000
+    } else {
+        p.v_uvlo_mv
+    };
+    let esr_mohm = if p.esr_mohm < 1 {
+        1
+    } else if p.esr_mohm > 10_000 {
+        10_000
+    } else {
+        p.esr_mohm
+    };
+    let p_idle_mw = if p.p_idle_mw > 30_000 { 30_000 } else { p.p_idle_mw };
+    let p_bg_mw = if p.p_bg_mw > 40_000 { 40_000 } else { p.p_bg_mw };
+    let p_write_mw = if p.p_write_mw > 30_000 { 30_000 } else { p.p_write_mw };
+    let eta_permille = if p.eta_permille < 500 {
+        500
+    } else if p.eta_permille > 1_000 {
+        1_000
+    } else {
+        p.eta_permille
+    };
+    let dt = if dt_us < 1 {
+        1
+    } else if dt_us > 1_000 {
+        1_000
+    } else {
+        dt_us
+    };
+    let step_cap = if max_steps > 10_000 { 10_000 } else { max_steps };
+    let us_per_sector = if p.us_per_sector < 1 {
+        1
+    } else if p.us_per_sector > 10_000 {
+        10_000
+    } else {
+        p.us_per_sector
+    };
+    let data_sectors = if p.data_sectors > 1_000 { 1_000 } else { p.data_sectors };
+    let meta_sectors = if p.meta_sectors > 1_000 { 1_000 } else { p.meta_sectors };
+
+    let mut v_uv: u64 = v_init_mv * 1_000;
+    let total_sectors = data_sectors + meta_sectors;
+    let total_flush_us = total_sectors * us_per_sector;
+
+    let energy_init_pj = cap_energy_pj(cap_uf, v_init_mv);
+    let mut holdup_us: u64 = 0;
+    let mut steps: u64 = 0;
+    let mut peak_current_ma: u64 = 0;
+    let mut energy_buck_in_pj: u64 = 0;
+    let mut energy_esr_heat_pj: u64 = 0;
+    let mut jacobi_collapsed = false;
+    let mut v_term_last: u64 = v_init_mv;
+
+    while steps < step_cap {
+        let v_mv = v_uv / 1_000;
+        let writing = holdup_us < total_flush_us;
+        let p_load = total_load_power_mw(p_idle_mw, p_bg_mw, p_write_mw, writing);
+        let p_in = buck_input_power_mw(p_load, eta_permille);
+
+        if !within_jacobi_limit(v_mv, esr_mohm, p_in) {
+            jacobi_collapsed = true;
+            v_term_last = 0;
+            break;
+        }
+        let (i_ma, _root_mv) = solve_current_ma(v_mv, esr_mohm, p_in);
+        if i_ma > 100_000 {
+            jacobi_collapsed = true;
+            v_term_last = 0;
+            break;
+        }
+        let vt = terminal_voltage_mv(v_mv, i_ma, esr_mohm);
+        if vt < v_uvlo_mv {
+            v_term_last = vt;
+            break;
+        }
+        if i_ma > peak_current_ma {
+            peak_current_ma = i_ma;
+        }
+        v_term_last = vt;
+        let p_esr = esr_heat_loss_mw(i_ma, esr_mohm);
+        let d_buck = p_in * dt * 1_000;
+        let d_esr = p_esr * dt * 1_000;
+        if energy_buck_in_pj <= 10_000_000_000_000_000 {
+            energy_buck_in_pj = energy_buck_in_pj + d_buck;
+        }
+        if energy_esr_heat_pj <= 10_000_000_000_000_000 {
+            energy_esr_heat_pj = energy_esr_heat_pj + d_esr;
+        }
+        v_uv = step_capacitor_uv(v_uv, cap_uf, i_ma, dt);
+        holdup_us = holdup_us + dt;
+        steps = steps + 1;
+        if holdup_us >= total_flush_us + 2_000 {
+            break;
+        }
+    }
+
+    let v_final_mv = v_uv / 1_000;
+    let energy_final_pj = cap_energy_pj(cap_uf, v_final_mv);
+
+    let mut durable_sectors: u64 = 0;
+    let mut torn_sectors: u64 = 0;
+    let mut unwritten_sectors: u64 = 0;
+    let mut torn_byte_offset: u64 = 0;
+
+    let mut data_all_durable = true;
+    let mut data_any_torn = false;
+    let mut meta_all_durable = true;
+    let mut meta_any_torn = false;
+
+    let mut idx: u64 = 0;
+    while idx < total_sectors {
+        let start = idx * us_per_sector;
+        let out = sector_interrupt_outcome(start, us_per_sector, holdup_us);
+        if out == SECTOR_DURABLE {
+            durable_sectors = durable_sectors + 1;
+        } else if out == SECTOR_TORN_PARTIAL {
+            torn_sectors = torn_sectors + 1;
+            torn_byte_offset = sector_torn_bytes(start, us_per_sector, holdup_us, 512);
+            if idx < data_sectors {
+                data_all_durable = false;
+                data_any_torn = true;
+            } else {
+                meta_all_durable = false;
+                meta_any_torn = true;
+            }
+        } else if out == SECTOR_UNWRITTEN {
+            unwritten_sectors = unwritten_sectors + 1;
+            if idx < data_sectors {
+                data_all_durable = false;
+            } else {
+                meta_all_durable = false;
+            }
+        }
+        idx = idx + 1;
+    }
+
+    let ack_with_barrier = barrier_admits_ack(
+        data_all_durable,
+        data_any_torn,
+        meta_all_durable,
+        meta_any_torn,
+    );
+    let rec_barrier = classify_commit_recovery(
+        data_all_durable,
+        data_any_torn,
+        meta_all_durable,
+        meta_any_torn,
+        ack_with_barrier,
+    );
+    let rec_no_barrier = classify_commit_recovery(
+        data_all_durable,
+        data_any_torn,
+        meta_all_durable,
+        meta_any_torn,
+        true,
+    );
+    let rec_pre_ack = classify_commit_recovery(
+        data_all_durable,
+        data_any_torn,
+        meta_all_durable,
+        meta_any_torn,
+        false,
+    );
+    let p_peak_load = total_load_power_mw(p_idle_mw, p_bg_mw, p_write_mw, true);
+    let plp_admitted = if p_peak_load <= 50_000 && total_flush_us <= 1_000_000 {
+        plp_budget_guarantees_flush(
+            cap_uf,
+            v_init_mv,
+            v_uvlo_mv,
+            esr_mohm,
+            p_peak_load,
+            eta_permille,
+            total_flush_us,
+        )
+    } else {
+        false
+    };
+
+    SimResult {
+        holdup_us,
+        steps,
+        v_final_mv,
+        v_term_final_mv: v_term_last,
+        peak_current_ma,
+        energy_init_pj,
+        energy_final_pj,
+        energy_buck_in_pj,
+        energy_esr_heat_pj,
+        jacobi_collapsed,
+        durable_sectors,
+        torn_sectors,
+        unwritten_sectors,
+        torn_byte_offset,
+        data_durable: data_all_durable,
+        data_torn: data_any_torn,
+        rename_durable: meta_all_durable,
+        meta_torn: meta_any_torn,
+        recovery_with_barrier_ack: rec_barrier,
+        recovery_no_barrier_ack: rec_no_barrier,
+        recovery_pre_ack_cut: rec_pre_ack,
+        plp_admitted,
+    }
+}
+
+fn outcome_name(code: u8) -> &'static str {
+    if code == RECOVERY_OLD_CLEAN {
+        "RECOVERED_OLD_CLEAN"
+    } else if code == RECOVERY_NEW_CLEAN {
+        "RECOVERED_NEW_CLEAN"
+    } else if code == RECOVERY_CORRUPT_TORN {
+        "CORRUPT_TORN_WRITE"
+    } else {
+        "PHANTOM_ACK_LOST"
+    }
+}
+
+#[unconfined]
+fn print_result_json(p: &Profile, r: &SimResult) {
+    let e_drop = if r.energy_init_pj >= r.energy_final_pj {
+        r.energy_init_pj - r.energy_final_pj
+    } else {
+        0
+    };
+    let e_accounted = if r.energy_buck_in_pj <= 10_000_000_000_000_000
+        && r.energy_esr_heat_pj <= 10_000_000_000_000_000
+    {
+        r.energy_buck_in_pj + r.energy_esr_heat_pj
+    } else {
+        0
+    };
+    println!(
+        "{{\"profile\":\"{}\",\"cap_uf\":{},\"v_init_mv\":{},\"v_uvlo_mv\":{},\"esr_mohm\":{},\"p_idle_mw\":{},\"p_bg_mw\":{},\"p_write_mw\":{},\"eta_permille\":{},\"us_per_sector\":{},\"data_sectors\":{},\"meta_sectors\":{},\"holdup_us\":{},\"steps\":{},\"v_final_mv\":{},\"v_term_final_mv\":{},\"peak_current_ma\":{},\"jacobi_collapsed\":{},\"energy_init_pj\":{},\"energy_final_pj\":{},\"energy_drop_pj\":{},\"energy_buck_in_pj\":{},\"energy_esr_heat_pj\":{},\"energy_accounted_pj\":{},\"durable_sectors\":{},\"torn_sectors\":{},\"unwritten_sectors\":{},\"torn_byte_offset\":{},\"data_durable\":{},\"data_torn\":{},\"rename_durable\":{},\"meta_torn\":{},\"plp_admitted\":{},\"recovery_with_barrier_ack\":\"{}\",\"recovery_no_barrier_ack\":\"{}\",\"recovery_pre_ack_cut\":\"{}\"}}",
+        p.name,
+        p.cap_uf,
+        p.v_init_mv,
+        p.v_uvlo_mv,
+        p.esr_mohm,
+        p.p_idle_mw,
+        p.p_bg_mw,
+        p.p_write_mw,
+        p.eta_permille,
+        p.us_per_sector,
+        p.data_sectors,
+        p.meta_sectors,
+        r.holdup_us,
+        r.steps,
+        r.v_final_mv,
+        r.v_term_final_mv,
+        r.peak_current_ma,
+        r.jacobi_collapsed,
+        r.energy_init_pj,
+        r.energy_final_pj,
+        e_drop,
+        r.energy_buck_in_pj,
+        r.energy_esr_heat_pj,
+        e_accounted,
+        r.durable_sectors,
+        r.torn_sectors,
+        r.unwritten_sectors,
+        r.torn_byte_offset,
+        r.data_durable,
+        r.data_torn,
+        r.rename_durable,
+        r.meta_torn,
+        r.plp_admitted,
+        outcome_name(r.recovery_with_barrier_ack),
+        outcome_name(r.recovery_no_barrier_ack),
+        outcome_name(r.recovery_pre_ack_cut),
+    );
+}
+
+fn default_profiles() -> Vec<Profile> {
+    vec![
+        Profile {
+            name: "enterprise_nvme_plp_fresh",
+            cap_uf: 2200,
+            v_init_mv: 12_000,
+            v_uvlo_mv: 9_500,
+            esr_mohm: 40,
+            p_idle_mw: 1_500,
+            p_bg_mw: 2_000,
+            p_write_mw: 6_500,
+            eta_permille: 880,
+            us_per_sector: 50,
+            data_sectors: 32,
+            meta_sectors: 8,
+        },
+        Profile {
+            name: "enterprise_nvme_plp_aged_50pct_2xesr",
+            cap_uf: 1100,
+            v_init_mv: 12_000,
+            v_uvlo_mv: 9_500,
+            esr_mohm: 120,
+            p_idle_mw: 1_500,
+            p_bg_mw: 2_000,
+            p_write_mw: 6_500,
+            eta_permille: 880,
+            us_per_sector: 50,
+            data_sectors: 32,
+            meta_sectors: 8,
+        },
+        Profile {
+            name: "enterprise_nvme_plp_severe_aging_torn_meta",
+            cap_uf: 600,
+            v_init_mv: 12_000,
+            v_uvlo_mv: 9_500,
+            esr_mohm: 300,
+            p_idle_mw: 1_500,
+            p_bg_mw: 3_500,
+            p_write_mw: 6_500,
+            eta_permille: 880,
+            us_per_sector: 50,
+            data_sectors: 32,
+            meta_sectors: 8,
+        },
+        Profile {
+            name: "consumer_ssd_no_plp",
+            cap_uf: 47,
+            v_init_mv: 12_000,
+            v_uvlo_mv: 9_500,
+            esr_mohm: 120,
+            p_idle_mw: 1_000,
+            p_bg_mw: 1_500,
+            p_write_mw: 4_500,
+            eta_permille: 860,
+            us_per_sector: 120,
+            data_sectors: 32,
+            meta_sectors: 8,
+        },
+        Profile {
+            name: "high_bg_load_brownout_22w",
+            cap_uf: 1500,
+            v_init_mv: 12_000,
+            v_uvlo_mv: 9_500,
+            esr_mohm: 180,
+            p_idle_mw: 2_000,
+            p_bg_mw: 14_000,
+            p_write_mw: 6_000,
+            eta_permille: 850,
+            us_per_sector: 60,
+            data_sectors: 32,
+            meta_sectors: 8,
+        },
+        Profile {
+            name: "sata_5v_rail_esr_collapse",
+            cap_uf: 470,
+            v_init_mv: 5_000,
+            v_uvlo_mv: 4_300,
+            esr_mohm: 350,
+            p_idle_mw: 800,
+            p_bg_mw: 1_200,
+            p_write_mw: 4_500,
+            eta_permille: 850,
+            us_per_sector: 150,
+            data_sectors: 16,
+            meta_sectors: 4,
+        },
+        Profile {
+            name: "sata_5v_jacobi_singularity_aged_esr",
+            cap_uf: 470,
+            v_init_mv: 5_000,
+            v_uvlo_mv: 4_300,
+            esr_mohm: 900,
+            p_idle_mw: 1_000,
+            p_bg_mw: 2_000,
+            p_write_mw: 5_000,
+            eta_permille: 850,
+            us_per_sector: 150,
+            data_sectors: 16,
+            meta_sectors: 4,
+        },
+        Profile {
+            name: "supercap_vault_50mf",
+            cap_uf: 50_000,
+            v_init_mv: 12_000,
+            v_uvlo_mv: 9_000,
+            esr_mohm: 25,
+            p_idle_mw: 2_000,
+            p_bg_mw: 8_000,
+            p_write_mw: 8_000,
+            eta_permille: 900,
+            us_per_sector: 50,
+            data_sectors: 64,
+            meta_sectors: 16,
+        },
+        Profile {
+            name: "marginal_rail_11v2_mid_data_tear",
+            cap_uf: 900,
+            v_init_mv: 11_200,
+            v_uvlo_mv: 9_800,
+            esr_mohm: 100,
+            p_idle_mw: 1_500,
+            p_bg_mw: 3_000,
+            p_write_mw: 6_000,
+            eta_permille: 870,
+            us_per_sector: 80,
+            data_sectors: 32,
+            meta_sectors: 8,
+        },
+    ]
+}
+
+#[derive(Copy, Clone, Drop)]
+struct SweepSummary {
+    total: u64,
+    barrier_clean_new: u64,
+    barrier_clean_old: u64,
+    barrier_torn: u64,
+    barrier_phantom: u64,
+    nobarrier_clean_new: u64,
+    nobarrier_torn: u64,
+    nobarrier_phantom: u64,
+    plp_admitted_count: u64,
+    plp_admitted_survived: u64,
+    jacobi_collapse_count: u64,
+}
+
+fn compute_sweep() -> SweepSummary {
+    let caps: [u64; 10] = [47, 100, 220, 470, 680, 1000, 1500, 2200, 3300, 4700];
+    let esrs: [u64; 6] = [20, 50, 120, 250, 500, 1200];
+    let bgs: [u64; 5] = [0, 2_000, 6_000, 12_000, 20_000];
+    let mut total: u64 = 0;
+    let mut barrier_clean_new: u64 = 0;
+    let mut barrier_clean_old: u64 = 0;
+    let mut barrier_torn: u64 = 0;
+    let mut barrier_phantom: u64 = 0;
+    let mut nobarrier_clean_new: u64 = 0;
+    let mut nobarrier_torn: u64 = 0;
+    let mut nobarrier_phantom: u64 = 0;
+    let mut plp_admitted_count: u64 = 0;
+    let mut plp_admitted_survived: u64 = 0;
+    let mut jacobi_collapse_count: u64 = 0;
+
+    let mut ci: usize = 0;
+    while ci < caps.len() {
+        let mut ei: usize = 0;
+        while ei < esrs.len() {
+            let mut bi: usize = 0;
+            while bi < bgs.len() {
+                let prof = Profile {
+                    name: "sweep",
+                    cap_uf: caps[ci],
+                    v_init_mv: 12_000,
+                    v_uvlo_mv: 9_500,
+                    esr_mohm: esrs[ei],
+                    p_idle_mw: 1_500,
+                    p_bg_mw: bgs[bi],
+                    p_write_mw: 6_500,
+                    eta_permille: 880,
+                    us_per_sector: 50,
+                    data_sectors: 32,
+                    meta_sectors: 8,
+                };
+                let r = simulate_discharge(&prof, 10, 1_000);
+                if total < 1_000_000 {
+                    total = total + 1;
+                }
+                if r.jacobi_collapsed && jacobi_collapse_count < 1_000_000 {
+                    jacobi_collapse_count = jacobi_collapse_count + 1;
+                }
+                if r.recovery_with_barrier_ack == RECOVERY_NEW_CLEAN && barrier_clean_new < 1_000_000 {
+                    barrier_clean_new = barrier_clean_new + 1;
+                } else if r.recovery_with_barrier_ack == RECOVERY_OLD_CLEAN && barrier_clean_old < 1_000_000 {
+                    barrier_clean_old = barrier_clean_old + 1;
+                } else if r.recovery_with_barrier_ack == RECOVERY_CORRUPT_TORN && barrier_torn < 1_000_000 {
+                    barrier_torn = barrier_torn + 1;
+                } else if barrier_phantom < 1_000_000 {
+                    barrier_phantom = barrier_phantom + 1;
+                }
+                if r.recovery_no_barrier_ack == RECOVERY_NEW_CLEAN && nobarrier_clean_new < 1_000_000 {
+                    nobarrier_clean_new = nobarrier_clean_new + 1;
+                } else if r.recovery_no_barrier_ack == RECOVERY_CORRUPT_TORN && nobarrier_torn < 1_000_000 {
+                    nobarrier_torn = nobarrier_torn + 1;
+                } else if r.recovery_no_barrier_ack == RECOVERY_PHANTOM_ACK_LOST && nobarrier_phantom < 1_000_000 {
+                    nobarrier_phantom = nobarrier_phantom + 1;
+                }
+                if r.plp_admitted && plp_admitted_count < 1_000_000 {
+                    plp_admitted_count = plp_admitted_count + 1;
+                    if r.recovery_with_barrier_ack == RECOVERY_NEW_CLEAN && plp_admitted_survived < 1_000_000 {
+                        plp_admitted_survived = plp_admitted_survived + 1;
+                    }
+                }
+                bi = bi + 1;
+            }
+            ei = ei + 1;
+        }
+        ci = ci + 1;
+    }
+
+    SweepSummary {
+        total,
+        barrier_clean_new,
+        barrier_clean_old,
+        barrier_torn,
+        barrier_phantom,
+        nobarrier_clean_new,
+        nobarrier_torn,
+        nobarrier_phantom,
+        plp_admitted_count,
+        plp_admitted_survived,
+        jacobi_collapse_count,
+    }
+}
+
+#[unconfined]
+fn run_sweep() {
+    let s = compute_sweep();
+    println!(
+        "{{\"sweep_total\":{},\"barrier_clean_new\":{},\"barrier_clean_old\":{},\"barrier_torn\":{},\"barrier_phantom_ack\":{},\"nobarrier_clean_new\":{},\"nobarrier_torn\":{},\"nobarrier_phantom_ack\":{},\"plp_admitted\":{},\"plp_admitted_survived\":{},\"jacobi_collapses\":{}}}",
+        s.total,
+        s.barrier_clean_new,
+        s.barrier_clean_old,
+        s.barrier_torn,
+        s.barrier_phantom,
+        s.nobarrier_clean_new,
+        s.nobarrier_torn,
+        s.nobarrier_phantom,
+        s.plp_admitted_count,
+        s.plp_admitted_survived,
+        s.jacobi_collapse_count,
+    );
+}
+
+fn run_self_test() -> bool {
+    let mut ok = true;
+    if isqrt_mv2(142_000_000) != 11_916 { ok = false; }
+    if cap_energy_pj(2200, 12_000) != 158_400_000_000 { ok = false; }
+    if usable_holdup_energy_pj(2200, 12_000, 10_500) != 37_125_000_000 { ok = false; }
+    if max_transfer_power_mw(12_000, 50) != 720_000 { ok = false; }
+    if min_ocv_for_uvlo_mv(9_500, 40, 10_000) <= 9_500 { ok = false; }
+    if barrier_ack_recovery_guaranteed(true, false, true, false) != RECOVERY_NEW_CLEAN { ok = false; }
+    let profiles = default_profiles();
+    let mut i: usize = 0;
+    while i < profiles.len() {
+        let r = simulate_discharge(&profiles[i], 10, 1_000);
+        if r.recovery_with_barrier_ack == RECOVERY_PHANTOM_ACK_LOST {
+            ok = false;
+        }
+        if r.plp_admitted && r.recovery_with_barrier_ack != RECOVERY_NEW_CLEAN {
+            ok = false;
+        }
+        let e_drop = if r.energy_init_pj >= r.energy_final_pj {
+            r.energy_init_pj - r.energy_final_pj
+        } else {
+            0
+        };
+        let e_acct = if r.energy_buck_in_pj <= 10_000_000_000_000_000
+            && r.energy_esr_heat_pj <= 10_000_000_000_000_000
+        {
+            r.energy_buck_in_pj + r.energy_esr_heat_pj
+        } else {
+            0
+        };
+        if r.steps > 0 && e_drop == 0 {
+            ok = false;
+        }
+        let diff = if e_drop >= e_acct { e_drop - e_acct } else { e_acct - e_drop };
+        if e_drop > 0 && diff <= 500_000_000_000_000_000 && (diff * 20) > e_drop {
+            ok = false;
+        }
+        i = i + 1;
+    }
+    ok
+}
+
+#[unconfined]
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let mode = if args.len() > 1 { args[1].as_str() } else { "--profiles" };
+    if mode == "--self-test" {
+        if run_self_test() {
+            println!("SELF_TEST_PASS");
+        } else {
+            println!("SELF_TEST_FAIL");
+            std::process::exit(1);
+        }
+    } else if mode == "--sweep" {
+        run_sweep();
+    } else {
+        let profiles = default_profiles();
+        let mut i: usize = 0;
+        while i < profiles.len() {
+            let r = simulate_discharge(&profiles[i], 10, 1_000);
+            print_result_json(&profiles[i], &r);
+            i = i + 1;
+        }
+    }
+}

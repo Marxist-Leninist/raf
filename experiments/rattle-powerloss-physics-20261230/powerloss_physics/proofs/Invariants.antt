@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌
+from Rattle.powerloss_physics.crate.given use physics-isqrt_mv2-given, simulate_discharge-given
+
+abbrev pub physics-isqrt_mv2 {𝓁} : physics-isqrt_mv2-given {𝓁, _}
+physics-isqrt_mv2 = record {
+  loop-lo = λ now.
+    (now.lo < now.hi) ×
+    (now.hi ≤ 60001) ×
+    ((now.lo * now.lo) ≤ now.n) ×
+    (now.n < (now.hi * now.hi));
+  loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub simulate_discharge {𝓁} : simulate_discharge-given {𝓁, _}
+simulate_discharge = record {
+  loop-steps = λ now.
+    (now.v_uv ≤ 60000000) ×
+    (now.holdup_us ≤ now.steps * now.dt);
+  loop-idx = λ now.
+    (now.durable_sectors ≤ now.idx) ×
+    (now.torn_sectors ≤ now.idx) ×
+    (now.unwritten_sectors ≤ now.idx);
+}

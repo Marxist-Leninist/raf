@@ -1,0 +1,425 @@
+//! Deterministic Electrical Power-Loss & Storage-Controller Physics Kernels.
+//!
+//! Pure Rattle (`#![dialect(Rattle)]`), zero `unsafe`, zero axioms, zero `--unproved`.
+//! All physical quantities use exact SI fixed-point integer units with explicit
+//! overflow-free domains and tight functional postconditions:
+//!   - Capacitance C: microfarads (uF), 1 ..= 10_000_000 (1 uF .. 10 F)
+//!   - Voltage V: millivolts (mV), 0 ..= 60_000 (0 .. 60 V), or microvolts (uV), 0 ..= 60_000_000
+//!   - ESR R_esr: milliohms (mOhm), 1 ..= 10_000 (1 mOhm .. 10 Ohm)
+//!   - Power P: milliwatts (mW), 0 ..= 100_000 (0 .. 100 W)
+//!   - Buck converter efficiency eta: permille, 500 ..= 1_000 (50.0% .. 100.0%)
+//!   - Current I: milliamperes (mA), 0 ..= 100_000 (0 .. 100 A)
+//!   - Time t, dt: microseconds (us)
+//!   - Energy E: picojoules (pJ), noting 1 uF * (1 mV)^2 = 1 pJ and 1 mW * 1 us = 1_000 pJ.
+
+ghost {
+    from Rattle.powerloss_physics.specs use
+        spec_barrier_admits_ack,
+        spec_buck_input_mw,
+        spec_cap_energy_pj,
+        spec_classify_recovery,
+        spec_esr_heat_mw,
+        spec_min_ocv_mv,
+        spec_plp_admits,
+        spec_sector_outcome,
+        spec_usable_holdup_pj
+};
+
+pub const MAX_CAP_UF: u64 = 10_000_000;
+pub const MAX_V_MV: u64 = 60_000;
+pub const MAX_V_UV: u64 = 60_000_000;
+pub const MAX_ESR_MOHM: u64 = 10_000;
+pub const MAX_POWER_MW: u64 = 100_000;
+pub const MIN_ETA_PERMILLE: u64 = 500;
+pub const MAX_ETA_PERMILLE: u64 = 1_000;
+pub const MAX_CURRENT_MA: u64 = 100_000;
+pub const MAX_DT_US: u64 = 100_000;
+
+pub const SECTOR_UNWRITTEN: u8 = 0;
+pub const SECTOR_TORN_PARTIAL: u8 = 1;
+pub const SECTOR_DURABLE: u8 = 2;
+
+pub const RECOVERY_OLD_CLEAN: u8 = 0;
+pub const RECOVERY_NEW_CLEAN: u8 = 1;
+pub const RECOVERY_CORRUPT_TORN: u8 = 2;
+pub const RECOVERY_PHANTOM_ACK_LOST: u8 = 3;
+
+/// Exact integer square root `floor(sqrt(n))` for `n <= 60_000^2 = 3_600_000_000`.
+#[total]
+pub fn isqrt_mv2(n: u64) -> u64
+    requires bounded { n ≤ 3600000000 }
+    ensures lo_sq { result * result ≤ n }
+    ensures hi_sq { n < (result + 1) * (result + 1) }
+{
+    let mut lo: u64 = 0;
+    let mut hi: u64 = 60_001;
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if mid * mid <= n {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// Stored capacitor energy E = floor(1/2 * C * V^2) in exact picojoules.
+/// Identity: 1 uF * (1 mV)^2 = 10^-6 F * 10^-6 V^2 = 10^-12 J = 1 pJ.
+#[total]
+pub fn cap_energy_pj(cap_uf: u64, v_mv: u64) -> u64
+    requires cap_ok { cap_uf ≤ 1000000 }
+    requires v_ok { v_mv ≤ 60000 }
+    ensures exact_pj { result ≡ spec_cap_energy_pj cap_uf v_mv }
+{
+    (cap_uf * (v_mv * v_mv)) / 2
+}
+
+/// Usable capacitor holdup energy above UVLO threshold in picojoules.
+#[total]
+pub fn usable_holdup_energy_pj(cap_uf: u64, v_init_mv: u64, v_uvlo_mv: u64) -> u64
+    requires cap_ok { cap_uf ≤ 1000000 }
+    requires v_init_ok { v_init_mv ≤ 60000 }
+    requires v_uvlo_ok { v_uvlo_mv ≤ 60000 }
+    ensures exact_usable { result ≡ spec_usable_holdup_pj cap_uf v_init_mv v_uvlo_mv }
+{
+    if v_init_mv <= v_uvlo_mv {
+        0
+    } else {
+        cap_energy_pj(cap_uf, v_init_mv) - cap_energy_pj(cap_uf, v_uvlo_mv)
+    }
+}
+
+/// Total regulated rail load power P_load = P_idle + P_bg + (writing ? P_write : 0) in mW.
+#[total]
+pub fn total_load_power_mw(p_idle_mw: u64, p_bg_mw: u64, p_write_mw: u64, writing: bool) -> u64
+    requires idle_ok { p_idle_mw ≤ 30000 }
+    requires bg_ok { p_bg_mw ≤ 40000 }
+    requires write_ok { p_write_mw ≤ 30000 }
+    ensures when_writing { writing ≡ true → result ≡ p_idle_mw + p_bg_mw + p_write_mw }
+    ensures when_idle { writing ≡ false → result ≡ p_idle_mw + p_bg_mw }
+    ensures bound { result ≤ 100000 }
+{
+    if writing {
+        p_idle_mw + p_bg_mw + p_write_mw
+    } else {
+        p_idle_mw + p_bg_mw
+    }
+}
+
+/// Conservative (ceiling) DC-DC buck regulator input power P_in = ceil(P_load * 1000 / eta) in mW.
+#[total]
+pub fn buck_input_power_mw(p_load_mw: u64, eta_permille: u64) -> u64
+    requires load_ok { p_load_mw ≤ 100000 }
+    requires eta_lo { 500 ≤ eta_permille }
+    requires eta_hi { eta_permille ≤ 1000 }
+    ensures exact_ceil { result ≡ spec_buck_input_mw p_load_mw eta_permille }
+    ensures bound { result ≤ 200000 }
+{
+    ((p_load_mw * 1000) + (eta_permille - 1)) / eta_permille
+}
+
+/// Jacobi maximum transferable power across capacitor ESR: P_max = floor(V_c^2 / (4 * R_esr)) in mW.
+/// Unit check: (mV)^2 / mOhm = 10^-6 V^2 / 10^-3 Ohm = 10^-3 W = mW.
+#[total]
+pub fn max_transfer_power_mw(v_mv: u64, esr_mohm: u64) -> u64
+    requires v_ok { v_mv ≤ 60000 }
+    requires esr_lo { 1 ≤ esr_mohm }
+    requires esr_hi { esr_mohm ≤ 10000 }
+    ensures exact_pmax { result ≡ (v_mv * v_mv) / (4 * esr_mohm) }
+{
+    (v_mv * v_mv) / (4 * esr_mohm)
+}
+
+/// True iff the capacitor open-circuit voltage V_c can mathematically supply P_in across R_esr
+/// without hitting the Jacobi voltage-collapse singularity (V_c^2 >= 4 * R_esr * P_in).
+#[total]
+pub fn within_jacobi_limit(v_mv: u64, esr_mohm: u64, p_in_mw: u64) -> bool
+    requires v_ok { v_mv ≤ 60000 }
+    requires esr_lo { 1 ≤ esr_mohm }
+    requires esr_hi { esr_mohm ≤ 10000 }
+    requires p_ok { p_in_mw ≤ 200000 }
+    ensures jacobi_iff { (result ≡ true) ↔ ((4 * esr_mohm * p_in_mw) ≤ (v_mv * v_mv)) }
+{
+    (4 * esr_mohm * p_in_mw) <= (v_mv * v_mv)
+}
+
+/// Conservative (ceiling) current I in mA on the stable lower branch of the ESR quadratic,
+/// paired with the exact integer square root `floor(sqrt(V_c^2 - 4 * R_esr * P_in))` in mV:
+///   R_esr * I^2 - 1000 * V_c * I + 10^6 * P_in = 0
+///   I = ceil(1000 * (V_c - root) / (2 * R_esr)).
+#[total]
+pub fn solve_current_ma(v_mv: u64, esr_mohm: u64, p_in_mw: u64) -> (u64, u64)
+    requires v_ok { v_mv ≤ 60000 }
+    requires esr_lo { 1 ≤ esr_mohm }
+    requires esr_hi { esr_mohm ≤ 10000 }
+    requires p_ok { p_in_mw ≤ 200000 }
+    requires feasible { (4 * esr_mohm * p_in_mw) ≤ (v_mv * v_mv) }
+    ensures root_le_v { result.1 ≤ v_mv }
+    ensures root_lo { (result.1 * result.1) ≤ ((v_mv * v_mv) - (4 * esr_mohm * p_in_mw)) }
+    ensures root_hi { ((v_mv * v_mv) - (4 * esr_mohm * p_in_mw)) < ((result.1 + 1) * (result.1 + 1)) }
+    ensures exact_i {
+        result.0 ≡ (((1000 * (v_mv - result.1)) + ((2 * esr_mohm) - 1)) / (2 * esr_mohm))
+    }
+{
+    let disc = (v_mv * v_mv) - (4 * esr_mohm * p_in_mw);
+    let root = isqrt_mv2(disc);
+    let denom = 2 * esr_mohm;
+    let i_ma = ((1000 * (v_mv - root)) + (denom - 1)) / denom;
+    (i_ma, root)
+}
+
+/// Conservative (floor) terminal voltage V_term = max(0, V_c - ceil(I * R_esr / 1000)) in mV.
+#[total]
+pub fn terminal_voltage_mv(v_mv: u64, current_ma: u64, esr_mohm: u64) -> u64
+    requires v_ok { v_mv ≤ 60000 }
+    requires i_ok { current_ma ≤ 200000 }
+    requires esr_lo { 1 ≤ esr_mohm }
+    requires esr_hi { esr_mohm ≤ 10000 }
+    ensures drop_clamped {
+        v_mv ≤ (((current_ma * esr_mohm) + 999) / 1000) → result ≡ 0
+    }
+    ensures drop_exact {
+        (((current_ma * esr_mohm) + 999) / 1000) < v_mv →
+            result ≡ v_mv - (((current_ma * esr_mohm) + 999) / 1000)
+    }
+    ensures bounded { result ≤ v_mv }
+{
+    let drop_mv = ((current_ma * esr_mohm) + 999) / 1000;
+    if v_mv <= drop_mv {
+        0
+    } else {
+        v_mv - drop_mv
+    }
+}
+
+/// Minimum open-circuit capacitor voltage V_c_min (mV) needed to hold V_term >= V_uvlo
+/// while delivering input power P_in across R_esr:
+///   I_max = ceil(P_in * 1000 / V_uvlo), V_c_min = V_uvlo + ceil(I_max * R_esr / 1000).
+#[total]
+pub fn min_ocv_for_uvlo_mv(v_uvlo_mv: u64, esr_mohm: u64, p_in_mw: u64) -> u64
+    requires uvlo_lo { 1000 ≤ v_uvlo_mv }
+    requires uvlo_hi { v_uvlo_mv ≤ 60000 }
+    requires esr_lo { 1 ≤ esr_mohm }
+    requires esr_hi { esr_mohm ≤ 10000 }
+    requires p_ok { p_in_mw ≤ 200000 }
+    ensures exact_ocv { result ≡ spec_min_ocv_mv v_uvlo_mv esr_mohm p_in_mw }
+{
+    let i_max_ma = ((p_in_mw * 1000) + (v_uvlo_mv - 1)) / v_uvlo_mv;
+    let drop_mv = ((i_max_ma * esr_mohm) + 999) / 1000;
+    v_uvlo_mv + drop_mv
+}
+
+/// Conservative (ceiling) internal ESR Joule heat dissipation P_esr = ceil(I^2 * R_esr / 10^6) in mW.
+#[total]
+pub fn esr_heat_loss_mw(current_ma: u64, esr_mohm: u64) -> u64
+    requires i_ok { current_ma ≤ 100000 }
+    requires esr_lo { 1 ≤ esr_mohm }
+    requires esr_hi { esr_mohm ≤ 10000 }
+    ensures exact_heat { result ≡ spec_esr_heat_mw current_ma esr_mohm }
+    ensures bound { result ≤ 100000000 }
+{
+    (((current_ma * current_ma) * esr_mohm) + 999_999) / 1_000_000
+}
+
+/// Monotone deterministic capacitor voltage update in microvolts (uV) over timestep dt_us:
+///   dV_uV = ceil(I_mA * dt_us * 1000 / C_uF), V_next = max(0, V_uV - dV_uV).
+#[total]
+pub fn step_capacitor_uv(v_uv: u64, cap_uf: u64, current_ma: u64, dt_us: u64) -> u64
+    requires v_ok { v_uv ≤ 60000000 }
+    requires cap_lo { 1 ≤ cap_uf }
+    requires cap_hi { cap_uf ≤ 10000000 }
+    requires i_ok { current_ma ≤ 200000 }
+    requires dt_ok { dt_us ≤ 100000 }
+    ensures clamped_zero {
+        v_uv ≤ ((((current_ma * dt_us) * 1000) + (cap_uf - 1)) / cap_uf) → result ≡ 0
+    }
+    ensures stepped_exact {
+        ((((current_ma * dt_us) * 1000) + (cap_uf - 1)) / cap_uf) < v_uv →
+            result ≡ v_uv - ((((current_ma * dt_us) * 1000) + (cap_uf - 1)) / cap_uf)
+    }
+    ensures monotone { result ≤ v_uv }
+{
+    let dv_uv = (((current_ma * dt_us) * 1000) + (cap_uf - 1)) / cap_uf;
+    if v_uv <= dv_uv {
+        0
+    } else {
+        v_uv - dv_uv
+    }
+}
+
+/// Sector-level power-loss interruption classifier for a physical sector write window
+/// `[start_us, start_us + dur_us)` when power collapses at `holdup_us`:
+///   0 = SECTOR_UNWRITTEN (lost in volatile DRAM write cache)
+///   1 = SECTOR_TORN_PARTIAL (power died mid-program -> torn 512B/4KB sector)
+///   2 = SECTOR_DURABLE (fully programmed before UVLO brownout)
+#[total]
+pub fn sector_interrupt_outcome(start_us: u64, dur_us: u64, holdup_us: u64) -> u8
+    requires dur_pos { 1 ≤ dur_us }
+    requires start_ok { start_us ≤ 1000000000 }
+    requires dur_ok { dur_us ≤ 1000000000 }
+    ensures exact_outcome { result ≡ spec_sector_outcome start_us dur_us holdup_us }
+    ensures bounded { result ≤ 2 }
+{
+    if holdup_us <= start_us {
+        SECTOR_UNWRITTEN
+    } else if holdup_us < start_us + dur_us {
+        SECTOR_TORN_PARTIAL
+    } else {
+        SECTOR_DURABLE
+    }
+}
+
+/// Exact number of bytes programmed into a sector before power cutoff at `holdup_us`.
+#[total]
+pub fn sector_torn_bytes(start_us: u64, dur_us: u64, holdup_us: u64, sector_bytes: u64) -> u64
+    requires dur_pos { 1 ≤ dur_us }
+    requires start_ok { start_us ≤ 1000000000 }
+    requires dur_ok { dur_us ≤ 1000000000 }
+    requires sb_pos { 1 ≤ sector_bytes }
+    requires sb_ok { sector_bytes ≤ 65536 }
+    ensures zero_before { holdup_us ≤ start_us → result ≡ 0 }
+    ensures full_after { (start_us + dur_us) ≤ holdup_us → result ≡ sector_bytes }
+    ensures partial_mid {
+        ((start_us < holdup_us) × (holdup_us < (start_us + dur_us))) →
+            result ≡ ((holdup_us - start_us) * sector_bytes) / dur_us
+    }
+{
+    if holdup_us <= start_us {
+        0
+    } else if holdup_us >= start_us + dur_us {
+        sector_bytes
+    } else {
+        ((holdup_us - start_us) * sector_bytes) / dur_us
+    }
+}
+
+/// Atomic commit recovery classifier under electrical power loss:
+///   0 = RECOVERY_OLD_CLEAN     (unacknowledged, old committed state intact)
+///   1 = RECOVERY_NEW_CLEAN     (new state fully durable and intact)
+///   2 = RECOVERY_CORRUPT_TORN  (torn data/metadata sector on live path -> corruption)
+///   3 = RECOVERY_PHANTOM_ACK_LOST (caller received ACK, yet new state failed to persist!)
+#[total]
+pub fn classify_commit_recovery(
+    data_durable: bool,
+    data_torn: bool,
+    rename_durable: bool,
+    meta_torn: bool,
+    ack_sent: bool,
+) -> u8
+    ensures exact_class {
+        result ≡ spec_classify_recovery data_durable data_torn rename_durable meta_torn ack_sent
+    }
+    ensures bounded { result ≤ 3 }
+{
+    if meta_torn || (rename_durable && data_torn) {
+        RECOVERY_CORRUPT_TORN
+    } else if data_durable && rename_durable {
+        RECOVERY_NEW_CLEAN
+    } else if ack_sent {
+        RECOVERY_PHANTOM_ACK_LOST
+    } else {
+        RECOVERY_OLD_CLEAN
+    }
+}
+
+/// Barrier-enforced ACK gate: an acknowledgement may only be issued after data fsync,
+/// atomic rename, and directory fsync have all reached non-volatile media untorn.
+#[total]
+pub fn barrier_admits_ack(
+    data_durable: bool,
+    data_torn: bool,
+    rename_durable: bool,
+    meta_torn: bool,
+) -> bool
+    ensures exact_gate {
+        result ≡ spec_barrier_admits_ack data_durable data_torn rename_durable meta_torn
+    }
+{
+    data_durable && !data_torn && rename_durable && !meta_torn
+}
+
+/// End-to-end barrier safety theorem: whenever `barrier_admits_ack` is true and an ACK
+/// is issued, `classify_commit_recovery` MUST return `RECOVERY_NEW_CLEAN` (1) —
+/// guaranteeing zero torn corruption and zero phantom-ACK data loss.
+#[total]
+pub fn barrier_ack_recovery_guaranteed(
+    data_durable: bool,
+    data_torn: bool,
+    rename_durable: bool,
+    meta_torn: bool,
+) -> u8
+    requires admitted {
+        spec_barrier_admits_ack data_durable data_torn rename_durable meta_torn ≡ true
+    }
+    ensures always_new_clean { result ≡ 1 }
+{
+    classify_commit_recovery(data_durable, data_torn, rename_durable, meta_torn, true)
+}
+
+/// Conservative PLP holdup admission check: returns true iff a capacitor bank with
+/// (cap_uf, v_init_mv, v_uvlo_mv, esr_mohm) has strictly enough ESR-derated energy
+/// to sustain regulated load `p_load_mw` at efficiency `eta_permille` for `flush_us`
+/// microseconds including worst-case ESR Joule heating at end-of-discharge.
+#[total]
+pub fn plp_budget_guarantees_flush(
+    cap_uf: u64,
+    v_init_mv: u64,
+    v_uvlo_mv: u64,
+    esr_mohm: u64,
+    p_load_mw: u64,
+    eta_permille: u64,
+    flush_us: u64,
+) -> bool
+    requires cap_ok { cap_uf ≤ 1000000 }
+    requires v_init_ok { v_init_mv ≤ 60000 }
+    requires uvlo_lo { 1000 ≤ v_uvlo_mv }
+    requires uvlo_hi { v_uvlo_mv ≤ 60000 }
+    requires esr_lo { 1 ≤ esr_mohm }
+    requires esr_hi { esr_mohm ≤ 10000 }
+    requires load_ok { p_load_mw ≤ 50000 }
+    requires eta_lo { 500 ≤ eta_permille }
+    requires eta_hi { eta_permille ≤ 1000 }
+    requires flush_ok { flush_us ≤ 1000000 }
+    ensures exact_admit {
+        result ≡ spec_plp_admits cap_uf v_init_mv v_uvlo_mv esr_mohm p_load_mw eta_permille flush_us
+    }
+{
+    let p_in = buck_input_power_mw(p_load_mw, eta_permille);
+    let v_c_min = min_ocv_for_uvlo_mv(v_uvlo_mv, esr_mohm, p_in);
+    if v_init_mv <= v_c_min {
+        return false;
+    }
+    let i_max_ma = ((p_in * 1000) + (v_uvlo_mv - 1)) / v_uvlo_mv;
+    let p_esr_max = esr_heat_loss_mw(i_max_ma, esr_mohm);
+    let e_needed_pj = (p_in + p_esr_max) * flush_us * 1000;
+    let e_avail_pj = usable_holdup_energy_pj(cap_uf, v_init_mv, v_c_min);
+    e_needed_pj <= e_avail_pj
+}
+
+#[test]
+fn test_physics_exact_identities() {
+    assert!(isqrt_mv2(0) == 0);
+    assert!(isqrt_mv2(142_000_000) == 11_916);
+    assert!(isqrt_mv2(3_600_000_000) == 60_000);
+    assert!(cap_energy_pj(2200, 12_000) == 158_400_000_000);
+    assert!(usable_holdup_energy_pj(2200, 12_000, 10_500) == 37_125_000_000);
+    assert!(buck_input_power_mw(8_800, 880) == 10_000);
+    assert!(max_transfer_power_mw(12_000, 50) == 720_000);
+    assert!(within_jacobi_limit(12_000, 50, 10_000));
+    let (i_ma, root_mv) = solve_current_ma(12_000, 50, 10_000);
+    assert!(root_mv * root_mv <= 142_000_000);
+    assert!(142_000_000 < (root_mv + 1) * (root_mv + 1));
+    assert!(i_ma >= 836 && i_ma <= 845);
+    let vt = terminal_voltage_mv(12_000, i_ma, 50);
+    assert!(vt >= 11_955 && vt <= 11_960);
+    assert!(sector_interrupt_outcome(500, 100, 400) == SECTOR_UNWRITTEN);
+    assert!(sector_interrupt_outcome(500, 100, 550) == SECTOR_TORN_PARTIAL);
+    assert!(sector_torn_bytes(500, 100, 550, 512) == 256);
+    assert!(sector_interrupt_outcome(500, 100, 600) == SECTOR_DURABLE);
+    assert!(barrier_ack_recovery_guaranteed(true, false, true, false) == RECOVERY_NEW_CLEAN);
+    assert!(classify_commit_recovery(false, false, false, false, true) == RECOVERY_PHANTOM_ACK_LOST);
+    assert!(classify_commit_recovery(true, true, true, false, false) == RECOVERY_CORRUPT_TORN);
+    assert!(plp_budget_guarantees_flush(2200, 12_000, 9_500, 40, 8_000, 880, 4_000));
+    assert!(!plp_budget_guarantees_flush(47, 12_000, 9_500, 120, 8_000, 880, 4_000));
+}
