@@ -2173,3 +2173,5 @@ files:
   - {"path": "stack/gpu/src/memory.rs", "change": "edited", "why": "Add Managed<T> zero-copy CUDA unified memory support for Jetson Orin"}
   - {"path": "stack/gpu/src/tests.rs", "change": "edited", "why": "Add live compute-capability, zero-copy managed memory, and precompiled sm_87 CUBIN tests"}
   - {"path": "stack/gpu/README.md", "change": "edited", "why": "Document Jetson AGX Orin sm_87 support, unified memory, and load_cubin"}
+  - {"path": "stack/cargo-rattle/cargo-rattle", "change": "edited", "why": "Add unified `cargo rattle ptx` subcommand with --target sm_70|sm_75|sm_80|sm_87|sm_90 and optional --cubin via ptxas (parity with Marxist-Leninist/rattle)"}
+  - {"path": "stack/cargo-rattle/tests/test_libc_image.py", "change": "edited", "why": "Add unit tests for `cargo rattle ptx --target sm_75` and `--target sm_87 --cubin`"}

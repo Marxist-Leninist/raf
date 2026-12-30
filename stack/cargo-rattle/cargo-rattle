@@ -16,6 +16,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle build            build the package with its dependencies (no proofs)
                                 (--lib --shared: also a shared object of a library)
   cargo rattle run [-- ARGS]    build the program and run it
+  cargo rattle ptx              compile `#[kernel]` functions to NVIDIA PTX via `emit_ptx`
   cargo rattle prove            prove the package for x86_64-linux with the compiler package's proof kit
   cargo rattle antt-lsp         edit handwritten proofs with the crate's generated modules (Linux only)
   cargo rattle check            check the package and make no program
@@ -9054,7 +9055,7 @@ def target_dir(project, args, check=True):
 # (preview 1 to 3 alike): `.fingerprint` for a build or a check, `record.json`, `crates`, `in` or `recheck` for a proof.
 # Cargo's own build folders have a `.fingerprint` too, and its `.cargo-lock` beside it.
 _TARGET_SIGNS = {"check": (".fingerprint",), "debug": (".fingerprint",), "release": (".fingerprint",),
-                 "prove": ("record.json", "crates", "in", "recheck")}
+                 "ptx": (".fingerprint",), "prove": ("record.json", "crates", "in", "recheck")}
 # Two folders of ours have no sign, but nothing in them has a name of another kind: the packages of an index that a build
 # unpacked (`http-1.2.0` and `http-1.2.0.zip`), and the copies that `try` made (`01-NAME-lib-NAME`).
 _TARGET_NAMES = {"packages": re.compile(r"[a-z][a-z0-9_-]*-\d+\.\d+\.\d+(?:\.zip)?"),
@@ -9479,7 +9480,7 @@ class Build:
                     "folder has none: use a package that has std\\*.rtb" % (self.compiler.std / "core.rtb"))
         self.profile = "release" if self.release else "debug"
         self.target = target_dir(self.project, args)
-        self.out = self.target / ("check" if mode == "check" else self.profile)
+        self.out = self.target / ("check" if mode == "check" else "ptx" if mode == "ptx" else self.profile)
         guard(self.project, self.out / ".fingerprint")  # the folders that a build writes in, each part of the path
         if mode != "check":  # a check gives the compiler no such word; a build says now what it could not take
             for lib in self.libraries():
@@ -11517,6 +11518,101 @@ def run_build(args, mode):
         sys.exit(FAILED)
     job.finish()
     return job, programs
+
+
+def locate_ptxas():
+    """Locate NVIDIA `ptxas`: $PTXAS, PATH, or standard CUDA / Jetson toolkit paths."""
+    env_ptxas = os.environ.get("PTXAS")
+    if env_ptxas:
+        p = Path(env_ptxas)
+        if os.path.isfile(p):
+            return p.resolve()
+        die("$PTXAS names %s, which does not exist" % env_ptxas)
+    name = "ptxas.exe" if IS_WINDOWS else "ptxas"
+    found = which_on_path(name)
+    if found is not None and (IS_WINDOWS or os.access(found, os.X_OK)):
+        return found
+    for cand in (Path("/usr/local/cuda/bin/ptxas"), Path("/usr/bin/ptxas")):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    die("could not find `ptxas` on PATH or in /usr/local/cuda/bin/ptxas: install CUDA toolkit or set $PTXAS")
+
+
+def locate_emit_ptx(compiler):
+    """Locate `emit_ptx` / `emit_ptx.exe`: $RATTLE_EMIT_PTX, beside `compiler.exe`, or on absolute PATH."""
+    env_ptx = os.environ.get("RATTLE_EMIT_PTX")
+    if env_ptx:
+        p = Path(env_ptx)
+        if os.path.isfile(p):
+            return p.resolve()
+        die("$RATTLE_EMIT_PTX names %s, which does not exist" % env_ptx)
+    name = "emit_ptx.exe" if compiler.windows else "emit_ptx"
+    beside = compiler.exe.parent / name
+    if os.path.isfile(beside):
+        return beside
+    found = which_on_path(name)
+    if found is not None and (IS_WINDOWS or os.access(found, os.X_OK)):
+        return found
+    die("could not find `%s` beside %s or on PATH: use a compiler package that bundles %s or set $RATTLE_EMIT_PTX"
+        % (name, compiler.exe, name))
+
+
+def cmd_ptx(args):
+    """Compile a crate's `#[kernel]` functions to NVIDIA PTX using `rattle bodies` + `emit_ptx`."""
+    job = Build(args, "ptx")
+    emit_ptx = locate_emit_ptx(job.compiler)
+    project = job.project
+    crate_name = getattr(args, "crate", None)
+    if crate_name:
+        if crate_name not in project.crates:
+            die("this package has no crate `%s` (available: %s)"
+                % (crate_name, ", ".join(sorted(project.crates))))
+        crate = project.crates[crate_name]
+    else:
+        libs = [c for c in project.crates.values() if c.package is project.package and c.kind == "lib"]
+        own = [c for c in project.crates.values() if c.package is project.package]
+        if len(libs) == 1:
+            crate = libs[0]
+        elif len(own) == 1:
+            crate = own[0]
+        else:
+            die("this package has several crates (%s): choose one with --crate NAME"
+                % ", ".join(sorted(c.name for c in own)))
+    order = crate_order(project, [crate.name])
+    if not job.steps(order, "bodies"):
+        sys.exit(FAILED)
+    std = job.compiler.std
+    std_bodies = []
+    for lib in job.libraries():
+        for ext in (".rtb", ".bodies"):
+            cand = std / (lib + ext)
+            if cand.is_file():
+                std_bodies.append(str(cand))
+                break
+        else:
+            if lib == "core":
+                die("`cargo rattle ptx` needs %s (or core.bodies) in %s: use a compiler package that bundles std bodies"
+                    % (std / "core.rtb", std))
+    bodies = [str(job.out / (n + ".rtb")) for n in reversed(order)] + std_bodies
+    out_ptx = Path(args.output).resolve() if getattr(args, "output", None) else (job.out / (crate.name + ".ptx"))
+    out_ptx.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [str(emit_ptx), "--target", args.target, "--crate-name", crate.name, "--output", str(out_ptx)] + bodies
+    say("Emitting PTX", "`%s` (%s) -> %s" % (crate.name, args.target, job.path(out_ptx)), job.quiet)
+    if not job.compile(cmd):
+        job.fail(crate)
+        sys.exit(FAILED)
+    say("Finished", "PTX %s (%s, unproved)" % (job.path(out_ptx), args.target), job.quiet)
+    cubin_arg = getattr(args, "cubin", None)
+    if cubin_arg is not None:
+        ptxas = locate_ptxas()
+        out_cubin = Path(cubin_arg).resolve() if cubin_arg else out_ptx.with_suffix("." + args.target + ".cubin")
+        out_cubin.parent.mkdir(parents=True, exist_ok=True)
+        asm_cmd = [str(ptxas), "--gpu-name=" + args.target, "-O3", "-o", str(out_cubin), str(out_ptx)]
+        say("Assembling", "`%s` (%s) -> %s" % (crate.name, args.target, job.path(out_cubin)), job.quiet)
+        if not job.compile(asm_cmd):
+            job.fail(crate)
+            sys.exit(FAILED)
+        say("Finished", "CUBIN %s (%s, unproved)" % (job.path(out_cubin), args.target), job.quiet)
 
 
 def cmd_build(args):
@@ -24375,6 +24471,19 @@ def main():
                     "`--` go to the program, whose exit status is this command's.")
     build_flags(p)
     p.set_defaults(fn=cmd_run)
+
+    p = sub.add_parser(
+        "ptx", help="compile `#[kernel]` functions to NVIDIA PTX via `emit_ptx`",
+        description="Compile a crate's `#[kernel]` / exported `extern \"C\"` GPU kernels to NVIDIA PTX "
+                    "(unproved) using `rattle bodies` and `emit_ptx`.")
+    build_flags(p, programs=False)
+    p.add_argument("--crate", metavar="NAME", help="crate whose GPU kernels to emit (default: the package's library or single crate)")
+    p.add_argument("--target", choices=("sm_70", "sm_75", "sm_80", "sm_87", "sm_90"), default="sm_70",
+                   help="minimum NVIDIA SM target architecture (default: sm_70; sm_75 Turing, sm_87 Jetson Orin)")
+    p.add_argument("-o", "--output", metavar="FILE", help="output .ptx path (default: target/ptx/CRATE.ptx)")
+    p.add_argument("--cubin", nargs="?", const="", metavar="FILE",
+                   help="also assemble .ptx to a native .cubin via ptxas --gpu-name=TARGET (optional path)")
+    p.set_defaults(fn=cmd_ptx)
 
     p = sub.add_parser(
         "check", help="read the package and check its types, and make no program",
