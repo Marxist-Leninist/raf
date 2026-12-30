@@ -1,0 +1,63 @@
+// Source-linked A64 host buffer admission for integer unsigned-immediate
+// LDR[B/H/W/X] / STR[B/H/W/X]. Pure arithmetic, no physical memory access.
+ghost { from Rattle.a64_span.specs use size_code, opcode, imm12, rn, width, access_addr, admitted };
+#[total]
+pub fn access_width(word:u32) -> u128
+    ensures exact { result ≡ width word }
+    ensures positive { 0 < result }
+    ensures bounded { result ≤ 8 }
+{
+    let size = (word as u128) / 1073741824u128;
+    if size == 0 {1u128}
+    else if size == 1 {2u128}
+    else if size == 2 {4u128}
+    else {8u128}
+}
+#[total]
+pub fn access_offset(word:u32) -> u128
+    ensures exact { result ≡ imm12 word * width word }
+    ensures bounded { result ≤ 32760 }
+{
+    let imm = ((word as u128) / 1024u128) % 4096u128;
+    let bytes = access_width(word);
+    imm * bytes
+}
+#[total]
+pub fn unsigned_access(word:u32, base:u64, start:u64, len:u64) -> Option<u64>
+    ensures exact {
+        elim result [
+            None ↦ admitted word base start len ≡ false
+          | Some addr ↦
+              (admitted word base start len ≡ true)
+              × (addr ≡ access_addr word base)
+              × (start ≤ addr)
+              × (addr + width word ≤ start + len)
+              × (start + len ≤ 18446744073709551616)
+              × (addr + width word ≤ 18446744073709551616)
+        ]
+    }
+{
+    let w = word as u128;
+    let op = (w / 4194304u128) % 256u128;
+    if op != 228 && op != 229 {return None;}
+    let reg = (w / 32u128) % 32u128;
+    if reg == 31 && base % 16 != 0 {return None;}
+    if base < start {return None;}
+    let end = (start as u128) + (len as u128);
+    if end > 18446744073709551616u128 {return None;}
+    let addr = (base as u128) + access_offset(word);
+    let bytes = access_width(word);
+    if addr > end {return None;}
+    Some(addr as u64)
+}
+#[total]
+pub fn main() -> u8
+{
+    // STR X0,[X1,#8] and LDR X0,[X1,#8].
+    if unsigned_access(0xf9000420u32,1000,1000,16) == Some(1008u64)
+        && unsigned_access(0xf9400420u32,1000,1000,15) == None
+        && unsigned_access(0xf9400000u32,18446744073709551608u64,18446744073709551608u64,8) == Some(18446744073709551608u64)
+        && unsigned_access(0xf94003e0u32,1008,1000,16) == Some(1008u64)
+        && unsigned_access(0xf94003e0u32,1000,1000,16) == None
+        && unsigned_access(0xd503201fu32,1000,1000,16) == None {42u8} else {1u8}
+}

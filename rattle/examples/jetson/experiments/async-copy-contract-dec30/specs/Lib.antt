@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ℕ, Bool, eqb, leb, ◌+◌, ◌*◌, ◌%◌
+from std.Bool use ◌&&◌, ◌||◌
+abbrev pub read_ok : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+read_ok group producer reader known published epoch seen =
+  leb 1 group && leb producer 255 && leb reader 255 && leb group known
+  && (eqb producer reader || (leb group published && leb published known && leb 1 epoch && eqb epoch seen))
+abbrev pub reuse_ok : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+reuse_ok old next known published epoch seen =
+  leb 1 old && leb (old + 1) next && leb old known && leb old published
+  && leb published known && leb 1 epoch && eqb epoch seen
+abbrev pub copy_ok : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+copy_ok size used src sl dst dl =
+  (eqb size 4 || eqb size 8 || eqb size 16)
+  && leb used size && leb used sl && leb size dl
+  && eqb (src % size) 0 && eqb (dst % size) 0
+  && leb (src + used) 18446744073709551615 && leb (dst + size) 18446744073709551615

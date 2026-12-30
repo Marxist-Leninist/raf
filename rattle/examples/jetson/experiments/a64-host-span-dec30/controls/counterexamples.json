@@ -1,0 +1,41 @@
+[
+  {
+    "word": 3103785984,
+    "base": "18446744073709551612",
+    "start": "1",
+    "len": "18446744073709551615",
+    "hex": "0xb9000400",
+    "width": 4,
+    "imm": 1,
+    "rn": 0,
+    "address": "18446744073709551616",
+    "end": "18446744073709551616",
+    "exact_admitted": false
+  },
+  {
+    "word": 4177526784,
+    "base": "16",
+    "start": "1",
+    "len": "15",
+    "hex": "0xf9000000",
+    "width": 8,
+    "imm": 0,
+    "rn": 0,
+    "address": "16",
+    "end": "16",
+    "exact_admitted": false
+  },
+  {
+    "word": 4177527776,
+    "base": "1",
+    "start": "0",
+    "len": "10",
+    "hex": "0xf90003e0",
+    "width": 8,
+    "imm": 0,
+    "rn": 31,
+    "address": "1",
+    "end": "10",
+    "exact_admitted": false
+  }
+]

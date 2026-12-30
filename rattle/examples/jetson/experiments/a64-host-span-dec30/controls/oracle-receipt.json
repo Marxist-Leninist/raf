@@ -1,0 +1,12 @@
+{
+  "cases": 99334,
+  "admits": 65846,
+  "rejects": 33488,
+  "byteChecks": 246752,
+  "mutant_differences": {
+    "ignoreSP": 10,
+    "ignoreLast": 33016,
+    "wrapEnd": 186,
+    "unscaled": 73710
+  }
+}

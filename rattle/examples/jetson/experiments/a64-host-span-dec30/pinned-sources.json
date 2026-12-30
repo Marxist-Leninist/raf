@@ -1,0 +1,64 @@
+{
+  "raf_commit": "b9fa30ac5372bfa910a9bd6649e6e784bd674af7",
+  "git_blobs": {
+    "arm64-model/A64/Decode.lean": "c45725cd3dfe87c673f306f519e97ebf8b059700",
+    "arm64-model/A64/Exec.lean": "afb0c61de3bd5451334626225aedfd1548858d96",
+    "arm64-model/A64/State.lean": "a62ebe32f99b07ef60287163d7e9ad04e5848b62",
+    "arm64-model/docs/CHECKED.md": "7db10ac7444b7b1bbeecad168c940d2784c90e93",
+    "arm64-model/README.md": "cf6db8ce8cd50dc511c655dd991658bf7467e634",
+    "arm64-model/lean-toolchain": "a8afa7d1b02d96f0671eba854a8dc4b416beb473",
+    "arm64-model/antt/src/Step.antt": "6a3d01fd8a7401d3e18df8fc7250fd915eca7d77"
+  },
+  "anchors": [
+    {
+      "path": "arm64-model/A64/Decode.lean",
+      "needle": "x &&& 0x3FC00000 == 0x39400000",
+      "lineno": 179
+    },
+    {
+      "path": "arm64-model/A64/Decode.lean",
+      "needle": "x &&& 0x3FC00000 == 0x39000000",
+      "lineno": 180
+    },
+    {
+      "path": "arm64-model/A64/Decode.lean",
+      "needle": "else if top6 == 0b111110 && f 29 24 == 0b111001 then",
+      "lineno": 318
+    },
+    {
+      "path": "arm64-model/A64/Decode.lean",
+      "needle": "if f 23 22 == 0b01 then some (.ldr rt rn (f 21 10))",
+      "lineno": 321
+    },
+    {
+      "path": "arm64-model/A64/Exec.lean",
+      "needle": "let addr := readRegSP s rn + BitVec.ofNat 64 (imm * 8)",
+      "lineno": 221
+    },
+    {
+      "path": "arm64-model/A64/Exec.lean",
+      "needle": "dataAddress s rn (BitVec.ofNat 64 (imm <<< size.val))",
+      "lineno": 341
+    },
+    {
+      "path": "arm64-model/A64/Exec.lean",
+      "needle": "def load (s : State) (size : Fin 4) (addr : Word) : Word",
+      "lineno": 135
+    },
+    {
+      "path": "arm64-model/A64/Exec.lean",
+      "needle": "(fits : addr.toNat + (1 <<< size.val) ≤ 2^64)",
+      "lineno": 147
+    },
+    {
+      "path": "arm64-model/A64/Exec.lean",
+      "needle": "def baseOf : Instr → Option (Fin 32)",
+      "lineno": 408
+    },
+    {
+      "path": "arm64-model/A64/State.lean",
+      "needle": "def readMem (s : State) (addr : Word) : Word",
+      "lineno": 78
+    }
+  ]
+}

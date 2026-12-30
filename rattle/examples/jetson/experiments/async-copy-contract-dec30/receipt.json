@@ -1,0 +1,57 @@
+{
+  "compiler": "Foundation v0.1.0-preview.4 x86_64-linux supplied kit",
+  "compiler_sha256": "92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570",
+  "positive": {
+    "rc": 0,
+    "seconds": 40.45873262700002,
+    "sampled_group_rss_kib": 877408,
+    "stop": null
+  },
+  "source_sha256": "f6093ea5b1fc3254085e18df9d145faaafbd95db7c6fe81fdad4b8f9507fdeb6",
+  "spec_sha256": "f54f56204a46ba0208e8312e51bfd432d9cacf0d11cd4e1981bdb1ce3e69f879",
+  "theorem_sha256": "b19193c15af8506cb4680113e81e18e995d6c7f7a8b63fa416a12c33426bb18d",
+  "verdict_sha256": "a8d65a4add7ce85bdba271a199150e67dc88b9f205b196445903abc3e8c70eef",
+  "elf_sha256": "a8d65a4add7ce85bdba271a199150e67dc88b9f205b196445903abc3e8c70eef",
+  "native_exit": 42,
+  "oracle_sha256": "09779367192e2af34c2971dc8004c4f3e71cee620066f9ee739d54f594f5c8b4",
+  "oracle_receipt_sha256": "8ac3b2c1d307bd64ad309bfbe2cedd57e0386d336ecf74fa72147deb9c6b788d",
+  "mutants": {
+    "bad-wait": {
+      "rc": 101,
+      "seconds": 20.049667279000005,
+      "sampled_group_rss_kib": 656800,
+      "stop": null,
+      "named_goal": "wait_frontier-returns-clause-bounded-goal",
+      "source_sha256": "d09c22af8491b63b2d696dd6ee7cdefce7b2cf441bd855a0ca250d5ff8706166",
+      "log_sha256": "ce525c17b7dde0d49e6ba13c6a6aa77fd6eeb536840f998984f3c318a4aafbd6"
+    },
+    "bad-read": {
+      "rc": 101,
+      "seconds": 19.655436826000027,
+      "sampled_group_rss_kib": 664800,
+      "stop": null,
+      "named_goal": "can_read-returns-clause-exact-goal",
+      "source_sha256": "d32a50d705ab6945689cea4533e08bc8a70b4cad1ef9d1de9e4bb2d36426d6d3",
+      "log_sha256": "fa565d706dab0f5893b162b5fb91cbcf32a817565a49247d00062d406b2fa024"
+    },
+    "bad-reuse": {
+      "rc": 101,
+      "seconds": 19.520578924999995,
+      "sampled_group_rss_kib": 667592,
+      "stop": null,
+      "named_goal": "can_reuse-returns-clause-exact-goal",
+      "source_sha256": "86996a3d6297ace8256a09c055a69ae9a3ce179a9ce001988cc2eaafccba3f4d",
+      "log_sha256": "80318138abc9750887bd7f7dfc833e8c0807f76d3e4f99c89c99a5d10f17d87c"
+    },
+    "bad-copy": {
+      "rc": 101,
+      "seconds": 19.696069663000003,
+      "sampled_group_rss_kib": 673092,
+      "stop": null,
+      "named_goal": "can_copy-returns-clause-exact-goal",
+      "source_sha256": "77e40d6ca7452bd4d1777c603e87b12eeb5a77e86c33fe9308141f84a0831b01",
+      "log_sha256": "ee7f5b9e55dca422851fa7a2cc19c1164cf2630a790cf4f05f04a8d0b1e74465"
+    }
+  },
+  "limits": "five scalar x86 host contracts, supplied proof kit, no dynamic CUDA ABI, no driver/device theorem, no performance claim"
+}

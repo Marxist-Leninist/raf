@@ -1,0 +1,24 @@
+-- Source-linked reduced A64 unsigned-immediate scalar access admission.
+-- The mathematical address range is untagged 64-bit; actual mapping outside scope.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, true, false, ◌&&◌, ◌||◌, not
+abbrev pub size_code : ℕ → ℕ
+size_code w = w / 1073741824
+abbrev pub opcode : ℕ → ℕ
+opcode w = (w / 4194304) % 256
+abbrev pub imm12 : ℕ → ℕ
+imm12 w = (w / 1024) % 4096
+abbrev pub rn : ℕ → ℕ
+rn w = (w / 32) % 32
+abbrev pub width : ℕ → ℕ
+width w = cond (eqb (size_code w) 0) 1 (cond (eqb (size_code w) 1) 2 (cond (eqb (size_code w) 2) 4 8))
+abbrev pub access_addr : ℕ → ℕ → ℕ
+access_addr w base = base + imm12 w * width w
+abbrev pub admitted : ℕ → ℕ → ℕ → ℕ → Bool
+admitted w base start len =
+    (eqb (opcode w) 228 || eqb (opcode w) 229)
+    && (not (eqb (rn w) 31) || eqb (base % 16) 0)
+    && leb start base
+    && leb (start + len) 18446744073709551616
+    && leb (access_addr w base + width w) (start + len)
