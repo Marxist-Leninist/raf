@@ -1,0 +1,3 @@
+pub mod RawEquality
+pub from Rattle.poly_roots.crate.proofs.RawEquality use *
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

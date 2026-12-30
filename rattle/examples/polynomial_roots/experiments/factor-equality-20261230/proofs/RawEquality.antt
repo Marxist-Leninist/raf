@@ -1,0 +1,69 @@
+from RattleGenerated.Prelude use ThisTarget
+mod RawEquality {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Traits.Cmp use list_eq, is_eq, nat_cmp, bool_cmp
+from Rattle.core.specs.Lemmas.Traits.Hash use both, same_nat, same_bool
+from Rattle.poly_roots.contracts use Nat-Value, Int-Value, Rat-Value, Gaussian-Value, Poly-Value
+from Rattle.poly_roots.contracts {𝓁} use Nat-impl-PartialEq-derived, Int-impl-PartialEq-derived, Rat-impl-PartialEq-derived,
+    Gaussian-impl-PartialEq-derived, Poly-impl-PartialEq-derived
+from Rattle.poly_roots.specs.Arith use Gauss, list_map, mk_gauss, rat_val_raw, poly_eval
+from Rattle.poly_roots.crate.needs use
+    product_coeffs_equal-returns-clause-raw-goal,
+    product_coeffs_equal-returns-clause-semantic-goal,
+    product_coeffs_equal-returns-clause-eval-goal
+
+pub list_same : {A : Type 0} (eq : A → A → Bool) →
+    ((a b : A) → eq a b ≡ true → a ≡ b) →
+    (xs ys : List A) → list_eq eq xs ys ≡ true → xs ≡ ys
+list_same _ _ [] [] _ = refl
+list_same _ _ [] (_ ∷ _) h = absurd (grind only h)
+list_same _ _ (_ ∷ _) [] h = absurd (grind only h)
+list_same eq sound (x ∷ xs) (y ∷ ys) h =
+    let parts = both (eq x y) (list_eq eq xs ys) h in
+    ap₂ (λ a b. a ∷ b) (sound x y parts.0) (list_same eq sound xs ys parts.1)
+
+pub nat_sound : (a b : Nat-Value) → Nat-impl-PartialEq-derived.eq a b ≡ true → a ≡ b
+nat_sound a b h =
+    let hs : list_eq (λ x y. is_eq (nat_cmp x y)) a.v b.v ≡ true = grind only h in
+    ap (λ v. record { v = v }) (list_same (λ x y. is_eq (nat_cmp x y)) same_nat a.v b.v hs)
+
+pub int_sound : (a b : Int-Value) → Int-impl-PartialEq-derived.eq a b ≡ true → a ≡ b
+int_sound a b h =
+    let hs : is_eq (bool_cmp a.neg b.neg) ≡ true = grind only h in
+    let hm : Nat-impl-PartialEq-derived.eq a.mag b.mag ≡ true = grind only h in
+    ap₂ (λ neg mag. record { neg = neg; mag = mag }) (same_bool a.neg b.neg hs) (nat_sound a.mag b.mag hm)
+
+pub rat_sound : (a b : Rat-Value) → Rat-impl-PartialEq-derived.eq a b ≡ true → a ≡ b
+rat_sound a b h =
+    let hn : Int-impl-PartialEq-derived.eq a.n b.n ≡ true = grind only h in
+    let hd : Nat-impl-PartialEq-derived.eq a.d b.d ≡ true = grind only h in
+    ap₂ (λ n d. record { n = n; d = d }) (int_sound a.n b.n hn) (nat_sound a.d b.d hd)
+
+pub gauss_sound : (a b : Gaussian-Value) → Gaussian-impl-PartialEq-derived.eq a b ≡ true → a ≡ b
+gauss_sound a b h =
+    let hr : Rat-impl-PartialEq-derived.eq a.re b.re ≡ true = grind only h in
+    let hi : Rat-impl-PartialEq-derived.eq a.im b.im ≡ true = grind only h in
+    ap₂ (λ re im. record { re = re; im = im }) (rat_sound a.re b.re hr) (rat_sound a.im b.im hi)
+
+pub poly_sound : (a b : Poly-Value) → Poly-impl-PartialEq-derived.eq a b ≡ true → a.coeffs ≡ b.coeffs
+poly_sound a b h =
+    let hs : list_eq Gaussian-impl-PartialEq-derived.eq a.coeffs b.coeffs ≡ true = grind only h in
+    list_same Gaussian-impl-PartialEq-derived.eq gauss_sound a.coeffs b.coeffs hs
+
+abbrev semantic_coeffs : List Gaussian-Value → List Gauss
+semantic_coeffs xs = list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) xs
+
+pub product_coeffs_equal-returns-clause-raw : product_coeffs_equal-returns-clause-raw-goal {𝓁}
+product_coeffs_equal-returns-clause-raw known = λ h.
+    poly_sound known.args.product.now known.args.monic.now (sym known.eq.ensures.value ∙ h)
+
+pub product_coeffs_equal-returns-clause-semantic : product_coeffs_equal-returns-clause-semantic-goal {𝓁}
+product_coeffs_equal-returns-clause-semantic known = λ h.
+    ap semantic_coeffs (poly_sound known.args.product.now known.args.monic.now (sym known.eq.ensures.value ∙ h))
+
+pub product_coeffs_equal-returns-clause-eval : product_coeffs_equal-returns-clause-eval-goal {𝓁}
+product_coeffs_equal-returns-clause-eval known = λ h z.
+    ap (λ cs. poly_eval (semantic_coeffs cs) z) (poly_sound known.args.product.now known.args.monic.now (sym known.eq.ensures.value ∙ h))

@@ -1,0 +1,57 @@
+{
+  "results": [
+    {
+      "name": "identical",
+      "raw_equal": true,
+      "equal_on_four_points": true
+    },
+    {
+      "name": "different coefficient",
+      "raw_equal": false,
+      "equal_on_four_points": false
+    },
+    {
+      "name": "shorter",
+      "raw_equal": false,
+      "equal_on_four_points": false
+    },
+    {
+      "name": "sign",
+      "raw_equal": false,
+      "equal_on_four_points": false
+    },
+    {
+      "name": "denominator",
+      "raw_equal": false,
+      "equal_on_four_points": false
+    },
+    {
+      "name": "imaginary",
+      "raw_equal": false,
+      "equal_on_four_points": false
+    },
+    {
+      "name": "extra leading coefficient",
+      "raw_equal": false,
+      "equal_on_four_points": false
+    },
+    {
+      "name": "two-limb",
+      "raw_equal": false,
+      "equal_on_four_points": false
+    },
+    {
+      "name": "leading zero append",
+      "raw_equal": false,
+      "equal_on_four_points": true
+    },
+    {
+      "name": "non-reduced equal value",
+      "raw_equal": false,
+      "equal_on_four_points": true
+    }
+  ],
+  "checks": 10,
+  "point_checks": 40,
+  "scope": "one-way structural equality; equal values need not imply equal representation"
+}

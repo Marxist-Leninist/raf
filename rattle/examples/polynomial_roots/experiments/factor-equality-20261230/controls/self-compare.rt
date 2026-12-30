@@ -1,0 +1,68 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+// Exact layout extracted from upstream PR1216 at 8858553.
+#![total(derives)]
+ghost { from Rattle.poly_roots.specs.Arith use Gauss, nat_canonical, int_canonical, nat_val, list_map, mk_gauss, rat_val_raw, poly_eval };
+#[derive(PartialEq, Eq, Drop)]
+pub(crate) struct Nat {
+    pub(crate) v: Vec<u64>,
+    ghost canonical: { nat_canonical v },
+}
+
+#[derive(PartialEq, Eq, Drop)]
+pub(crate) struct Int {
+    pub(crate) neg: bool,
+    pub(crate) mag: Nat,
+    ghost canonical_zero: { int_canonical neg mag.v },
+}
+
+#[derive(PartialEq, Eq, Drop)]
+pub(crate) struct Rat {
+    pub(crate) n: Int,
+    pub(crate) d: Nat,
+    ghost denom_pos: { 0 < nat_val d.v },
+}
+
+#[derive(PartialEq, Eq, Drop)]
+pub(crate) struct Gaussian {
+    pub(crate) re: Rat,
+    pub(crate) im: Rat,
+}
+
+#[derive(PartialEq, Eq, Drop)]
+pub(crate) struct Poly {
+    pub(crate) coeffs: Vec<Gaussian>,
+}
+
+#[total]
+pub(crate) fn product_coeffs_equal(product: &Poly, monic: &Poly) -> bool
+    ensures raw { result ≡ true → product.now.coeffs ≡ monic.now.coeffs }
+    ensures semantic {
+        result ≡ true → (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) product.now.coeffs) ≡ (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) monic.now.coeffs)
+    }
+    ensures eval {
+        result ≡ true → (z : Gauss) → poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) product.now.coeffs) z ≡ poly_eval (list_map (λ c. mk_gauss (rat_val_raw c.re.n.neg c.re.n.mag.v c.re.d.v) (rat_val_raw c.im.n.neg c.im.n.mag.v c.im.d.v)) monic.now.coeffs) z
+    }
+{
+    *product == *product
+}
+
+#[total]
+fn coefficient(n: u64) -> Gaussian
+{
+    // Smoke only; n=0 deliberately represented by empty canonical magnitude.
+    let mag = if n==0 { Nat { v: Vec::new() } } else { Nat { v: vec![n] } };
+    Gaussian {
+        re: Rat { n: Int{ neg:false, mag:mag }, d: Nat{v:vec![1u64]} },
+        im: Rat { n: Int{ neg:false, mag:Nat{v:Vec::new()} }, d: Nat{v:vec![1u64]} },
+    }
+}
+
+#[total]
+pub fn main() -> u8 {
+    let product = Poly { coeffs:vec![coefficient(2),coefficient(1)] };
+    let matching = Poly { coeffs:vec![coefficient(2),coefficient(1)] };
+    let mismatch = Poly { coeffs:vec![coefficient(3),coefficient(1)] };
+    let wrong_len = Poly { coeffs:vec![coefficient(2)] };
+    if product_coeffs_equal(&product,&matching) && !product_coeffs_equal(&product,&mismatch) && !product_coeffs_equal(&product,&wrong_len) {42u8} else {1u8}
+}
