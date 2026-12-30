@@ -1,0 +1,246 @@
+{
+  "host_kernel": "Linux-6.8.0-107-generic-x86_64-with-glibc2.39",
+  "uname": "Linux GETH 6.8.0-107-generic #107-Ubuntu SMP PREEMPT_DYNAMIC Fri Mar 13 19:51:50 UTC 2026 x86_64 x86_64",
+  "proved_elf_sha256": "97ed88b03da4e0f7e87672b4108c770ca875d953ca5e959c43f0c1f5c86b5125",
+  "total_checks": 33,
+  "total_matched": 33,
+  "all_passed": true,
+  "suites": {
+    "layer1_kvm_ext4_16trials": {
+      "kernel_tested": "/boot/vmlinuz-6.1.0-59-amd64",
+      "checked": 16,
+      "matched": 16,
+      "all_passed": true,
+      "details": [
+        {
+          "trial": "enterprise_plp_fresh__atomic_mid_meta_flush",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_OLD_CLEAN",
+          "proved_pred": 0,
+          "observed_code": 0,
+          "match": true
+        },
+        {
+          "trial": "enterprise_plp_fresh__atomic_post_ack",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_NEW_CLEAN",
+          "proved_pred": 1,
+          "observed_code": 1,
+          "match": true
+        },
+        {
+          "trial": "supercap_vault__atomic_mid_meta_flush",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_OLD_CLEAN",
+          "proved_pred": 0,
+          "observed_code": 0,
+          "match": true
+        },
+        {
+          "trial": "consumer_no_plp__unbarriered_post_ack_phantom",
+          "sim_mode": "unbarriered_ack",
+          "observed": "PHANTOM_ACK_LOST",
+          "proved_pred": 2,
+          "observed_code": 2,
+          "match": true
+        },
+        {
+          "trial": "consumer_no_plp__atomic_mid_data_flush_old_clean",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_OLD_CLEAN",
+          "proved_pred": 0,
+          "observed_code": 0,
+          "match": true
+        },
+        {
+          "trial": "consumer_no_plp__atomic_post_ack_new_clean",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_NEW_CLEAN",
+          "proved_pred": 1,
+          "observed_code": 1,
+          "match": true
+        },
+        {
+          "trial": "consumer_no_plp__inplace_mid_flush_torn",
+          "sim_mode": "inplace_overwrite",
+          "observed": "CORRUPT_TORN_WRITE",
+          "proved_pred": 3,
+          "observed_code": 3,
+          "match": true
+        },
+        {
+          "trial": "aged_plp_50pct__atomic_mid_meta_flush",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_OLD_CLEAN",
+          "proved_pred": 0,
+          "observed_code": 0,
+          "match": true
+        },
+        {
+          "trial": "severe_aging__atomic_mid_data_flush",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_OLD_CLEAN",
+          "proved_pred": 0,
+          "observed_code": 0,
+          "match": true
+        },
+        {
+          "trial": "severe_aging__unbarriered_post_ack",
+          "sim_mode": "unbarriered_ack",
+          "observed": "PHANTOM_ACK_LOST",
+          "proved_pred": 2,
+          "observed_code": 2,
+          "match": true
+        },
+        {
+          "trial": "high_bg_22w_brownout__unbarriered_post_ack",
+          "sim_mode": "unbarriered_ack",
+          "observed": "PHANTOM_ACK_LOST",
+          "proved_pred": 2,
+          "observed_code": 2,
+          "match": true
+        },
+        {
+          "trial": "sata_5v_esr_collapse__atomic_mid_data_flush",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_OLD_CLEAN",
+          "proved_pred": 0,
+          "observed_code": 0,
+          "match": true
+        },
+        {
+          "trial": "sata_5v_jacobi_singularity__unbarriered_post_ack",
+          "sim_mode": "unbarriered_ack",
+          "observed": "PHANTOM_ACK_LOST",
+          "proved_pred": 2,
+          "observed_code": 2,
+          "match": true
+        },
+        {
+          "trial": "sata_5v_jacobi_singularity__atomic_post_ack",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_NEW_CLEAN",
+          "proved_pred": 1,
+          "observed_code": 1,
+          "match": true
+        },
+        {
+          "trial": "marginal_11v2__inplace_mid_flush_torn",
+          "sim_mode": "inplace_overwrite",
+          "observed": "CORRUPT_TORN_WRITE",
+          "proved_pred": 3,
+          "observed_code": 3,
+          "match": true
+        },
+        {
+          "trial": "marginal_11v2__atomic_mid_data_flush",
+          "sim_mode": "atomic_barrier",
+          "observed": "RECOVERED_OLD_CLEAN",
+          "proved_pred": 0,
+          "observed_code": 0,
+          "match": true
+        }
+      ]
+    },
+    "layer2_linux68_vfs": {
+      "checked": 5,
+      "matched": 5,
+      "all_passed": true,
+      "checks": [
+        {
+          "name": "nlink2_open1_not_reclaimed",
+          "passed": true
+        },
+        {
+          "name": "nlink1_open1_not_reclaimed",
+          "passed": true
+        },
+        {
+          "name": "unlink_while_open_alive",
+          "passed": true
+        },
+        {
+          "name": "last_close_reclaimed",
+          "passed": true
+        },
+        {
+          "name": "replace_10_epochs_exact",
+          "passed": true
+        }
+      ]
+    },
+    "layer3_linux68_fd_table": {
+      "checked": 6,
+      "matched": 6,
+      "all_passed": true,
+      "checks": [
+        {
+          "name": "cap_O_RDONLY",
+          "passed": true
+        },
+        {
+          "name": "cap_O_WRONLY",
+          "passed": true
+        },
+        {
+          "name": "cap_O_RDWR",
+          "passed": true
+        },
+        {
+          "name": "lowest_free_fd_20_trials",
+          "passed": true
+        },
+        {
+          "name": "dup2_self_and_overwrite",
+          "passed": true
+        },
+        {
+          "name": "execve_cloexec_8_trials",
+          "passed": true
+        }
+      ]
+    },
+    "layer4_linux68_mm_vma": {
+      "checked": 3,
+      "matched": 3,
+      "all_passed": true,
+      "checks": [
+        {
+          "name": "rw_mapping_write_allowed",
+          "passed": true
+        },
+        {
+          "name": "fork_cow_isolation",
+          "passed": true
+        },
+        {
+          "name": "mprotect_ro_write_sigsegv",
+          "passed": true
+        }
+      ]
+    },
+    "layer5_linux68_proc_sched": {
+      "checked": 3,
+      "matched": 3,
+      "all_passed": true,
+      "orphan_observed": {
+        "orig_ppid": 2008001,
+        "reparented_ppid": 1
+      },
+      "checks": [
+        {
+          "name": "cannot_reap_running",
+          "passed": true
+        },
+        {
+          "name": "zombie_observe_and_reap",
+          "passed": true
+        },
+        {
+          "name": "orphan_reparented",
+          "passed": true
+        }
+      ]
+    }
+  }
+}

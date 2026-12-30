@@ -1,0 +1,446 @@
+#![dialect(Rattle)]
+
+mod kernel;
+
+use kernel::{
+    CRASH_CORRUPT_TORN, CRASH_NEW_CLEAN, CRASH_OLD_CLEAN, CRASH_PHANTOM_ACK_LOST,
+    MODE_ATOMIC_BARRIER, MODE_INPLACE, MODE_UNBARRIERED, O_CLOEXEC, O_CREAT, O_NOCTTY, O_RDONLY,
+    O_RDWR, O_WRONLY, PROC_FREE, PROC_READY, PROC_RUNNING, PROC_ZOMBIE, PTE_EXEC, PTE_PRESENT,
+    PTE_USER, PTE_WRITE, STAGE_DIR_SYNCED, STAGE_ERR, STAGE_IDLE, STAGE_RENAMED, STAGE_TMP_SYNCED,
+    STAGE_TMP_WRITTEN, SYS_EXEC, SYS_EXIT, SYS_FORK, SYS_FSYNC_FILE, SYS_MPROTECT, SYS_READ,
+    SYS_RENAME_SYNC, SYS_WAITPID, SYS_WRITE, VFS_OP_FSYNC_DIR, VFS_OP_FSYNC_TMP, VFS_OP_RENAME,
+    VFS_OP_WRITE_TMP, blk_barrier_admits_ack, blk_crash_is_safe, blk_crash_outcome,
+    fd_alloc_lowest, fd_clear_bit, fd_dup2_ref_dec, fd_dup2_ref_inc, fd_exec_cloexec_sweep,
+    fd_is_open, fd_may_read, fd_may_write, fd_open_flags_admitted, fd_set_bit,
+    kernel_global_invariant, kernel_syscall_admits, mm_cow_fault_action, mm_cow_fault_free_after,
+    mm_cow_fault_new_ref, mm_cow_fault_old_ref, mm_cow_fork_pte, mm_mprotect_admits,
+    mm_mprotect_apply, mm_pte_wx_safe, mm_user_access_allowed, proc_can_reap, proc_reparent_ppid,
+    proc_state_transition_valid, vfs_can_reclaim_inode, vfs_inode_close_dec, vfs_inode_open_inc,
+    vfs_inode_unlink, vfs_page_cache_fsync, vfs_page_cache_write, vfs_replace_next_stage,
+    vfs_stage_to_blk_outcome,
+};
+use std::env;
+
+fn parse_u64(s: &str) -> u64 {
+    let bytes = s.as_bytes();
+    let mut acc: u64 = 0;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b < b'0' || b > b'9' {
+            return 0;
+        }
+        let d = (b - b'0') as u64;
+        if acc > (u64::MAX - d) / 10 {
+            return u64::MAX;
+        }
+        acc = acc * 10 + d;
+        i = i + 1;
+    }
+    acc
+}
+
+fn parse_bool(s: &str) -> bool {
+    parse_u64(s) != 0
+}
+
+fn bool_u64(b: bool) -> u64 {
+    if b { 1 } else { 0 }
+}
+
+fn run_self_test() -> bool {
+    // Layer 1: Block & Power-Loss Barrier Recovery
+    let ok1 = blk_barrier_admits_ack(MODE_ATOMIC_BARRIER, true, true, false, 0)
+        && !blk_barrier_admits_ack(MODE_ATOMIC_BARRIER, true, true, false, 8)
+        && blk_barrier_admits_ack(MODE_ATOMIC_BARRIER, true, true, true, 8)
+        && blk_crash_outcome(MODE_ATOMIC_BARRIER, true, false, false, 4, false) == CRASH_OLD_CLEAN
+        && blk_crash_outcome(MODE_ATOMIC_BARRIER, true, true, true, 0, true) == CRASH_NEW_CLEAN
+        && blk_crash_outcome(MODE_UNBARRIERED, false, false, true, 0, false)
+            == CRASH_PHANTOM_ACK_LOST
+        && blk_crash_outcome(MODE_INPLACE, false, false, false, 2, false) == CRASH_CORRUPT_TORN
+        && blk_crash_is_safe(CRASH_OLD_CLEAN)
+        && blk_crash_is_safe(CRASH_NEW_CLEAN)
+        && !blk_crash_is_safe(CRASH_PHANTOM_ACK_LOST)
+        && !blk_crash_is_safe(CRASH_CORRUPT_TORN);
+
+    // Layer 2: VFS Inode, Page Cache & Atomic Replace
+    let s1 = vfs_replace_next_stage(STAGE_IDLE, VFS_OP_WRITE_TMP);
+    let s2 = vfs_replace_next_stage(s1, VFS_OP_FSYNC_TMP);
+    let s3 = vfs_replace_next_stage(s2, VFS_OP_RENAME);
+    let s4 = vfs_replace_next_stage(s3, VFS_OP_FSYNC_DIR);
+    let ok2 = !vfs_can_reclaim_inode(0, 1)
+        && vfs_can_reclaim_inode(0, 0)
+        && vfs_inode_unlink(1) == 0
+        && vfs_inode_open_inc(0) == 1
+        && vfs_inode_close_dec(1) == 0
+        && vfs_page_cache_write(2, 5) == 7
+        && vfs_page_cache_fsync(7) == 0
+        && s1 == STAGE_TMP_WRITTEN
+        && s2 == STAGE_TMP_SYNCED
+        && s3 == STAGE_RENAMED
+        && s4 == STAGE_DIR_SYNCED
+        && vfs_replace_next_stage(STAGE_TMP_WRITTEN, VFS_OP_RENAME) == STAGE_ERR
+        && vfs_stage_to_blk_outcome(s1, 10) == CRASH_OLD_CLEAN
+        && vfs_stage_to_blk_outcome(s4, 10) == CRASH_NEW_CLEAN;
+
+    // Layer 3: FD Table, O_* flags, dup2 & O_CLOEXEC
+    let m1 = fd_set_bit(7, 3);
+    let m2 = fd_clear_bit(m1, 3);
+    let ok3 = fd_open_flags_admitted(O_RDONLY + O_NOCTTY, 0)
+        && fd_open_flags_admitted(O_RDWR + O_NOCTTY + O_CREAT + O_CLOEXEC, 384)
+        && !fd_open_flags_admitted(O_RDONLY, 0)
+        && fd_may_read(O_RDONLY)
+        && !fd_may_write(O_RDONLY)
+        && !fd_may_read(O_WRONLY)
+        && fd_may_write(O_WRONLY)
+        && fd_alloc_lowest(23) == 3
+        && fd_is_open(m1, 3)
+        && !fd_is_open(m2, 3)
+        && fd_exec_cloexec_sweep(27, 18) == 9
+        && fd_dup2_ref_inc(true, true) == 0
+        && fd_dup2_ref_dec(true, true, true) == 0
+        && fd_dup2_ref_inc(true, false) == 1
+        && fd_dup2_ref_dec(true, true, false) == 1;
+
+    // Layer 4: VM Isolation, W^X & CoW
+    let pte_rw = PTE_PRESENT + PTE_WRITE + PTE_USER;
+    let pte_rx = PTE_PRESENT + PTE_USER + PTE_EXEC;
+    let cow_pte = mm_cow_fork_pte(pte_rw);
+    let ok4 = mm_pte_wx_safe(pte_rw)
+        && !mm_pte_wx_safe(pte_rw + PTE_EXEC)
+        && mm_user_access_allowed(pte_rw, true, false, false)
+        && !mm_user_access_allowed(pte_rw, true, false, true)
+        && mm_mprotect_admits(false, true, false)
+        && !mm_mprotect_admits(true, true, false)
+        && mm_mprotect_apply(pte_rw, false, true) == pte_rx
+        && cow_pte == PTE_PRESENT + PTE_USER
+        && mm_cow_fault_action(2, 4) == 2
+        && mm_cow_fault_old_ref(2, 4) == 1
+        && mm_cow_fault_new_ref(2, 4) == 1
+        && mm_cow_fault_free_after(2, 4) == 3;
+
+    // Layer 5: Process Lifecycle & Global Compositional Gate
+    let ok5 = proc_state_transition_valid(PROC_FREE, PROC_READY)
+        && proc_state_transition_valid(PROC_READY, PROC_RUNNING)
+        && proc_state_transition_valid(PROC_RUNNING, PROC_ZOMBIE)
+        && proc_state_transition_valid(PROC_ZOMBIE, PROC_FREE)
+        && !proc_state_transition_valid(PROC_ZOMBIE, PROC_RUNNING)
+        && proc_can_reap(PROC_ZOMBIE, 100, 100)
+        && !proc_can_reap(PROC_RUNNING, 100, 100)
+        && proc_reparent_ppid(100, 100) == 1
+        && kernel_global_invariant(
+            MODE_ATOMIC_BARRIER,
+            true,
+            true,
+            true,
+            0,
+            0,
+            true,
+            pte_rw,
+            false,
+            true,
+            PROC_RUNNING,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_READ,
+            PROC_RUNNING,
+            true,
+            O_RDONLY,
+            STAGE_IDLE,
+            false,
+            false,
+            false,
+            PROC_FREE,
+            0,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_WRITE,
+            PROC_RUNNING,
+            true,
+            O_WRONLY,
+            STAGE_IDLE,
+            false,
+            false,
+            false,
+            PROC_FREE,
+            0,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_FSYNC_FILE,
+            PROC_RUNNING,
+            true,
+            O_WRONLY,
+            STAGE_TMP_WRITTEN,
+            false,
+            false,
+            false,
+            PROC_FREE,
+            0,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_RENAME_SYNC,
+            PROC_RUNNING,
+            true,
+            O_WRONLY,
+            STAGE_TMP_SYNCED,
+            false,
+            false,
+            false,
+            PROC_FREE,
+            0,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_MPROTECT,
+            PROC_RUNNING,
+            false,
+            0,
+            0,
+            false,
+            true,
+            false,
+            PROC_FREE,
+            0,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_FORK,
+            PROC_RUNNING,
+            false,
+            0,
+            0,
+            false,
+            false,
+            false,
+            PROC_FREE,
+            0,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_EXEC,
+            PROC_RUNNING,
+            false,
+            0,
+            0,
+            false,
+            true,
+            false,
+            PROC_FREE,
+            0,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_EXIT,
+            PROC_RUNNING,
+            false,
+            0,
+            0,
+            false,
+            false,
+            false,
+            PROC_FREE,
+            0,
+            100,
+        )
+        && kernel_syscall_admits(
+            SYS_WAITPID,
+            PROC_RUNNING,
+            false,
+            0,
+            0,
+            false,
+            false,
+            false,
+            PROC_ZOMBIE,
+            100,
+            100,
+        );
+
+    ok1 && ok2 && ok3 && ok4 && ok5
+}
+
+#[unconfined]
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() >= 2 && args[1] == "--self-test" {
+        if run_self_test() {
+            println!("SELF_TEST_PASS");
+        } else {
+            println!("SELF_TEST_FAIL");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if args.len() >= 3 && args[1] == "--eval" {
+        let op = args[2].as_str();
+        if op == "blk_crash_outcome" && args.len() == 9 {
+            let out = blk_crash_outcome(
+                parse_u64(args[3].as_str()),
+                parse_bool(args[4].as_str()),
+                parse_bool(args[5].as_str()),
+                parse_bool(args[6].as_str()),
+                parse_u64(args[7].as_str()),
+                parse_bool(args[8].as_str()),
+            );
+            println!("{}", out);
+            return;
+        }
+        if op == "blk_barrier_admits_ack" && args.len() == 8 {
+            let out = blk_barrier_admits_ack(
+                parse_u64(args[3].as_str()),
+                parse_bool(args[4].as_str()),
+                parse_bool(args[5].as_str()),
+                parse_bool(args[6].as_str()),
+                parse_u64(args[7].as_str()),
+            );
+            println!("{}", bool_u64(out));
+            return;
+        }
+        if op == "vfs_can_reclaim" && args.len() == 5 {
+            let out = vfs_can_reclaim_inode(
+                parse_u64(args[3].as_str()),
+                parse_u64(args[4].as_str()),
+            );
+            println!("{}", bool_u64(out));
+            return;
+        }
+        if op == "vfs_replace_next" && args.len() == 5 {
+            let out = vfs_replace_next_stage(
+                parse_u64(args[3].as_str()),
+                parse_u64(args[4].as_str()),
+            );
+            println!("{}", out);
+            return;
+        }
+        if op == "vfs_stage_to_blk" && args.len() == 5 {
+            let out = vfs_stage_to_blk_outcome(
+                parse_u64(args[3].as_str()),
+                parse_u64(args[4].as_str()),
+            );
+            println!("{}", out);
+            return;
+        }
+        if op == "fd_open_admitted" && args.len() == 5 {
+            let out = fd_open_flags_admitted(
+                parse_u64(args[3].as_str()),
+                parse_u64(args[4].as_str()),
+            );
+            println!("{}", bool_u64(out));
+            return;
+        }
+        if op == "fd_may_read" && args.len() == 4 {
+            println!("{}", bool_u64(fd_may_read(parse_u64(args[3].as_str()))));
+            return;
+        }
+        if op == "fd_may_write" && args.len() == 4 {
+            println!("{}", bool_u64(fd_may_write(parse_u64(args[3].as_str()))));
+            return;
+        }
+        if op == "fd_alloc_lowest" && args.len() == 4 {
+            println!("{}", fd_alloc_lowest(parse_u64(args[3].as_str())));
+            return;
+        }
+        if op == "fd_exec_cloexec" && args.len() == 5 {
+            let out = fd_exec_cloexec_sweep(
+                parse_u64(args[3].as_str()),
+                parse_u64(args[4].as_str()),
+            );
+            println!("{}", out);
+            return;
+        }
+        if op == "fd_dup2_refs" && args.len() == 6 {
+            let old_open = parse_bool(args[3].as_str());
+            let new_open = parse_bool(args[4].as_str());
+            let same_fd = parse_bool(args[5].as_str());
+            println!(
+                "{} {}",
+                fd_dup2_ref_inc(old_open, same_fd),
+                fd_dup2_ref_dec(old_open, new_open, same_fd)
+            );
+            return;
+        }
+        if op == "mm_user_access" && args.len() == 7 {
+            let out = mm_user_access_allowed(
+                parse_u64(args[3].as_str()),
+                parse_bool(args[4].as_str()),
+                parse_bool(args[5].as_str()),
+                parse_bool(args[6].as_str()),
+            );
+            println!("{}", bool_u64(out));
+            return;
+        }
+        if op == "mm_mprotect_admits" && args.len() == 6 {
+            let out = mm_mprotect_admits(
+                parse_bool(args[3].as_str()),
+                parse_bool(args[4].as_str()),
+                parse_bool(args[5].as_str()),
+            );
+            println!("{}", bool_u64(out));
+            return;
+        }
+        if op == "mm_cow_fork_pte" && args.len() == 4 {
+            println!("{}", mm_cow_fork_pte(parse_u64(args[3].as_str())));
+            return;
+        }
+        if op == "mm_cow_fault" && args.len() == 5 {
+            let r = parse_u64(args[3].as_str());
+            let f = parse_u64(args[4].as_str());
+            println!(
+                "{} {} {} {}",
+                mm_cow_fault_action(r, f),
+                mm_cow_fault_old_ref(r, f),
+                mm_cow_fault_new_ref(r, f),
+                mm_cow_fault_free_after(r, f)
+            );
+            return;
+        }
+        if op == "proc_can_reap" && args.len() == 6 {
+            let out = proc_can_reap(
+                parse_u64(args[3].as_str()),
+                parse_u64(args[4].as_str()),
+                parse_u64(args[5].as_str()),
+            );
+            println!("{}", bool_u64(out));
+            return;
+        }
+        if op == "proc_reparent" && args.len() == 5 {
+            let out = proc_reparent_ppid(parse_u64(args[3].as_str()), parse_u64(args[4].as_str()));
+            println!("{}", out);
+            return;
+        }
+        if op == "proc_transition" && args.len() == 5 {
+            let out = proc_state_transition_valid(
+                parse_u64(args[3].as_str()),
+                parse_u64(args[4].as_str()),
+            );
+            println!("{}", bool_u64(out));
+            return;
+        }
+        if op == "kernel_syscall_admits" && args.len() == 14 {
+            let out = kernel_syscall_admits(
+                parse_u64(args[3].as_str()),
+                parse_u64(args[4].as_str()),
+                parse_bool(args[5].as_str()),
+                parse_u64(args[6].as_str()),
+                parse_u64(args[7].as_str()),
+                parse_bool(args[8].as_str()),
+                parse_bool(args[9].as_str()),
+                parse_bool(args[10].as_str()),
+                parse_u64(args[11].as_str()),
+                parse_u64(args[12].as_str()),
+                parse_u64(args[13].as_str()),
+            );
+            println!("{}", bool_u64(out));
+            return;
+        }
+        println!("UNKNOWN_OP");
+        std::process::exit(2);
+    }
+
+    println!("linux_kernel_comp: pass --self-test or --eval <op> <args...>");
+}

@@ -1,0 +1,8 @@
+    Checking the proof kit of /mnt/geth-vol1/agy-rattle-upgrade-20261229/toolchain/preview4-linux/rattle-x86_64-linux
+     Proving linux_kernel_comp v0.1.0 (.)
+     Proving the program `linux_kernel_comp` as a whole
+      Proved `linux_kernel_comp` (5 steps, 35.0s)
+        Made the proved program target/prove/bin/linux_kernel_comp
+note: this proof is for no features (another feature set is another program).
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.
+note: `prove` ran no tests, and this package has 1 `#[test]` function: a test that fails need not stop a proof. Run them with `cargo-rattle test`.

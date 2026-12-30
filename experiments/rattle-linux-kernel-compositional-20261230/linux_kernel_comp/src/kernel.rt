@@ -1,0 +1,724 @@
+//! 5-Layer Compositional Linux Kernel Subsystem Model & Verifier.
+//!
+//! Pure Rattle (`#![dialect(Rattle)]`), zero `unsafe`, zero axioms, zero `--unproved`.
+//! Models and proves vertical invariant preservation across five Linux kernel layers:
+//!   Layer 1 (blk_plp):    Block storage & power-loss barrier recovery
+//!   Layer 2 (vfs_cache):  VFS inode lifecycle, page cache & POSIX atomic replace
+//!   Layer 3 (fd_table):   Per-process FD table, O_* flags, capabilities, dup2 & O_CLOEXEC
+//!   Layer 4 (mm_vma):     Page-table isolation (KPTI), W^X, mprotect & CoW fork conservation
+//!   Layer 5 (proc_sched): Process lifecycle (fork/exec/exit/waitpid), reparenting & syscall gate
+
+ghost {
+    from Rattle.linux_kernel_comp.specs use
+        spec_blk_barrier_admits_ack,
+        spec_blk_crash_is_safe,
+        spec_blk_crash_outcome,
+        spec_fd_alloc_lowest,
+        spec_fd_clear_bit,
+        spec_fd_dup2_ref_dec,
+        spec_fd_dup2_ref_inc,
+        spec_fd_exec_cloexec,
+        spec_fd_is_open,
+        spec_fd_may_read,
+        spec_fd_may_write,
+        spec_fd_open_admitted,
+        spec_fd_set_bit,
+        spec_kernel_global_invariant,
+        spec_kernel_syscall_admits,
+        spec_mm_cow_fault_action,
+        spec_mm_cow_fork_pte,
+        spec_mm_cow_free_after,
+        spec_mm_cow_new_ref,
+        spec_mm_cow_old_ref,
+        spec_mm_mprotect_admits,
+        spec_mm_mprotect_apply,
+        spec_mm_pte_wx_safe,
+        spec_mm_user_access,
+        spec_proc_can_reap,
+        spec_proc_reparent,
+        spec_proc_transition_valid,
+        spec_vfs_can_reclaim,
+        spec_vfs_close_dec,
+        spec_vfs_fsync_dirty,
+        spec_vfs_open_inc,
+        spec_vfs_replace_next,
+        spec_vfs_stage_to_blk_outcome,
+        spec_vfs_unlink,
+        spec_vfs_write_dirty
+};
+
+// Layer 1 constants
+pub const MODE_ATOMIC_BARRIER: u64 = 0;
+pub const MODE_UNBARRIERED: u64 = 1;
+pub const MODE_INPLACE: u64 = 2;
+
+pub const CRASH_OLD_CLEAN: u64 = 0;
+pub const CRASH_NEW_CLEAN: u64 = 1;
+pub const CRASH_PHANTOM_ACK_LOST: u64 = 2;
+pub const CRASH_CORRUPT_TORN: u64 = 3;
+
+// Layer 2 constants
+pub const STAGE_IDLE: u64 = 0;
+pub const STAGE_TMP_WRITTEN: u64 = 1;
+pub const STAGE_TMP_SYNCED: u64 = 2;
+pub const STAGE_RENAMED: u64 = 3;
+pub const STAGE_DIR_SYNCED: u64 = 4;
+pub const STAGE_ERR: u64 = 99;
+
+pub const VFS_OP_WRITE_TMP: u64 = 1;
+pub const VFS_OP_FSYNC_TMP: u64 = 2;
+pub const VFS_OP_RENAME: u64 = 3;
+pub const VFS_OP_FSYNC_DIR: u64 = 4;
+
+// Layer 3 Linux x86-64 O_* flag constants
+pub const O_RDONLY: u64 = 0;
+pub const O_WRONLY: u64 = 1;
+pub const O_RDWR: u64 = 2;
+pub const O_CREAT: u64 = 64;
+pub const O_NOCTTY: u64 = 256;
+pub const O_ASYNC: u64 = 8192;
+pub const O_DIRECT: u64 = 16384;
+pub const O_CLOEXEC: u64 = 524288;
+pub const O_TMPFILE: u64 = 4194304;
+
+// Layer 4 PTE & CoW constants
+pub const PTE_PRESENT: u64 = 1;
+pub const PTE_WRITE: u64 = 2;
+pub const PTE_USER: u64 = 4;
+pub const PTE_EXEC: u64 = 8;
+
+pub const COW_ENOMEM: u64 = 0;
+pub const COW_REUSE_INPLACE: u64 = 1;
+pub const COW_ALLOC_COPY: u64 = 2;
+
+// Layer 5 Process & Syscall constants
+pub const PROC_FREE: u64 = 0;
+pub const PROC_READY: u64 = 1;
+pub const PROC_RUNNING: u64 = 2;
+pub const PROC_BLOCKED: u64 = 3;
+pub const PROC_ZOMBIE: u64 = 4;
+
+pub const SYS_READ: u64 = 0;
+pub const SYS_WRITE: u64 = 1;
+pub const SYS_FSYNC_FILE: u64 = 2;
+pub const SYS_RENAME_SYNC: u64 = 3;
+pub const SYS_MPROTECT: u64 = 4;
+pub const SYS_FORK: u64 = 5;
+pub const SYS_EXEC: u64 = 6;
+pub const SYS_EXIT: u64 = 7;
+pub const SYS_WAITPID: u64 = 8;
+
+// ============================================================================
+// Layer 1: Block Storage & Power-Loss Barrier Recovery
+// ============================================================================
+
+#[total]
+pub fn blk_barrier_admits_ack(
+    mode: u64,
+    data_synced: bool,
+    dir_synced: bool,
+    plp_admitted: bool,
+    pending_dirty: u64,
+) -> bool
+    ensures exact { result ≡ spec_blk_barrier_admits_ack mode data_synced dir_synced plp_admitted pending_dirty }
+{
+    mode == MODE_ATOMIC_BARRIER && data_synced && dir_synced && (pending_dirty == 0 || plp_admitted)
+}
+
+#[total]
+pub fn blk_crash_outcome(
+    mode: u64,
+    data_synced: bool,
+    dir_synced: bool,
+    ack_sent: bool,
+    torn_sectors: u64,
+    durable_all: bool,
+) -> u64
+    ensures exact { result ≡ spec_blk_crash_outcome mode data_synced dir_synced ack_sent torn_sectors durable_all }
+{
+    if mode == MODE_INPLACE {
+        if torn_sectors > 0 {
+            CRASH_CORRUPT_TORN
+        } else if durable_all {
+            CRASH_NEW_CLEAN
+        } else if ack_sent {
+            CRASH_PHANTOM_ACK_LOST
+        } else {
+            CRASH_OLD_CLEAN
+        }
+    } else if mode == MODE_UNBARRIERED {
+        if durable_all && data_synced && dir_synced {
+            CRASH_NEW_CLEAN
+        } else if ack_sent {
+            CRASH_PHANTOM_ACK_LOST
+        } else {
+            CRASH_OLD_CLEAN
+        }
+    } else if mode == MODE_ATOMIC_BARRIER {
+        if data_synced && dir_synced && durable_all {
+            CRASH_NEW_CLEAN
+        } else if ack_sent {
+            CRASH_PHANTOM_ACK_LOST
+        } else {
+            CRASH_OLD_CLEAN
+        }
+    } else {
+        CRASH_CORRUPT_TORN
+    }
+}
+
+#[total]
+pub fn blk_crash_is_safe(outcome: u64) -> bool
+    ensures exact { result ≡ spec_blk_crash_is_safe outcome }
+{
+    outcome == CRASH_OLD_CLEAN || outcome == CRASH_NEW_CLEAN
+}
+
+// ============================================================================
+// Layer 2: VFS Inode Lifecycle, Page Cache & POSIX Atomic Replace
+// ============================================================================
+
+#[total]
+pub fn vfs_can_reclaim_inode(nlink: u64, open_refs: u64) -> bool
+    ensures exact { result ≡ spec_vfs_can_reclaim nlink open_refs }
+{
+    nlink == 0 && open_refs == 0
+}
+
+#[total]
+pub fn vfs_inode_unlink(nlink: u64) -> u64
+    ensures exact { result ≡ spec_vfs_unlink nlink }
+{
+    if nlink > 0 { nlink - 1 } else { 0 }
+}
+
+#[total]
+pub fn vfs_inode_open_inc(open_refs: u64) -> u64
+    requires bounded { open_refs ≤ 1000000 }
+    ensures exact { result ≡ spec_vfs_open_inc open_refs }
+{
+    open_refs + 1
+}
+
+#[total]
+pub fn vfs_inode_close_dec(open_refs: u64) -> u64
+    ensures exact { result ≡ spec_vfs_close_dec open_refs }
+{
+    if open_refs > 0 { open_refs - 1 } else { 0 }
+}
+
+#[total]
+pub fn vfs_page_cache_write(dirty_pages: u64, added_pages: u64) -> u64
+    requires dirty_ok { dirty_pages ≤ 1000000 }
+    requires added_ok { added_pages ≤ 1000000 }
+    ensures exact { result ≡ spec_vfs_write_dirty dirty_pages added_pages }
+{
+    dirty_pages + added_pages
+}
+
+#[total]
+pub fn vfs_page_cache_fsync(dirty_pages: u64) -> u64
+    ensures exact { result ≡ spec_vfs_fsync_dirty dirty_pages }
+{
+    let _ = dirty_pages;
+    0
+}
+
+#[total]
+pub fn vfs_replace_next_stage(stage: u64, op: u64) -> u64
+    ensures exact { result ≡ spec_vfs_replace_next stage op }
+{
+    if stage == STAGE_IDLE && op == VFS_OP_WRITE_TMP {
+        STAGE_TMP_WRITTEN
+    } else if stage == STAGE_TMP_WRITTEN && op == VFS_OP_FSYNC_TMP {
+        STAGE_TMP_SYNCED
+    } else if stage == STAGE_TMP_SYNCED && op == VFS_OP_RENAME {
+        STAGE_RENAMED
+    } else if stage == STAGE_RENAMED && op == VFS_OP_FSYNC_DIR {
+        STAGE_DIR_SYNCED
+    } else {
+        STAGE_ERR
+    }
+}
+
+#[total]
+pub fn vfs_stage_to_blk_outcome(stage: u64, torn_sectors: u64) -> u64
+    ensures exact { result ≡ spec_vfs_stage_to_blk_outcome stage torn_sectors }
+{
+    if stage < STAGE_DIR_SYNCED {
+        blk_crash_outcome(
+            MODE_ATOMIC_BARRIER,
+            stage >= STAGE_TMP_SYNCED,
+            false,
+            false,
+            torn_sectors,
+            false,
+        )
+    } else if stage == STAGE_DIR_SYNCED {
+        blk_crash_outcome(MODE_ATOMIC_BARRIER, true, true, true, torn_sectors, true)
+    } else {
+        CRASH_CORRUPT_TORN
+    }
+}
+
+// ============================================================================
+// Layer 3: Per-Process File Descriptor Table & Capabilities
+// ============================================================================
+
+#[total]
+pub fn fd_open_flags_admitted(flags: u64, mode: u64) -> bool
+    ensures exact { result ≡ spec_fd_open_admitted flags mode }
+{
+    let acc_ok = (flags % 4) < 3;
+    let has_noctty = (flags / O_NOCTTY) % 2 == 1;
+    let has_async = (flags / O_ASYNC) % 2 == 1;
+    let has_direct = (flags / O_DIRECT) % 2 == 1;
+    let has_creat = (flags / O_CREAT) % 2 == 1;
+    let has_tmpfile = (flags / O_TMPFILE) % 2 == 1;
+    acc_ok && has_noctty && !has_async && !has_direct && (has_creat || has_tmpfile || mode == 0)
+}
+
+#[total]
+pub fn fd_may_read(access_mode: u64) -> bool
+    ensures exact { result ≡ spec_fd_may_read access_mode }
+{
+    access_mode == O_RDONLY || access_mode == O_RDWR
+}
+
+#[total]
+pub fn fd_may_write(access_mode: u64) -> bool
+    ensures exact { result ≡ spec_fd_may_write access_mode }
+{
+    access_mode == O_WRONLY || access_mode == O_RDWR
+}
+
+#[total]
+pub fn fd_is_open(open_mask: u64, fd: u64) -> bool
+    requires fd_ok { fd < 64 }
+    ensures exact { result ≡ spec_fd_is_open open_mask fd }
+{
+    ((open_mask >> fd) % 2) == 1
+}
+
+#[total]
+pub fn fd_alloc_lowest(open_mask: u64) -> u64
+    ensures exact { result ≡ spec_fd_alloc_lowest open_mask }
+    ensures bounded { result ≤ 64 }
+{
+    let mut fd: u64 = 0;
+    while fd < 64 {
+        if ((open_mask >> fd) % 2) == 0 {
+            return fd;
+        }
+        fd = fd + 1;
+    }
+    64
+}
+
+#[total]
+pub fn fd_set_bit(open_mask: u64, fd: u64) -> u64
+    requires fd_ok { fd < 64 }
+    ensures exact { result ≡ spec_fd_set_bit open_mask fd }
+{
+    open_mask | (1u64 << fd)
+}
+
+#[total]
+pub fn fd_clear_bit(open_mask: u64, fd: u64) -> u64
+    requires fd_ok { fd < 64 }
+    ensures exact { result ≡ spec_fd_clear_bit open_mask fd }
+{
+    open_mask & (u64::MAX - (1u64 << fd))
+}
+
+#[total]
+pub fn fd_exec_cloexec_sweep(open_mask: u64, cloexec_mask: u64) -> u64
+    ensures exact { result ≡ spec_fd_exec_cloexec open_mask cloexec_mask }
+{
+    open_mask & (u64::MAX - cloexec_mask)
+}
+
+#[total]
+pub fn fd_dup2_ref_inc(old_open: bool, same_fd: bool) -> u64
+    ensures exact { result ≡ spec_fd_dup2_ref_inc old_open same_fd }
+{
+    if old_open && !same_fd { 1 } else { 0 }
+}
+
+#[total]
+pub fn fd_dup2_ref_dec(old_open: bool, new_open: bool, same_fd: bool) -> u64
+    ensures exact { result ≡ spec_fd_dup2_ref_dec old_open new_open same_fd }
+{
+    if old_open && new_open && !same_fd {
+        1
+    } else {
+        0
+    }
+}
+
+// ============================================================================
+// Layer 4: Virtual Memory, KPTI Isolation, W^X & Copy-on-Write
+// ============================================================================
+
+#[total]
+pub fn mm_pte_wx_safe(pte_flags: u64) -> bool
+    ensures exact { result ≡ spec_mm_pte_wx_safe pte_flags }
+{
+    let present = (pte_flags / PTE_PRESENT) % 2 == 1;
+    let writable = (pte_flags / PTE_WRITE) % 2 == 1;
+    let executable = (pte_flags / PTE_EXEC) % 2 == 1;
+    !(present && writable && executable)
+}
+
+#[total]
+pub fn mm_user_access_allowed(
+    pte_flags: u64,
+    req_write: bool,
+    req_exec: bool,
+    is_kernel_frame: bool,
+) -> bool
+    ensures exact { result ≡ spec_mm_user_access pte_flags req_write req_exec is_kernel_frame }
+{
+    let present = (pte_flags / PTE_PRESENT) % 2 == 1;
+    let writable = (pte_flags / PTE_WRITE) % 2 == 1;
+    let user = (pte_flags / PTE_USER) % 2 == 1;
+    let executable = (pte_flags / PTE_EXEC) % 2 == 1;
+    !is_kernel_frame
+        && present
+        && user
+        && mm_pte_wx_safe(pte_flags)
+        && (!req_write || writable)
+        && (!req_exec || executable)
+}
+
+#[total]
+pub fn mm_mprotect_admits(new_write: bool, new_exec: bool, is_kernel_vma: bool) -> bool
+    ensures exact { result ≡ spec_mm_mprotect_admits new_write new_exec is_kernel_vma }
+{
+    !is_kernel_vma && !(new_write && new_exec)
+}
+
+#[total]
+pub fn mm_mprotect_apply(old_pte: u64, new_write: bool, new_exec: bool) -> u64
+    ensures exact { result ≡ spec_mm_mprotect_apply old_pte new_write new_exec }
+{
+    let p_bit: u64 = if (old_pte / PTE_PRESENT) % 2 == 1 {
+        PTE_PRESENT
+    } else {
+        0
+    };
+    let w_bit: u64 = if new_write { PTE_WRITE } else { 0 };
+    let u_bit: u64 = if (old_pte / PTE_USER) % 2 == 1 {
+        PTE_USER
+    } else {
+        0
+    };
+    let x_bit: u64 = if new_exec { PTE_EXEC } else { 0 };
+    p_bit + w_bit + u_bit + x_bit
+}
+
+#[total]
+pub fn mm_cow_fork_pte(parent_pte: u64) -> u64
+    ensures exact { result ≡ spec_mm_cow_fork_pte parent_pte }
+{
+    if (parent_pte / PTE_WRITE) % 2 == 1 {
+        parent_pte - PTE_WRITE
+    } else {
+        parent_pte
+    }
+}
+
+#[total]
+pub fn mm_cow_fault_action(frame_refcount: u64, free_frames: u64) -> u64
+    ensures exact { result ≡ spec_mm_cow_fault_action frame_refcount free_frames }
+{
+    if frame_refcount == 1 {
+        COW_REUSE_INPLACE
+    } else if frame_refcount > 1 && free_frames > 0 {
+        COW_ALLOC_COPY
+    } else {
+        COW_ENOMEM
+    }
+}
+
+#[total]
+pub fn mm_cow_fault_old_ref(frame_refcount: u64, free_frames: u64) -> u64
+    ensures exact { result ≡ spec_mm_cow_old_ref frame_refcount free_frames }
+{
+    if frame_refcount > 1 && free_frames > 0 {
+        frame_refcount - 1
+    } else {
+        frame_refcount
+    }
+}
+
+#[total]
+pub fn mm_cow_fault_new_ref(frame_refcount: u64, free_frames: u64) -> u64
+    ensures exact { result ≡ spec_mm_cow_new_ref frame_refcount free_frames }
+{
+    if frame_refcount > 1 && free_frames > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+#[total]
+pub fn mm_cow_fault_free_after(frame_refcount: u64, free_frames: u64) -> u64
+    ensures exact { result ≡ spec_mm_cow_free_after frame_refcount free_frames }
+{
+    if frame_refcount > 1 && free_frames > 0 {
+        free_frames - 1
+    } else {
+        free_frames
+    }
+}
+
+// ============================================================================
+// Layer 5: Process Lifecycle, Scheduler & Compositional 5-Layer Kernel Gate
+// ============================================================================
+
+#[total]
+pub fn proc_state_transition_valid(cur_state: u64, next_state: u64) -> bool
+    ensures exact { result ≡ spec_proc_transition_valid cur_state next_state }
+{
+    (cur_state == PROC_FREE && next_state == PROC_READY)
+        || (cur_state == PROC_READY && next_state == PROC_RUNNING)
+        || (cur_state == PROC_RUNNING && next_state == PROC_READY)
+        || (cur_state == PROC_RUNNING && next_state == PROC_BLOCKED)
+        || (cur_state == PROC_BLOCKED && next_state == PROC_READY)
+        || (cur_state == PROC_RUNNING && next_state == PROC_ZOMBIE)
+        || (cur_state == PROC_ZOMBIE && next_state == PROC_FREE)
+}
+
+#[total]
+pub fn proc_can_reap(child_state: u64, child_ppid: u64, caller_pid: u64) -> bool
+    ensures exact { result ≡ spec_proc_can_reap child_state child_ppid caller_pid }
+{
+    child_state == PROC_ZOMBIE && caller_pid > 0 && child_ppid == caller_pid
+}
+
+#[total]
+pub fn proc_reparent_ppid(child_ppid: u64, exiting_pid: u64) -> u64
+    ensures exact { result ≡ spec_proc_reparent child_ppid exiting_pid }
+{
+    if exiting_pid > 1 && child_ppid == exiting_pid {
+        1
+    } else {
+        child_ppid
+    }
+}
+
+#[total]
+pub fn kernel_global_invariant(
+    blk_mode: u64,
+    data_synced: bool,
+    dir_synced: bool,
+    ack_sent: bool,
+    vfs_nlink: u64,
+    vfs_open_refs: u64,
+    inode_reclaimed: bool,
+    pte_flags: u64,
+    is_kernel_frame: bool,
+    user_write_active: bool,
+    proc_state: u64,
+    proc_pid: u64,
+) -> bool
+    ensures exact {
+        result ≡ spec_kernel_global_invariant
+            blk_mode data_synced dir_synced ack_sent
+            vfs_nlink vfs_open_refs inode_reclaimed
+            pte_flags is_kernel_frame user_write_active
+            proc_state proc_pid
+    }
+{
+    let l1_ok = !ack_sent || (blk_mode == MODE_ATOMIC_BARRIER && data_synced && dir_synced);
+    let l2_ok = !inode_reclaimed || vfs_can_reclaim_inode(vfs_nlink, vfs_open_refs);
+    let l4_ok = mm_pte_wx_safe(pte_flags)
+        && (!user_write_active || mm_user_access_allowed(pte_flags, true, false, is_kernel_frame));
+    let l5_ok = proc_state <= PROC_ZOMBIE && (proc_state == PROC_FREE || proc_pid > 0);
+    l1_ok && l2_ok && l4_ok && l5_ok
+}
+
+#[total]
+pub fn kernel_syscall_admits(
+    syscall_id: u64,
+    proc_state: u64,
+    fd_open: bool,
+    fd_access: u64,
+    vfs_stage: u64,
+    new_w: bool,
+    new_x: bool,
+    is_kernel_vma: bool,
+    child_state: u64,
+    child_ppid: u64,
+    caller_pid: u64,
+) -> bool
+    ensures exact {
+        result ≡ spec_kernel_syscall_admits
+            syscall_id proc_state fd_open fd_access vfs_stage
+            new_w new_x is_kernel_vma child_state child_ppid caller_pid
+    }
+{
+    if proc_state != PROC_RUNNING {
+        return false;
+    }
+    if syscall_id == SYS_READ {
+        fd_open && fd_may_read(fd_access)
+    } else if syscall_id == SYS_WRITE {
+        fd_open && fd_may_write(fd_access)
+    } else if syscall_id == SYS_FSYNC_FILE {
+        fd_open && vfs_stage == STAGE_TMP_WRITTEN
+    } else if syscall_id == SYS_RENAME_SYNC {
+        fd_open && vfs_stage == STAGE_TMP_SYNCED
+    } else if syscall_id == SYS_MPROTECT {
+        mm_mprotect_admits(new_w, new_x, is_kernel_vma)
+    } else if syscall_id == SYS_FORK {
+        caller_pid > 0
+    } else if syscall_id == SYS_EXEC {
+        caller_pid > 0 && mm_mprotect_admits(new_w, new_x, is_kernel_vma)
+    } else if syscall_id == SYS_EXIT {
+        caller_pid > 0
+    } else if syscall_id == SYS_WAITPID {
+        proc_can_reap(child_state, child_ppid, caller_pid)
+    } else {
+        false
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn test_all_five_layers_and_composition() {
+    // Layer 1: Block & Power-Loss Barrier
+    assert!(blk_barrier_admits_ack(MODE_ATOMIC_BARRIER, true, true, false, 0));
+    assert!(!blk_barrier_admits_ack(MODE_ATOMIC_BARRIER, true, true, false, 4));
+    assert!(blk_barrier_admits_ack(MODE_ATOMIC_BARRIER, true, true, true, 4));
+    assert!(!blk_barrier_admits_ack(MODE_UNBARRIERED, true, true, true, 0));
+    assert_eq!(blk_crash_outcome(MODE_ATOMIC_BARRIER, true, false, false, 5, false), CRASH_OLD_CLEAN);
+    assert_eq!(blk_crash_outcome(MODE_ATOMIC_BARRIER, true, true, true, 0, true), CRASH_NEW_CLEAN);
+    assert_eq!(blk_crash_outcome(MODE_UNBARRIERED, false, false, true, 0, false), CRASH_PHANTOM_ACK_LOST);
+    assert_eq!(blk_crash_outcome(MODE_INPLACE, false, false, false, 2, false), CRASH_CORRUPT_TORN);
+    assert!(blk_crash_is_safe(CRASH_OLD_CLEAN));
+    assert!(blk_crash_is_safe(CRASH_NEW_CLEAN));
+    assert!(!blk_crash_is_safe(CRASH_PHANTOM_ACK_LOST));
+    assert!(!blk_crash_is_safe(CRASH_CORRUPT_TORN));
+
+    // Layer 2: VFS Inode, Page Cache & Atomic Replace
+    assert!(!vfs_can_reclaim_inode(0, 1));
+    assert!(!vfs_can_reclaim_inode(1, 0));
+    assert!(vfs_can_reclaim_inode(0, 0));
+    assert_eq!(vfs_inode_unlink(1), 0);
+    assert_eq!(vfs_inode_open_inc(1), 2);
+    assert_eq!(vfs_inode_close_dec(1), 0);
+    assert_eq!(vfs_page_cache_write(3, 4), 7);
+    assert_eq!(vfs_page_cache_fsync(7), 0);
+    let s1 = vfs_replace_next_stage(STAGE_IDLE, VFS_OP_WRITE_TMP);
+    let s2 = vfs_replace_next_stage(s1, VFS_OP_FSYNC_TMP);
+    let s3 = vfs_replace_next_stage(s2, VFS_OP_RENAME);
+    let s4 = vfs_replace_next_stage(s3, VFS_OP_FSYNC_DIR);
+    assert_eq!(s4, STAGE_DIR_SYNCED);
+    assert_eq!(vfs_replace_next_stage(STAGE_TMP_WRITTEN, VFS_OP_RENAME), STAGE_ERR);
+    assert_eq!(vfs_stage_to_blk_outcome(s1, 9), CRASH_OLD_CLEAN);
+    assert_eq!(vfs_stage_to_blk_outcome(s3, 9), CRASH_OLD_CLEAN);
+    assert_eq!(vfs_stage_to_blk_outcome(s4, 9), CRASH_NEW_CLEAN);
+
+    // Layer 3: FD Table, Flags, dup2 & O_CLOEXEC
+    assert!(fd_open_flags_admitted(O_RDONLY + O_NOCTTY, 0));
+    assert!(fd_open_flags_admitted(O_RDWR + O_NOCTTY + O_CREAT, 420));
+    assert!(!fd_open_flags_admitted(O_RDONLY, 0));
+    assert!(!fd_open_flags_admitted(O_RDONLY + O_NOCTTY + O_ASYNC, 0));
+    assert!(!fd_open_flags_admitted(O_RDONLY + O_NOCTTY + O_DIRECT, 0));
+    assert!(!fd_open_flags_admitted(3 + O_NOCTTY, 0));
+    assert!(fd_may_read(O_RDONLY));
+    assert!(!fd_may_write(O_RDONLY));
+    assert!(!fd_may_read(O_WRONLY));
+    assert!(fd_may_write(O_WRONLY));
+    assert!(fd_may_read(O_RDWR) && fd_may_write(O_RDWR));
+    assert_eq!(fd_alloc_lowest(0b10111), 3);
+    assert_eq!(fd_alloc_lowest(u64::MAX), 64);
+    let m1 = fd_set_bit(0b111, 3);
+    assert!(fd_is_open(m1, 3));
+    let m2 = fd_clear_bit(m1, 3);
+    assert!(!fd_is_open(m2, 3));
+    assert_eq!(fd_exec_cloexec_sweep(0b11011, 0b10010), 0b01001);
+    assert_eq!(fd_dup2_ref_inc(true, true), 0);
+    assert_eq!(fd_dup2_ref_dec(true, true, true), 0);
+    assert_eq!(fd_dup2_ref_inc(true, false), 1);
+    assert_eq!(fd_dup2_ref_dec(true, true, false), 1);
+
+    // Layer 4: VM Isolation, W^X & CoW
+    let pte_rw = PTE_PRESENT + PTE_WRITE + PTE_USER;
+    let pte_rx = PTE_PRESENT + PTE_USER + PTE_EXEC;
+    let pte_rwx = PTE_PRESENT + PTE_WRITE + PTE_USER + PTE_EXEC;
+    assert!(mm_pte_wx_safe(pte_rw));
+    assert!(mm_pte_wx_safe(pte_rx));
+    assert!(!mm_pte_wx_safe(pte_rwx));
+    assert!(mm_user_access_allowed(pte_rw, true, false, false));
+    assert!(!mm_user_access_allowed(pte_rw, true, false, true));
+    assert!(!mm_user_access_allowed(pte_rx, true, false, false));
+    assert!(mm_mprotect_admits(false, true, false));
+    assert!(!mm_mprotect_admits(true, true, false));
+    assert!(!mm_mprotect_admits(true, false, true));
+    assert_eq!(mm_mprotect_apply(pte_rw, false, true), pte_rx);
+    let cow_pte = mm_cow_fork_pte(pte_rw);
+    assert_eq!(cow_pte, PTE_PRESENT + PTE_USER);
+    assert!(!mm_user_access_allowed(cow_pte, true, false, false));
+    assert_eq!(mm_cow_fault_action(1, 0), COW_REUSE_INPLACE);
+    assert_eq!(mm_cow_fault_action(2, 5), COW_ALLOC_COPY);
+    assert_eq!(mm_cow_fault_action(2, 0), COW_ENOMEM);
+    assert_eq!(mm_cow_fault_old_ref(3, 5) + mm_cow_fault_new_ref(3, 5), 3);
+    assert_eq!(mm_cow_fault_free_after(3, 5), 4);
+
+    // Layer 5: Process Lifecycle & Global Compositional Invariant
+    assert!(proc_state_transition_valid(PROC_FREE, PROC_READY));
+    assert!(proc_state_transition_valid(PROC_READY, PROC_RUNNING));
+    assert!(proc_state_transition_valid(PROC_RUNNING, PROC_ZOMBIE));
+    assert!(proc_state_transition_valid(PROC_ZOMBIE, PROC_FREE));
+    assert!(!proc_state_transition_valid(PROC_ZOMBIE, PROC_RUNNING));
+    assert!(!proc_state_transition_valid(PROC_RUNNING, PROC_FREE));
+    assert!(proc_can_reap(PROC_ZOMBIE, 42, 42));
+    assert!(!proc_can_reap(PROC_RUNNING, 42, 42));
+    assert!(!proc_can_reap(PROC_ZOMBIE, 42, 99));
+    assert_eq!(proc_reparent_ppid(42, 42), 1);
+    assert_eq!(proc_reparent_ppid(7, 42), 7);
+    assert!(kernel_global_invariant(
+        MODE_ATOMIC_BARRIER,
+        true,
+        true,
+        true,
+        0,
+        0,
+        true,
+        pte_rw,
+        false,
+        true,
+        PROC_RUNNING,
+        42,
+    ));
+    assert!(kernel_syscall_admits(
+        SYS_WRITE,
+        PROC_RUNNING,
+        true,
+        O_WRONLY,
+        STAGE_IDLE,
+        false,
+        false,
+        false,
+        PROC_FREE,
+        0,
+        42,
+    ));
+    assert!(!kernel_syscall_admits(
+        SYS_WRITE,
+        PROC_RUNNING,
+        true,
+        O_RDONLY,
+        STAGE_IDLE,
+        false,
+        false,
+        false,
+        PROC_FREE,
+        0,
+        42,
+    ));
+}

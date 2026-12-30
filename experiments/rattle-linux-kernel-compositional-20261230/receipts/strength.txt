@@ -1,0 +1,43 @@
+    Checking the proof kit of /mnt/geth-vol1/agy-rattle-upgrade-20261229/toolchain/preview4-linux/rattle-x86_64-linux
+      Asking 35 public functions of linux_kernel_comp
+fixed  blk_barrier_admits_ack  linux_kernel_comp:src/kernel.rt:116
+fixed  blk_crash_outcome  linux_kernel_comp:src/kernel.rt:129
+fixed  blk_crash_is_safe  linux_kernel_comp:src/kernel.rt:171
+fixed  vfs_can_reclaim_inode  linux_kernel_comp:src/kernel.rt:182
+fixed  vfs_inode_unlink  linux_kernel_comp:src/kernel.rt:189
+fixed  vfs_inode_open_inc  linux_kernel_comp:src/kernel.rt:196
+fixed  vfs_inode_close_dec  linux_kernel_comp:src/kernel.rt:204
+fixed  vfs_page_cache_write  linux_kernel_comp:src/kernel.rt:211
+fixed  vfs_page_cache_fsync  linux_kernel_comp:src/kernel.rt:220
+fixed  vfs_replace_next_stage  linux_kernel_comp:src/kernel.rt:228
+fixed  vfs_stage_to_blk_outcome  linux_kernel_comp:src/kernel.rt:245
+fixed  fd_open_flags_admitted  linux_kernel_comp:src/kernel.rt:269
+fixed  fd_may_read  linux_kernel_comp:src/kernel.rt:282
+fixed  fd_may_write  linux_kernel_comp:src/kernel.rt:289
+fixed  fd_is_open  linux_kernel_comp:src/kernel.rt:296
+fixed  fd_alloc_lowest  linux_kernel_comp:src/kernel.rt:304
+fixed  fd_set_bit  linux_kernel_comp:src/kernel.rt:319
+fixed  fd_clear_bit  linux_kernel_comp:src/kernel.rt:327
+fixed  fd_exec_cloexec_sweep  linux_kernel_comp:src/kernel.rt:335
+fixed  fd_dup2_ref_inc  linux_kernel_comp:src/kernel.rt:342
+fixed  fd_dup2_ref_dec  linux_kernel_comp:src/kernel.rt:349
+fixed  mm_pte_wx_safe  linux_kernel_comp:src/kernel.rt:364
+fixed  mm_user_access_allowed  linux_kernel_comp:src/kernel.rt:374
+fixed  mm_mprotect_admits  linux_kernel_comp:src/kernel.rt:395
+fixed  mm_mprotect_apply  linux_kernel_comp:src/kernel.rt:402
+fixed  mm_cow_fork_pte  linux_kernel_comp:src/kernel.rt:421
+fixed  mm_cow_fault_action  linux_kernel_comp:src/kernel.rt:432
+fixed  mm_cow_fault_old_ref  linux_kernel_comp:src/kernel.rt:445
+fixed  mm_cow_fault_new_ref  linux_kernel_comp:src/kernel.rt:456
+fixed  mm_cow_fault_free_after  linux_kernel_comp:src/kernel.rt:467
+fixed  proc_state_transition_valid  linux_kernel_comp:src/kernel.rt:482
+fixed  proc_can_reap  linux_kernel_comp:src/kernel.rt:495
+fixed  proc_reparent_ppid  linux_kernel_comp:src/kernel.rt:502
+fixed  kernel_global_invariant  linux_kernel_comp:src/kernel.rt:513
+fixed  kernel_syscall_admits  linux_kernel_comp:src/kernel.rt:544
+
+35 fixed, 0 loose (0 on purpose), 0 open, in 107.6s.
+fixed: the contract allows one outcome for each input. It doesn't say that it is the right one.
+       An outcome is the result and what is left in `&mut` arguments, as clauses see them.
+loose: two outcomes keep the contract; the compiler checked both. open: neither was shown.
+Nothing here says that the code keeps its contract: that is `cargo-rattle prove`.

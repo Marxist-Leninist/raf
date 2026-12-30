@@ -1,0 +1,15 @@
+-- Loop invariants & termination measures for `linux_kernel_comp`.
+-- Zero axioms.
+
+from RattleGenerated.Prelude use ThisTarget, ℕ, ◌-◌, ◌≡◌, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.linux_kernel_comp.crate.given use kernel-fd_alloc_lowest-given
+from Rattle.linux_kernel_comp.specs use spec_fd_alloc_from, spec_fd_alloc_lowest
+
+abbrev pub kernel-fd_alloc_lowest {𝓁} : kernel-fd_alloc_lowest-given {𝓁, _}
+kernel-fd_alloc_lowest = record {
+  loop-fd = λ r.
+    (r.fd ≤ 64) × (spec_fd_alloc_from r.open_mask (64 - r.fd) ≡ spec_fd_alloc_lowest r.open_mask);
+  loop-fd-measure = λ r. 64 - r.fd;
+}

@@ -1,0 +1,12 @@
+{
+  "name": "linux_kernel_comp",
+  "version": "0.1.0",
+  "crates": {
+    "linux_kernel_comp": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

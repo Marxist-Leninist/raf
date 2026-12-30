@@ -1,0 +1,116 @@
+{
+  "total_mutants": 12,
+  "rejected_count": 12,
+  "all_rejected": true,
+  "original_kernel_rt_sha256": "c84cf48c5d89d52f9b691c5248fbf9ec17c1dd9acc072f30c02889321ef2b967",
+  "mutants": [
+    {
+      "id": "M01_L1_drop_dir_synced_barrier",
+      "layer": "Layer 1 (blk_plp)",
+      "description": "Skip dir_synced check in blk_barrier_admits_ack (allows phantom ACK)",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 34.65,
+      "first_error": "error: `kernel-blk_barrier_admits_ack` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M02_L1_hide_inplace_torn_write",
+      "layer": "Layer 1 (blk_plp)",
+      "description": "Misclassify inplace torn sector as CRASH_OLD_CLEAN instead of CRASH_CORRUPT_TORN",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 27.99,
+      "first_error": "error: `kernel-blk_crash_outcome` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M03_L2_premature_inode_reclaim_uaf",
+      "layer": "Layer 2 (vfs_cache)",
+      "description": "Reclaim unlinked inode even while open_refs > 0 (POSIX unlink-while-open UAF)",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 14.53,
+      "first_error": "error: `kernel-vfs_can_reclaim_inode` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M04_L2_skip_fsync_tmp_before_rename",
+      "layer": "Layer 2 (vfs_cache)",
+      "description": "Allow RENAME directly from STAGE_TMP_WRITTEN skipping FSYNC_TMP barrier",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 14.88,
+      "first_error": "error: `kernel-vfs_replace_next_stage` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M05_L3_rdonly_write_capability_bypass",
+      "layer": "Layer 3 (fd_table)",
+      "description": "Allow write capability on O_RDONLY file descriptors",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 13.45,
+      "first_error": "error: `kernel-fd_may_write` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M06_L3_exec_cloexec_fd_leak",
+      "layer": "Layer 3 (fd_table)",
+      "description": "Forget to mask out O_CLOEXEC FDs during execve sweep",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 11.93,
+      "first_error": "error: `kernel-fd_exec_cloexec_sweep` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M07_L3_fd_alloc_skip_fd0",
+      "layer": "Layer 3 (fd_table)",
+      "description": "Skip FD 0 in fd_alloc_lowest (breaks POSIX lowest-free-FD rule)",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 16.51,
+      "first_error": "error: `kernel-fd_alloc_lowest` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M08_L4_kpti_kernel_frame_bypass",
+      "layer": "Layer 4 (mm_vma)",
+      "description": "Drop !is_kernel_frame check in mm_user_access_allowed (breaks KPTI isolation)",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 13.67,
+      "first_error": "error: `kernel-mm_user_access_allowed` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M09_L4_mprotect_wx_bypass",
+      "layer": "Layer 4 (mm_vma)",
+      "description": "Drop !(new_write && new_exec) in mm_mprotect_admits (allows W+X mapping)",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 13.0,
+      "first_error": "error: `kernel-mm_mprotect_admits` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M10_L4_cow_fork_keeps_write_bit",
+      "layer": "Layer 4 (mm_vma)",
+      "description": "Fail to strip PTE_WRITE on fork() (silently aliases writable private pages)",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 12.15,
+      "first_error": "error: `kernel-mm_cow_fork_pte` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M11_L4_cow_fault_refcount_leak",
+      "layer": "Layer 4 (mm_vma)",
+      "description": "Forget to decrement old frame refcount on CoW allocation (frame leak)",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 11.61,
+      "first_error": "error: `kernel-mm_cow_fault_old_ref` has goals that its tactic doesn't prove"
+    },
+    {
+      "id": "M12_L5_reap_running_process",
+      "layer": "Layer 5 (proc_sched)",
+      "description": "Allow waitpid to reap a PROC_RUNNING process instead of only PROC_ZOMBIE",
+      "rc": 101,
+      "rejected": true,
+      "elapsed_sec": 11.48,
+      "first_error": "error: `kernel-proc_can_reap` has goals that its tactic doesn't prove"
+    }
+  ]
+}

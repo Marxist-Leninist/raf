@@ -1,0 +1,261 @@
+-- Pure constructive specifications for the 5-layer compositional Linux kernel
+-- verification stack (`linux_kernel_comp`).
+-- Zero axioms; all definitions are constructive arithmetic, bitwise, and boolean formulas.
+--
+-- Layers:
+--   Layer 1 (blk_plp):    Block storage & power-loss barrier recovery (Disk.antt / Replace.antt + PLP)
+--   Layer 2 (vfs_cache):  VFS inode lifecycle (unlink-while-open), page cache, 5-stage atomic replace
+--   Layer 3 (fd_table):   Per-process FD table, O_* flag admission, capabilities, dup2, O_CLOEXEC sweep
+--   Layer 4 (mm_vma):     Page-table isolation (KPTI), W^X, mprotect, CoW fork & frame conservation
+--   Layer 5 (proc_sched): Process lifecycle (fork/exec/exit/waitpid), orphan reparenting,
+--                         unified 5-layer global kernel invariant & compositional syscall gate
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+
+-- Helper: test whether bit `flag` (power of 2) is set in `flags`,
+-- matching `RattleLinux.SystemCalls.has_flag`.
+abbrev pub spec_has_flag : ℕ → ℕ → Bool
+spec_has_flag flags flag = eqb ((flags / flag) % 2) 1
+
+abbrev pub spec_bit_set : ℕ → ℕ → Bool
+spec_bit_set mask idx = eqb ((mask / (2 ^ idx)) % 2) 1
+
+-- ============================================================================
+-- Layer 1: Block Storage & Power-Loss Barrier Recovery
+-- ============================================================================
+-- Modes:    0 = ATOMIC_BARRIER, 1 = UNBARRIERED, 2 = INPLACE
+-- Outcomes: 0 = OLD_CLEAN, 1 = NEW_CLEAN, 2 = PHANTOM_ACK_LOST, 3 = CORRUPT_TORN
+
+abbrev pub spec_blk_barrier_admits_ack : ℕ → Bool → Bool → Bool → ℕ → Bool
+spec_blk_barrier_admits_ack mode data_synced dir_synced plp_admitted pending_dirty =
+    eqb mode 0 && data_synced && dir_synced && (eqb pending_dirty 0 || plp_admitted)
+
+abbrev pub spec_blk_crash_outcome : ℕ → Bool → Bool → Bool → ℕ → Bool → ℕ
+spec_blk_crash_outcome mode data_synced dir_synced ack_sent torn_sectors durable_all =
+    cond (eqb mode 2)
+      (cond (ltb 0 torn_sectors)
+        3
+        (cond durable_all 1 (cond ack_sent 2 0)))
+      (cond (eqb mode 1)
+        (cond (durable_all && data_synced && dir_synced)
+          1
+          (cond ack_sent 2 0))
+        (cond (eqb mode 0)
+          (cond (data_synced && dir_synced && durable_all)
+            1
+            (cond ack_sent 2 0))
+          3))
+
+abbrev pub spec_blk_crash_is_safe : ℕ → Bool
+spec_blk_crash_is_safe outcome = eqb outcome 0 || eqb outcome 1
+
+-- ============================================================================
+-- Layer 2: VFS Inode Lifecycle, Page Cache & POSIX Atomic Replace
+-- ============================================================================
+-- Stages: 0=IDLE, 1=TMP_WRITTEN, 2=TMP_SYNCED, 3=RENAMED, 4=DIR_SYNCED, 99=ERR
+-- Ops:    1=WRITE_TMP, 2=FSYNC_TMP, 3=RENAME, 4=FSYNC_DIR
+
+abbrev pub spec_vfs_can_reclaim : ℕ → ℕ → Bool
+spec_vfs_can_reclaim nlink open_refs = eqb nlink 0 && eqb open_refs 0
+
+abbrev pub spec_vfs_unlink : ℕ → ℕ
+spec_vfs_unlink nlink = cond (ltb 0 nlink) (nlink - 1) 0
+
+abbrev pub spec_vfs_open_inc : ℕ → ℕ
+spec_vfs_open_inc open_refs = open_refs + 1
+
+abbrev pub spec_vfs_close_dec : ℕ → ℕ
+spec_vfs_close_dec open_refs = cond (ltb 0 open_refs) (open_refs - 1) 0
+
+abbrev pub spec_vfs_write_dirty : ℕ → ℕ → ℕ
+spec_vfs_write_dirty dirty_pages added_pages = dirty_pages + added_pages
+
+abbrev pub spec_vfs_fsync_dirty : ℕ → ℕ
+spec_vfs_fsync_dirty _ = 0
+
+abbrev pub spec_vfs_replace_next : ℕ → ℕ → ℕ
+spec_vfs_replace_next stage op =
+    cond (eqb stage 0 && eqb op 1) 1
+      (cond (eqb stage 1 && eqb op 2) 2
+        (cond (eqb stage 2 && eqb op 3) 3
+          (cond (eqb stage 3 && eqb op 4) 4 99)))
+
+abbrev pub spec_vfs_stage_to_blk_outcome : ℕ → ℕ → ℕ
+spec_vfs_stage_to_blk_outcome stage torn_sectors =
+    cond (ltb stage 4)
+      (spec_blk_crash_outcome 0 (leb 2 stage) false false torn_sectors false)
+      (cond (eqb stage 4)
+        (spec_blk_crash_outcome 0 true true true torn_sectors true)
+        3)
+
+-- ============================================================================
+-- Layer 3: Per-Process File Descriptor Table & Capabilities
+-- ============================================================================
+-- Matches Linux x86-64 O_* flags & RattleLinux.SystemCalls.may_open:
+--   O_ACCMODE = 3 (0=RDONLY, 1=WRONLY, 2=RDWR; 3 invalid)
+--   O_CREAT = 0x40 (64), O_NOCTTY = 0x100 (256), O_ASYNC = 0x2000 (8192),
+--   O_DIRECT = 0x4000 (16384), O_TMPFILE = 0x400000 (4194304)
+
+abbrev pub spec_fd_open_admitted : ℕ → ℕ → Bool
+spec_fd_open_admitted flags mode =
+    ltb (flags % 4) 3
+      && spec_has_flag flags 256
+      && not (spec_has_flag flags 8192)
+      && not (spec_has_flag flags 16384)
+      && (spec_has_flag flags 64 || spec_has_flag flags 4194304 || eqb mode 0)
+
+abbrev pub spec_fd_may_read : ℕ → Bool
+spec_fd_may_read access_mode = eqb access_mode 0 || eqb access_mode 2
+
+abbrev pub spec_fd_may_write : ℕ → Bool
+spec_fd_may_write access_mode = eqb access_mode 1 || eqb access_mode 2
+
+abbrev pub spec_fd_is_open : ℕ → ℕ → Bool
+spec_fd_is_open open_mask fd = spec_bit_set open_mask fd
+
+abbrev pub spec_fd_alloc_from : ℕ → ℕ → ℕ
+spec_fd_alloc_from open_mask zero = 64
+spec_fd_alloc_from open_mask (suc rem) =
+    let idx = 64 - suc rem in
+    cond (spec_bit_set open_mask idx)
+      (spec_fd_alloc_from open_mask rem)
+      idx
+
+abbrev pub spec_fd_alloc_lowest : ℕ → ℕ
+spec_fd_alloc_lowest open_mask = spec_fd_alloc_from open_mask 64
+
+abbrev pub spec_fd_set_bit : ℕ → ℕ → ℕ
+spec_fd_set_bit open_mask fd = bit_or open_mask (2 ^ fd)
+
+abbrev pub spec_fd_clear_bit : ℕ → ℕ → ℕ
+spec_fd_clear_bit open_mask fd = bit_and open_mask (18446744073709551615 - 2 ^ fd)
+
+abbrev pub spec_fd_exec_cloexec : ℕ → ℕ → ℕ
+spec_fd_exec_cloexec open_mask cloexec_mask =
+    bit_and open_mask (18446744073709551615 - cloexec_mask)
+
+abbrev pub spec_fd_dup2_ref_inc : Bool → Bool → ℕ
+spec_fd_dup2_ref_inc old_open same_fd = cond (old_open && not same_fd) 1 0
+
+abbrev pub spec_fd_dup2_ref_dec : Bool → Bool → Bool → ℕ
+spec_fd_dup2_ref_dec old_open new_open same_fd =
+    cond (old_open && new_open && not same_fd) 1 0
+
+-- ============================================================================
+-- Layer 4: Virtual Memory, KPTI Isolation, W^X & Copy-on-Write
+-- ============================================================================
+-- PTE bits: PRESENT = 1, WRITE = 2, USER = 4, EXEC = 8
+-- CoW outcomes: 0 = COW_ENOMEM, 1 = COW_REUSE_INPLACE, 2 = COW_ALLOC_COPY
+
+abbrev pub spec_mm_pte_wx_safe : ℕ → Bool
+spec_mm_pte_wx_safe pte =
+    not (spec_has_flag pte 1 && spec_has_flag pte 2 && spec_has_flag pte 8)
+
+abbrev pub spec_mm_user_access : ℕ → Bool → Bool → Bool → Bool
+spec_mm_user_access pte req_write req_exec is_kernel_frame =
+    not is_kernel_frame
+      && spec_has_flag pte 1
+      && spec_has_flag pte 4
+      && spec_mm_pte_wx_safe pte
+      && (not req_write || spec_has_flag pte 2)
+      && (not req_exec || spec_has_flag pte 8)
+
+abbrev pub spec_mm_mprotect_admits : Bool → Bool → Bool → Bool
+spec_mm_mprotect_admits new_write new_exec is_kernel_vma =
+    not is_kernel_vma && not (new_write && new_exec)
+
+abbrev pub spec_mm_mprotect_apply : ℕ → Bool → Bool → ℕ
+spec_mm_mprotect_apply old_pte new_write new_exec =
+    cond (spec_has_flag old_pte 1) 1 0
+      + cond new_write 2 0
+      + cond (spec_has_flag old_pte 4) 4 0
+      + cond new_exec 8 0
+
+abbrev pub spec_mm_cow_fork_pte : ℕ → ℕ
+spec_mm_cow_fork_pte parent_pte =
+    cond (spec_has_flag parent_pte 2) (parent_pte - 2) parent_pte
+
+abbrev pub spec_mm_cow_fault_action : ℕ → ℕ → ℕ
+spec_mm_cow_fault_action refcount free_frames =
+    cond (eqb refcount 1)
+      1
+      (cond (ltb 1 refcount && ltb 0 free_frames) 2 0)
+
+abbrev pub spec_mm_cow_old_ref : ℕ → ℕ → ℕ
+spec_mm_cow_old_ref refcount free_frames =
+    cond (ltb 1 refcount && ltb 0 free_frames) (refcount - 1) refcount
+
+abbrev pub spec_mm_cow_new_ref : ℕ → ℕ → ℕ
+spec_mm_cow_new_ref refcount free_frames =
+    cond (ltb 1 refcount && ltb 0 free_frames) 1 0
+
+abbrev pub spec_mm_cow_free_after : ℕ → ℕ → ℕ
+spec_mm_cow_free_after refcount free_frames =
+    cond (ltb 1 refcount && ltb 0 free_frames) (free_frames - 1) free_frames
+
+-- ============================================================================
+-- Layer 5: Process Lifecycle, Scheduler & Compositional 5-Layer Kernel Gate
+-- ============================================================================
+-- States: 0=FREE, 1=READY, 2=RUNNING, 3=BLOCKED, 4=ZOMBIE
+-- Syscalls: 0=READ, 1=WRITE, 2=FSYNC_FILE, 3=RENAME_SYNC, 4=MPROTECT,
+--           5=FORK, 6=EXEC, 7=EXIT, 8=WAITPID
+
+abbrev pub spec_proc_transition_valid : ℕ → ℕ → Bool
+spec_proc_transition_valid cur next =
+    (eqb cur 0 && eqb next 1)
+      || (eqb cur 1 && eqb next 2)
+      || (eqb cur 2 && eqb next 1)
+      || (eqb cur 2 && eqb next 3)
+      || (eqb cur 3 && eqb next 1)
+      || (eqb cur 2 && eqb next 4)
+      || (eqb cur 4 && eqb next 0)
+
+abbrev pub spec_proc_can_reap : ℕ → ℕ → ℕ → Bool
+spec_proc_can_reap child_state child_ppid caller_pid =
+    eqb child_state 4 && ltb 0 caller_pid && eqb child_ppid caller_pid
+
+abbrev pub spec_proc_reparent : ℕ → ℕ → ℕ
+spec_proc_reparent child_ppid exiting_pid =
+    cond (ltb 1 exiting_pid && eqb child_ppid exiting_pid) 1 child_ppid
+
+abbrev pub spec_kernel_global_invariant :
+    ℕ → Bool → Bool → Bool → ℕ → ℕ → Bool → ℕ → Bool → Bool → ℕ → ℕ → Bool
+spec_kernel_global_invariant
+    blk_mode data_synced dir_synced ack_sent
+    vfs_nlink vfs_open_refs inode_reclaimed
+    pte_flags is_kernel_frame user_write_active
+    proc_state proc_pid =
+    (not ack_sent || (eqb blk_mode 0 && data_synced && dir_synced))
+      && (not inode_reclaimed || spec_vfs_can_reclaim vfs_nlink vfs_open_refs)
+      && spec_mm_pte_wx_safe pte_flags
+      && (not user_write_active || spec_mm_user_access pte_flags true false is_kernel_frame)
+      && leb proc_state 4
+      && (eqb proc_state 0 || ltb 0 proc_pid)
+
+abbrev pub spec_kernel_syscall_admits :
+    ℕ → ℕ → Bool → ℕ → ℕ → Bool → Bool → Bool → ℕ → ℕ → ℕ → Bool
+spec_kernel_syscall_admits
+    syscall_id proc_state fd_open fd_access vfs_stage
+    new_w new_x is_kernel_vma child_state child_ppid caller_pid =
+    eqb proc_state 2
+      && (cond (eqb syscall_id 0)
+            (fd_open && spec_fd_may_read fd_access)
+            (cond (eqb syscall_id 1)
+              (fd_open && spec_fd_may_write fd_access)
+              (cond (eqb syscall_id 2)
+                (fd_open && eqb vfs_stage 1)
+                (cond (eqb syscall_id 3)
+                  (fd_open && eqb vfs_stage 2)
+                  (cond (eqb syscall_id 4)
+                    (spec_mm_mprotect_admits new_w new_x is_kernel_vma)
+                    (cond (eqb syscall_id 5)
+                      (ltb 0 caller_pid)
+                      (cond (eqb syscall_id 6)
+                        (ltb 0 caller_pid && spec_mm_mprotect_admits new_w new_x is_kernel_vma)
+                        (cond (eqb syscall_id 7)
+                          (ltb 0 caller_pid)
+                          (cond (eqb syscall_id 8)
+                            (spec_proc_can_reap child_state child_ppid caller_pid)
+                            false)))))))))
