@@ -1,0 +1,3 @@
+// Mathematical proof package only; native smoke is not solver execution.
+#[total]
+pub fn main() -> u8 {42u8}

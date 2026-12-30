@@ -1,0 +1,7 @@
+{
+  "positive_point_checks": 864,
+  "monic_checks": 216,
+  "wrong_product_rejected": 864,
+  "wrong_lead_point_rejections": 864,
+  "zero_lead_rejected": 1
+}

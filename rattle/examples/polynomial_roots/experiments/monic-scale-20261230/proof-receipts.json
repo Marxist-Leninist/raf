@@ -1,0 +1,20 @@
+{
+  "raf-monic-scale-lemma-20261230": {
+    "receipt": {
+      "rc": 0,
+      "seconds": 24.89963115499998,
+      "sampled_group_rss_kib": 896528,
+      "stop": null
+    },
+    "log": "    Checking the proof kit of <workspace>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux\n     Proving poly_roots v0.1.0 (.)\n     Proving the program `poly_roots` as a whole\nnote: the address space has no room for O3's tables, so the library isn't optimized, and the executable differs from one built with more room\n      Proved `poly_roots` (5 steps, 14.9s)\n        Made the proved program package-proof/prove/bin/poly_roots\nnote: this proof is for no features (another feature set is another program).\nnote: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.\n"
+  },
+  "raf-monic-scale-mutant-20261230": {
+    "receipt": {
+      "rc": 101,
+      "seconds": 14.404276437999982,
+      "sampled_group_rss_kib": 679412,
+      "stop": null
+    },
+    "log": "    Checking the proof kit of <workspace>/raf-preview4-restored-20261229/extracted/rattle-x86_64-linux\n     Proving poly_roots v0.1.0 (.)\nerror: as printed, the two types differ only where one has `gauss_one` (expected), right after `gauss_mul`, and the other has `lead` (found)\n   --> proofs/MonicScale.antt:205:5\n    |\n205 |     ap (λ cs. gauss_mul lead (poly_eval cs z)) (eq1 ∙ eq2)\n    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n      computed as far as they go, the two types first differ where one has `(Q.◌//◌ 1 1)` (expected) and the other has `lead.re` (found)\n      expected type `gauss_mul gauss_one (poly_eval product z) ≡ poly_eval original z`, but this has type `gauss_mul lead (poly_eval product z) ≡ poly_eval original z`\n      `poly_eval product z` computes no further: `poly_eval` matches on `product`; `poly_eval original z` computes no further: `poly_eval` matches on `original`\n\nfound 1 error\nerror: the proof of `poly_roots` failed, so nothing is proved\nhelp: change the code, its contract or proofs/, then run `cargo-rattle prove` again\n"
+  }
+}
