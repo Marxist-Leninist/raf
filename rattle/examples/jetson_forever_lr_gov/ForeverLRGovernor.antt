@@ -1,0 +1,248 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- Formal zero-axiom AnTT verification for the AGILLM-3 700M Integrated Recurrent-Looped
+-- Forever-Training LR Governor, Step-Boundary Anti-Self-Lock LR Hotloading, and
+-- Unpinned Loop-Gate Stability Contracts.
+--
+-- Integer scaling conventions (exact natural arithmetic, zero axioms, zero holes):
+--   * Learning rates in 1e-7 units: 10 = 1e-6, 310 = 3.1e-5, 600 = 6.0e-5, 5000 = 5.0e-4.
+--   * Loop gates in milli-units (1000 = 1.0): e.g. 60 = 0.06, 120 = 0.12, 650 = 0.65.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, false, true, cond, ◌&&◌, ◌||◌
+from std.Path use refl, ◌≡◌
+
+-- ============================================================================
+-- 1. NaN-Sanitizing, Slew-Bounded Forever-Training LR Governor
+--    Mirrors SM87 Rattle kernel `governor_lr_clamp_slew_f32`:
+--      1. Clamp previous LR into [lrMin, lrMax].
+--      2. Compute per-step slew window [slewLo, slewHi] intersected with [lrMin, lrMax].
+--      3. On NaN or loss-spike backoff, never increase above prevClamped.
+--      4. Clamp proposed LR strictly into [slewLo, slewHi] <= [lrMin, lrMax].
+-- ============================================================================
+
+pub clampNat : ℕ → ℕ → ℕ → ℕ
+clampNat x lo hi = cond (ltb x lo) lo (cond (ltb hi x) hi x)
+
+pub minNat : ℕ → ℕ → ℕ
+minNat a b = cond (ltb a b) a b
+
+pub maxNat : ℕ → ℕ → ℕ
+maxNat a b = cond (ltb a b) b a
+
+pub governLrStep :
+    Bool → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+governLrStep isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise =
+    let prevC = clampNat prevLr lrMin lrMax in
+    let slewLo = maxNat lrMin (prevC - maxDrop) in
+    let slewHi = minNat lrMax (prevC + maxRise) in
+    cond isNan slewLo
+      (cond lossSpike (clampNat rawProp slewLo prevC)
+        (clampNat rawProp slewLo slewHi))
+
+pub unfolding GovComputes = (clampNat, minNat, maxNat, governLrStep)
+
+-- Forever-training non-collapse: governed LR NEVER falls below lrMin (no cosine death).
+pub gov_ge_floor :
+    (isNan lossSpike : Bool) (prevLr rawProp lrMin lrMax maxDrop maxRise : ℕ) →
+    lrMin ≤ lrMax →
+    lrMin ≤ governLrStep isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise
+unfolding GovComputes
+gov_ge_floor isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise hord = grind
+
+-- Safety cap: governed LR NEVER exceeds lrMax (prevents catastrophic LR explosion).
+pub gov_le_ceil :
+    (isNan lossSpike : Bool) (prevLr rawProp lrMin lrMax maxDrop maxRise : ℕ) →
+    lrMin ≤ lrMax →
+    governLrStep isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise ≤ lrMax
+unfolding GovComputes
+gov_le_ceil isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise hord = grind
+
+-- Strictly positive forever LR whenever 0 < lrMin <= lrMax.
+pub gov_strictly_positive :
+    (isNan lossSpike : Bool) (prevLr rawProp lrMin lrMax maxDrop maxRise : ℕ) →
+    0 < lrMin → lrMin ≤ lrMax →
+    0 < governLrStep isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise
+unfolding GovComputes
+gov_strictly_positive isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise hpos hord = grind
+
+-- Bounded upward slew: in one step, LR can increase by at most maxRise (prevents 4.5x WSD jump).
+pub gov_slew_up_bounded :
+    (isNan lossSpike : Bool) (prevLr rawProp lrMin lrMax maxDrop maxRise : ℕ) →
+    lrMin ≤ prevLr → prevLr ≤ lrMax →
+    governLrStep isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise ≤ prevLr + maxRise
+unfolding GovComputes
+gov_slew_up_bounded isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise hlo hhi = grind
+
+-- Bounded downward slew: in one step, LR can drop by at most maxDrop.
+pub gov_slew_down_bounded :
+    (isNan lossSpike : Bool) (prevLr rawProp lrMin lrMax maxDrop maxRise : ℕ) →
+    lrMin ≤ prevLr → prevLr ≤ lrMax →
+    prevLr - maxDrop ≤ governLrStep isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise
+unfolding GovComputes
+gov_slew_down_bounded isNan lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise hlo hhi = grind
+
+-- Loss-spike brake: when lossSpike=true, LR NEVER increases above prevLr.
+pub gov_spike_never_increases :
+    (isNan : Bool) (prevLr rawProp lrMin lrMax maxDrop maxRise : ℕ) →
+    lrMin ≤ prevLr → prevLr ≤ lrMax →
+    governLrStep isNan true prevLr rawProp lrMin lrMax maxDrop maxRise ≤ prevLr
+unfolding GovComputes
+gov_spike_never_increases isNan prevLr rawProp lrMin lrMax maxDrop maxRise hlo hhi = grind
+
+-- NaN sanitization: NaN proposal deterministically backs off to safe floor slewLo <= prevLr.
+pub gov_nan_sanitizes_safe :
+    (lossSpike : Bool) (prevLr rawProp lrMin lrMax maxDrop maxRise : ℕ) →
+    lrMin ≤ prevLr → prevLr ≤ lrMax →
+    governLrStep true lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise ≤ prevLr
+unfolding GovComputes
+gov_nan_sanitizes_safe lossSpike prevLr rawProp lrMin lrMax maxDrop maxRise hlo hhi = grind
+
+-- Zero discontinuity at steady state: proposing prevLr with no spike leaves LR unchanged.
+pub gov_steady_identity :
+    (prevLr lrMin lrMax maxDrop maxRise : ℕ) →
+    lrMin ≤ prevLr → prevLr ≤ lrMax →
+    governLrStep false false prevLr prevLr lrMin lrMax maxDrop maxRise ≡ prevLr
+unfolding GovComputes
+gov_steady_identity prevLr lrMin lrMax maxDrop maxRise hlo hhi = grind
+
+-- Concrete check: prevLr=310 (3.1e-5), rawProp=1400 (1.4e-4 blowup!), maxRise=25 (+8%) -> capped at 335.
+pub concrete_blowup_damped : governLrStep false false 310 1400 50 2500 60 25 ≡ 335
+unfolding GovComputes
+concrete_blowup_damped = refl
+
+-- Concrete check: loss spike with rawProp=9999 -> capped at prevLr=310 (never rises!).
+pub concrete_spike_damped : governLrStep false true 310 9999 50 2500 60 25 ≡ 310
+unfolding GovComputes
+concrete_spike_damped = refl
+
+-- ============================================================================
+-- 2. Step-Boundary Anti-Self-Lock LR Hotloading Contract
+--    modeId: 0=governor, 1=manual, 2=hybrid, 3=wsd
+--    Never locks out operator/agent manual LR recovery or mode switching.
+-- ============================================================================
+
+pub lrAbsFloor : ℕ
+lrAbsFloor = 10
+
+pub lrAbsCeil : ℕ
+lrAbsCeil = 5000
+
+pub hotloadAdmit :
+    ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℕ → Bool
+hotloadAdmit prevRev newRev micro modeId lrMin lrMax hasOverride lrOverride =
+    ltb prevRev newRev
+    && eqb micro 0
+    && ltb modeId 4
+    && leb lrAbsFloor lrMin
+    && leb lrMin lrMax
+    && leb lrMax lrAbsCeil
+    && cond hasOverride (leb lrMin lrOverride && leb lrOverride lrMax) true
+
+pub unfolding HotloadComputes = (lrAbsFloor, lrAbsCeil, hotloadAdmit)
+
+-- Reject mid-microbatch hotload (must occur strictly at optimizer step boundary micro == 0).
+pub hotload_rejects_mid_micro :
+    (prevRev newRev micro modeId lrMin lrMax lrOverride : ℕ) (hasOv : Bool) →
+    0 < micro →
+    hotloadAdmit prevRev newRev micro modeId lrMin lrMax hasOv lrOverride ≡ false
+unfolding HotloadComputes
+hotload_rejects_mid_micro prevRev newRev micro modeId lrMin lrMax lrOverride hasOv hpos = grind
+
+-- Reject stale or duplicate revision numbers.
+pub hotload_rejects_stale_rev :
+    (prevRev newRev micro modeId lrMin lrMax lrOverride : ℕ) (hasOv : Bool) →
+    newRev ≤ prevRev →
+    hotloadAdmit prevRev newRev micro modeId lrMin lrMax hasOv lrOverride ≡ false
+unfolding HotloadComputes
+hotload_rejects_stale_rev prevRev newRev micro modeId lrMin lrMax lrOverride hasOv hstale = grind
+
+-- Reject unknown LR governance modes (>= 4).
+pub hotload_rejects_bad_mode :
+    (prevRev newRev micro modeId lrMin lrMax lrOverride : ℕ) (hasOv : Bool) →
+    4 ≤ modeId →
+    hotloadAdmit prevRev newRev micro modeId lrMin lrMax hasOv lrOverride ≡ false
+unfolding HotloadComputes
+hotload_rejects_bad_mode prevRev newRev micro modeId lrMin lrMax lrOverride hasOv hbad = grind
+
+-- Reject out-of-envelope manual override.
+pub hotload_rejects_overcap_override :
+    (prevRev newRev modeId lrMin lrMax lrOverride : ℕ) →
+    lrMax < lrOverride →
+    hotloadAdmit prevRev newRev 0 modeId lrMin lrMax true lrOverride ≡ false
+unfolding HotloadComputes
+hotload_rejects_overcap_override prevRev newRev modeId lrMin lrMax lrOverride hover = grind
+
+-- Anti-self-lock liveness: Scott or any delegated agent can ALWAYS switch to manual override
+-- (modeId=1) at micro=0 with prevRev+1 and any in-envelope LR.
+pub hotload_anti_self_lock_manual :
+    (prevRev lrMin lrMax lrOverride : ℕ) →
+    10 ≤ lrMin → lrMin ≤ lrOverride → lrOverride ≤ lrMax → lrMax ≤ 5000 →
+    hotloadAdmit prevRev (prevRev + 1) 0 1 lrMin lrMax true lrOverride ≡ true
+unfolding HotloadComputes
+hotload_anti_self_lock_manual prevRev lrMin lrMax lrOverride h1 h2 h3 h4 = grind
+
+-- Anti-self-lock liveness: can ALWAYS re-enable 700M recurrent governor (modeId=0) at micro=0.
+pub hotload_anti_self_lock_governor :
+    (prevRev lrMin lrMax : ℕ) →
+    10 ≤ lrMin → lrMin ≤ lrMax → lrMax ≤ 5000 →
+    hotloadAdmit prevRev (prevRev + 1) 0 0 lrMin lrMax false 0 ≡ true
+unfolding HotloadComputes
+hotload_anti_self_lock_governor prevRev lrMin lrMax h1 h2 h3 = grind
+
+-- ============================================================================
+-- 3. 700M Integrated Recurrent-Looped Governor Pass & Unpinned Gate Contracts
+-- ============================================================================
+
+pub govPassesValid : ℕ → ℕ → Bool
+govPassesValid kGov winLen =
+    leb 2 kGov && leb kGov 6 && leb 4 winLen && leb winLen 32
+
+pub govCoreSlots : ℕ → ℕ
+govCoreSlots kGov = kGov * 12
+
+pub unfolding CoreGovComputes = (govPassesValid, govCoreSlots)
+
+-- Valid governor always runs genuinely recurrent (>= 2) core passes and fits in 72 KV slots.
+pub gov_recurrent_slots_safe :
+    (kGov winLen : ℕ) →
+    govPassesValid kGov winLen ≡ true →
+    govCoreSlots kGov ≤ 72
+unfolding CoreGovComputes
+gov_recurrent_slots_safe kGov winLen h = grind
+
+-- Reject non-recurrent kGov=1 and OOB kGov=7.
+pub gov_rejects_k1 : govPassesValid 1 16 ≡ false
+unfolding CoreGovComputes
+gov_rejects_k1 = refl
+
+pub gov_rejects_k7 : govPassesValid 7 16 ≡ false
+unfolding CoreGovComputes
+gov_rejects_k7 = refl
+
+pub gov_accepts_k4_w16 : govPassesValid 4 16 ≡ true
+unfolding CoreGovComputes
+gov_accepts_k4_w16 = refl
+
+-- Unpinned loop-gate stability (milli-units, 1000 = 1.0):
+-- Guarantees non-vanishing recurrent Jacobian (g > 0) AND preserved identity path (1000 - g > 0).
+pub unpinGateClamp : Bool → ℕ → ℕ → ℕ → ℕ
+unpinGateClamp isNan g gMin gMax = cond isNan gMin (clampNat g gMin gMax)
+
+pub unfolding GateComputes = (clampNat, unpinGateClamp)
+
+pub unpin_gate_nonzero_jacobian :
+    (isNan : Bool) (g gMin gMax : ℕ) →
+    0 < gMin → gMin ≤ gMax →
+    0 < unpinGateClamp isNan g gMin gMax
+unfolding GateComputes
+unpin_gate_nonzero_jacobian isNan g gMin gMax hpos hord = grind
+
+pub unpin_gate_preserves_residual :
+    (isNan : Bool) (g gMin gMax : ℕ) →
+    gMin ≤ gMax → gMax < 1000 →
+    0 < 1000 - unpinGateClamp isNan g gMin gMax
+unfolding GateComputes
+unpin_gate_preserves_residual isNan g gMin gMax hord hlt = grind

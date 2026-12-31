@@ -1,0 +1,247 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Native SM 8.7 (Jetson AGX Orin) PTX kernels for the AGILLM-3 700M Integrated
+// Recurrent-Looped Forever-Training LR Governor & Unpinned Loop-Gate Updater.
+// Formally modeled by ForeverLRGovernor.antt (zero axioms, zero holes).
+// Assemble with: /usr/local/cuda/bin/ptxas -O3 -arch=sm_87 -v
+
+.version 8.0
+.target sm_87
+.address_size 64
+
+// 1. governor_lr_clamp_slew_f32
+//    Exact hardware NaN-sanitizing, slew-bounded, spike-braking LR governor clamp.
+//    For each group i in [0, n):
+//      prev_c  = min(max(prev[i], lo[i]), hi[i])          (NaN -> lo[i])
+//      slew_lo = max(lo[i], prev_c - max_drop[i])
+//      slew_hi = min(hi[i], prev_c + max_rise[i])
+//      if is_nan(prop[i]):          out[i] = slew_lo
+//      else if loss_spike != 0:     out[i] = min(max(prop[i], slew_lo), prev_c)
+//      else:                        out[i] = min(max(prop[i], slew_lo), slew_hi)
+.visible .entry governor_lr_clamp_slew_f32(
+    .param .u64 p_out,
+    .param .u64 p_prev,
+    .param .u64 p_prop,
+    .param .u64 p_lo,
+    .param .u64 p_hi,
+    .param .u64 p_max_drop,
+    .param .u64 p_max_rise,
+    .param .u32 p_loss_spike,
+    .param .u32 p_n
+)
+{
+    .reg .pred %p<4>;
+    .reg .u32 %r<8>;
+    .reg .u64 %rd<10>;
+    .reg .f32 %f<16>;
+
+    ld.param.u64 %rd0, [p_out];
+    ld.param.u64 %rd1, [p_prev];
+    ld.param.u64 %rd2, [p_prop];
+    ld.param.u64 %rd3, [p_lo];
+    ld.param.u64 %rd4, [p_hi];
+    ld.param.u64 %rd5, [p_max_drop];
+    ld.param.u64 %rd6, [p_max_rise];
+    ld.param.u32 %r6,  [p_loss_spike];
+    ld.param.u32 %r0,  [p_n];
+
+    mov.u32 %r1, %ctaid.x;
+    mov.u32 %r2, %ntid.x;
+    mul.lo.u32 %r3, %r1, %r2;
+    mov.u32 %r4, %tid.x;
+    add.u32 %r5, %r3, %r4;
+    setp.ge.u32 %p0, %r5, %r0;
+    @%p0 bra L_DONE;
+
+    cvt.u64.u32 %rd7, %r5;
+    shl.b64 %rd8, %rd7, 2;
+
+    add.u64 %rd9, %rd1, %rd8; ld.global.f32 %f0, [%rd9];   // prev
+    add.u64 %rd9, %rd2, %rd8; ld.global.f32 %f1, [%rd9];   // prop
+    add.u64 %rd9, %rd3, %rd8; ld.global.f32 %f2, [%rd9];   // lo
+    add.u64 %rd9, %rd4, %rd8; ld.global.f32 %f3, [%rd9];   // hi
+    add.u64 %rd9, %rd5, %rd8; ld.global.f32 %f4, [%rd9];   // max_drop
+    add.u64 %rd9, %rd6, %rd8; ld.global.f32 %f5, [%rd9];   // max_rise
+
+    // prev_c = min(max(prev, lo), hi) -- PTX max.f32(NaN, lo) = lo
+    max.f32 %f6, %f0, %f2;
+    min.f32 %f7, %f6, %f3;
+
+    // slew_lo = max(lo, prev_c - max_drop)
+    sub.f32 %f8, %f7, %f4;
+    max.f32 %f9, %f2, %f8;
+
+    // slew_hi = min(hi, prev_c + max_rise)
+    add.f32 %f10, %f7, %f5;
+    min.f32 %f11, %f3, %f10;
+
+    // Check NaN on prop: setp.neu.f32 is true iff prop != prop (i.e. NaN)
+    setp.neu.f32 %p1, %f1, %f1;
+    @%p1 bra L_IS_NAN;
+
+    // Choose upper cap: prev_c if loss_spike != 0, else slew_hi
+    setp.ne.u32 %p2, %r6, 0;
+    selp.f32 %f12, %f7, %f11, %p2;
+
+    // Clamp prop to [slew_lo, upper_cap]
+    max.f32 %f13, %f1, %f9;
+    min.f32 %f14, %f13, %f12;
+    bra L_STORE;
+
+L_IS_NAN:
+    mov.f32 %f14, %f9;
+
+L_STORE:
+    add.u64 %rd9, %rd0, %rd8;
+    st.global.f32 [%rd9], %f14;
+
+L_DONE:
+    ret;
+}
+
+// 2. per_slot_gamma_clamp_master_bf16
+//    Per-slot NaN-safe clamp on FP32 master gamma_logit and BF16 live param,
+//    using per-slot [lo_arr[i], hi_arr[i]] so deeper slots can maintain independent floors.
+.visible .entry per_slot_gamma_clamp_master_bf16(
+    .param .u64 p_master,
+    .param .u64 p_bf16,
+    .param .u64 p_lo_arr,
+    .param .u64 p_hi_arr,
+    .param .u32 p_n
+)
+{
+    .reg .pred %p<2>;
+    .reg .u32 %r<6>;
+    .reg .u64 %rd<10>;
+    .reg .f32 %f<6>;
+    .reg .b16 %h<2>;
+
+    ld.param.u64 %rd0, [p_master];
+    ld.param.u64 %rd1, [p_bf16];
+    ld.param.u64 %rd2, [p_lo_arr];
+    ld.param.u64 %rd3, [p_hi_arr];
+    ld.param.u32 %r0,  [p_n];
+
+    mov.u32 %r1, %ctaid.x;
+    mov.u32 %r2, %ntid.x;
+    mul.lo.u32 %r3, %r1, %r2;
+    mov.u32 %r4, %tid.x;
+    add.u32 %r5, %r3, %r4;
+    setp.ge.u32 %p0, %r5, %r0;
+    @%p0 bra L_GDONE;
+
+    cvt.u64.u32 %rd4, %r5;
+    shl.b64 %rd5, %rd4, 2;
+    shl.b64 %rd6, %rd4, 1;
+
+    add.u64 %rd7, %rd0, %rd5; ld.global.f32 %f0, [%rd7];
+    add.u64 %rd8, %rd2, %rd5; ld.global.f32 %f1, [%rd8];
+    add.u64 %rd9, %rd3, %rd5; ld.global.f32 %f2, [%rd9];
+
+    max.f32 %f3, %f0, %f1;
+    min.f32 %f4, %f3, %f2;
+    st.global.f32 [%rd7], %f4;
+
+    cvt.rn.bf16.f32 %h0, %f4;
+    add.u64 %rd8, %rd1, %rd6;
+    st.global.b16 [%rd8], %h0;
+
+L_GDONE:
+    ret;
+}
+
+// 3. grad_mom_cos_accum_bf16_f32
+//    Fused zero-alloc single-pass SM87 warp-reduced hypergradient alignment kernel.
+//    Streams grad (bf16) and AdamW momentum m (f32) once, computes per-warp reductions
+//    of (dot(g, m), ||g||^2, ||m||^2), and atomicAdds into accum[0..2] (f32).
+//    Zero temporary allocations, zero host sync during parameter loop!
+.visible .entry grad_mom_cos_accum_bf16_f32(
+    .param .u64 p_grad_bf16,
+    .param .u64 p_mom_f32,
+    .param .u64 p_accum3,
+    .param .u32 p_n
+)
+{
+    .reg .pred %p<4>;
+    .reg .u32 %r<12>;
+    .reg .u64 %rd<10>;
+    .reg .f32 %f<18>;
+    .reg .b16 %h<2>;
+
+    ld.param.u64 %rd0, [p_grad_bf16];
+    ld.param.u64 %rd1, [p_mom_f32];
+    ld.param.u64 %rd2, [p_accum3];
+    ld.param.u32 %r0,  [p_n];
+
+    mov.u32 %r1, %ctaid.x;
+    mov.u32 %r2, %ntid.x;
+    mul.lo.u32 %r3, %r1, %r2;
+    mov.u32 %r4, %tid.x;
+    add.u32 %r5, %r3, %r4;       // global idx
+    mov.u32 %r6, %nctaid.x;
+    mul.lo.u32 %r7, %r6, %r2;    // grid stride
+
+    mov.f32 %f0, 0f00000000;     // dot_acc
+    mov.f32 %f1, 0f00000000;     // gg_acc
+    mov.f32 %f2, 0f00000000;     // mm_acc
+
+L_LOOP:
+    setp.ge.u32 %p0, %r5, %r0;
+    @%p0 bra L_REDUCE;
+
+    cvt.u64.u32 %rd3, %r5;
+    shl.b64 %rd4, %rd3, 1;
+    shl.b64 %rd5, %rd3, 2;
+    add.u64 %rd6, %rd0, %rd4;
+    add.u64 %rd7, %rd1, %rd5;
+    ld.global.b16 %h0, [%rd6];
+    ld.global.f32 %f4, [%rd7];
+
+    // bf16 -> f32 via left-shift 16 bits into f32 register
+    cvt.u32.u16 %r8, %h0;
+    shl.b32 %r9, %r8, 16;
+    mov.b32 %f3, %r9;
+
+    fma.rn.f32 %f0, %f3, %f4, %f0;
+    fma.rn.f32 %f1, %f3, %f3, %f1;
+    fma.rn.f32 %f2, %f4, %f4, %f2;
+
+    add.u32 %r5, %r5, %r7;
+    bra L_LOOP;
+
+L_REDUCE:
+    // Full-warp butterfly reduction (32 lanes)
+    shfl.sync.down.b32 %f5, %f0, 16, 31, 0xffffffff; add.f32 %f0, %f0, %f5;
+    shfl.sync.down.b32 %f6, %f1, 16, 31, 0xffffffff; add.f32 %f1, %f1, %f6;
+    shfl.sync.down.b32 %f7, %f2, 16, 31, 0xffffffff; add.f32 %f2, %f2, %f7;
+
+    shfl.sync.down.b32 %f5, %f0, 8, 31, 0xffffffff; add.f32 %f0, %f0, %f5;
+    shfl.sync.down.b32 %f6, %f1, 8, 31, 0xffffffff; add.f32 %f1, %f1, %f6;
+    shfl.sync.down.b32 %f7, %f2, 8, 31, 0xffffffff; add.f32 %f2, %f2, %f7;
+
+    shfl.sync.down.b32 %f5, %f0, 4, 31, 0xffffffff; add.f32 %f0, %f0, %f5;
+    shfl.sync.down.b32 %f6, %f1, 4, 31, 0xffffffff; add.f32 %f1, %f1, %f6;
+    shfl.sync.down.b32 %f7, %f2, 4, 31, 0xffffffff; add.f32 %f2, %f2, %f7;
+
+    shfl.sync.down.b32 %f5, %f0, 2, 31, 0xffffffff; add.f32 %f0, %f0, %f5;
+    shfl.sync.down.b32 %f6, %f1, 2, 31, 0xffffffff; add.f32 %f1, %f1, %f6;
+    shfl.sync.down.b32 %f7, %f2, 2, 31, 0xffffffff; add.f32 %f2, %f2, %f7;
+
+    shfl.sync.down.b32 %f5, %f0, 1, 31, 0xffffffff; add.f32 %f0, %f0, %f5;
+    shfl.sync.down.b32 %f6, %f1, 1, 31, 0xffffffff; add.f32 %f1, %f1, %f6;
+    shfl.sync.down.b32 %f7, %f2, 1, 31, 0xffffffff; add.f32 %f2, %f2, %f7;
+
+    and.b32 %r10, %r4, 31;
+    setp.ne.u32 %p1, %r10, 0;
+    @%p1 bra L_CDONE;
+
+    red.global.add.f32 [%rd2], %f0;
+    add.u64 %rd8, %rd2, 4;
+    red.global.add.f32 [%rd8], %f1;
+    add.u64 %rd9, %rd2, 8;
+    red.global.add.f32 [%rd9], %f2;
+
+L_CDONE:
+    ret;
+}

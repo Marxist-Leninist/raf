@@ -1,0 +1,19 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+exports_files([
+    "README.md",
+    "manifest.json",
+    "check_release.py",
+    "ForeverLRGovernor.antt",
+    "check_forever_lr_proof.py",
+    "forever_lr_gov_sm87.ptx",
+    "forever_lr_hotload_gate.rt",
+    "rattle_forever_lr_driver.py",
+    "forever_lr_governor.py",
+    "lr_hotload_ctl.py",
+    "test_forever_lr_gov.py",
+    "verify_700m_core_governor_e2e.py",
+    "ab_forever_lr_gov.py",
+    "train_v47_forever_lr_gov.py",
+])

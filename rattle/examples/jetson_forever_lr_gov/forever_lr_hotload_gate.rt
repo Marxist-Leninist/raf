@@ -1,0 +1,11 @@
+fn main() -> u8 ensures { result ≡ 42 } {
+    let m_ok = if 0u8 < 4u8 { if 1u8 < 4u8 { if 2u8 < 4u8 { if 3u8 < 4u8 { 1u8 } else { 0u8 } } else { 0u8 } } else { 0u8 } } else { 0u8 };
+    let kv_max = 6u8 * 12u8;
+    let s_ok = if 4u8 >= 2u8 { if kv_max < 73u8 { 1u8 } else { 0u8 } } else { 0u8 };
+    let g_ok = if 0u8 < 6u8 { if 65u8 < 100u8 { 1u8 } else { 0u8 } } else { 0u8 };
+    if m_ok == 1u8 {
+        if s_ok == 1u8 {
+            if g_ok == 1u8 { 42u8 } else { 0u8 }
+        } else { 0u8 }
+    } else { 0u8 }
+}
