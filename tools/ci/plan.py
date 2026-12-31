@@ -29,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import compiler  # noqa: E402
+import controls  # noqa: E402
 import stack_scope  # noqa: E402
 import shards  # noqa: E402
 import unread  # noqa: E402
@@ -37,6 +38,11 @@ import unread  # noqa: E402
 # together take about this long on one runner. The rest wait for stage 2, in shards.
 FAST_SECONDS = 240
 MODELS = ("x86-model", "arm64-model", "ptx-model", "win-model")
+
+# The files in which controls.py plants its bugs, and the test modules that have to catch them. A change to either can make a
+# row miss (another test fails beside the one it names, or its text is gone), also where the tests themselves pass.
+PLANTED = {row[0] for row in controls.CONTROLS}
+CATCHING = {row[3].split()[0].split(".")[0] + ".py" for row in controls.CONTROLS}
 
 # Paths that change nothing a test can see.
 INERT = re.compile(
@@ -162,6 +168,9 @@ class Plan:
     def add(self, path):
         if INERT.match(path):
             return self.note(path, "inert")
+        folder, _, name = path.rpartition("/")
+        if path in PLANTED or name in CATCHING and folder in controls.FOLDERS:
+            self.ci = True
         if compiler.is_input(path):
             self.compiler_inputs = True
         if LEFT_OUT.match(path) and not ANTT_DOCS.match(path):

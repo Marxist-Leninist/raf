@@ -11,6 +11,7 @@ import ast
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,19 +28,66 @@ class OldPython(unittest.TestCase):
         imports = re.findall(r"^(?:import|from) .*$", head, re.M)
         self.assertEqual(imports, ["import sys"])  # nothing else is loaded before the version is known
 
-    def test_python_3_10_gets_a_sentence_and_a_status_that_is_not_zero(self):
-        run = subprocess.run(
+    def old_python(self, path_dir):
+        """Run the check as Python 3.10 with PATH holding only PATH_DIR."""
+        return subprocess.run(
             [sys.executable, "-I", "-c",
              "import sys\nsys.version_info = (3, 10, 12, 'final', 0)\nsrc = open(sys.argv[1], encoding='utf-8').read()\n"
              "exec(compile(src[:src.index('\\nimport argparse\\n')], sys.argv[1], 'exec'), {'__name__': '__main__'})\n"
              "print('went on')", str(SCRIPT)],
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, timeout=60, env={"PATH": str(path_dir)})
+
+    def check_sentence(self, run):
         self.assertNotEqual(run.returncode, 0)
         self.assertNotIn("went on", run.stdout)
         self.assertNotIn("Traceback", run.stderr)
         self.assertEqual(len(run.stderr.strip().splitlines()), 1, run.stderr)
-        for word in ("needs Python 3.11 or later", "Python 3.10.12", "python3.12 cargo-rattle"):
+        for word in ("needs Python 3.11 or later", "Python 3.10.12", "any Python from 3.11 on works"):
             self.assertIn(word, run.stderr)
+        self.assertNotIn("python3.12 cargo-rattle", run.stderr)  # 3.12 is not needed, and may not be installed
+
+    def test_python_3_10_with_no_newer_python_on_the_path_is_told_to_install_one(self):
+        with tempfile.TemporaryDirectory() as empty:
+            run = self.old_python(empty)
+        self.check_sentence(run)
+        self.assertIn("`python3.11 cargo-rattle ...`", run.stderr)
+        self.assertIn("after installing one", run.stderr)
+
+    def fake_python(self, folder, minor, status):
+        """A python3.MINOR in FOLDER that does nothing and ends with STATUS (127 is what an inactive pyenv starter gives)."""
+        if sys.platform == "win32":  # a command is only found with an ending, and a starter must really run
+            fake = Path(folder) / ("python3.%d.cmd" % minor)
+            fake.write_text("@exit /b %d\r\n" % status, encoding="utf-8")
+        else:
+            fake = Path(folder) / ("python3.%d" % minor)
+            fake.write_text("#!/bin/sh\nexit %d\n" % status, encoding="utf-8")
+            fake.chmod(0o755)
+
+    def test_python_3_10_with_a_newer_python_on_the_path_gets_its_command(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.fake_python(folder, 13, 0)
+            run = self.old_python(folder)
+        self.check_sentence(run)
+        self.assertIn("`python3.13 cargo-rattle ...`, which is on your PATH", run.stderr)
+        self.assertNotIn("after installing one", run.stderr)
+
+    def test_a_newer_python_that_does_not_start_is_skipped_for_one_that_does(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.fake_python(folder, 13, 127)
+            self.fake_python(folder, 11, 0)
+            run = self.old_python(folder)
+        self.check_sentence(run)
+        self.assertIn("`python3.11 cargo-rattle ...`, which is on your PATH", run.stderr)
+        self.assertNotIn("python3.13", run.stderr)
+
+    def test_with_only_a_python_that_does_not_start_the_message_is_the_one_for_none_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.fake_python(folder, 13, 127)
+            run = self.old_python(folder)
+        self.check_sentence(run)
+        self.assertIn("after installing one", run.stderr)
+        self.assertNotIn("which is on your PATH", run.stderr)
+        self.assertNotIn("python3.13", run.stderr)
 
     def test_the_words_begin_as_those_of_the_windows_starters(self):
         start = "cargo-rattle: this needs Python 3.11 or later"

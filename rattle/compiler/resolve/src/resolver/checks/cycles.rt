@@ -326,7 +326,9 @@ fn push_argument<'a>(argument: GenericArgument<'a>, inner: &mut Inner<'a>) {
             TypeKind::Path(path) => inner.push(Part::Path(path)),
             _ => inner.push(Part::Type(ty)),
         },
-        GenericArgument::Literal(expr) | GenericArgument::Const(expr) => {
+        GenericArgument::Literal(expr)
+        | GenericArgument::Const(expr)
+        | GenericArgument::AssociatedConst { value: expr, .. } => {
             inner.push(Part::Expr(expr));
         }
         GenericArgument::AssociatedType { ty, .. } => inner.push(Part::Type(ty)),

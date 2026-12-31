@@ -1,0 +1,125 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Executable specifications of the total kernels of the solver and the certificate
+-- verifier: header bounds, distinct multiplicities, winding, root counts per factor,
+-- split conservation, work budget, CLI ray exit codes, grid steps, box corners,
+-- disjoint and valid root boxes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.poly_roots.specs use count_down, count_up, spec_ray_code
+use Rattle.poly_roots.specs.Arith as A
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+use native.Rat as Q
+from native.Rat use ℚ
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- Certificate header validity: schema == 1, bits <= 4096, bound != 0, deg < 2^32.
+abbrev pub spec_header_valid : ℕ → ℕ → Bool → ℕ → Bool
+spec_header_valid schema bits bound_nz deg =
+    cond (eqb schema 1)
+      (cond (leb bits 4096)
+        (cond bound_nz (ltb deg 4294967296) false)
+        false)
+      false
+
+-- Exact membership test in a u64 list.
+abbrev pub spec_mem_u64 : ℕ → List ℕ → Bool
+spec_mem_u64 _ [] = false
+spec_mem_u64 target (x ∷ xs) = cond (eqb x target) true (spec_mem_u64 target xs)
+
+-- Factor multiplicity entry validity: 0 < m <= deg and m not previously seen.
+abbrev pub spec_mult_entry_valid : ℕ → ℕ → List ℕ → Bool
+spec_mult_entry_valid m deg seen =
+    cond (ltb 0 m) (cond (leb m deg) (cond (spec_mem_u64 m seen) false true) false) false
+
+-- Unit winding acceptance predicate for certified single-root contour:
+-- all segments exclude zero, down <= up, and net winding up - down == 1.
+abbrev pub spec_winding_unit : ℕ → ℕ → ℕ → Bool
+spec_winding_unit all_excl up down =
+    cond (eqb all_excl 1) (cond (leb down up) (eqb (up - down) 1) false) false
+
+-- Exact equality of per-factor observed root counts against factor degrees.
+abbrev pub spec_counts_match : List ℕ → List ℕ → Bool
+spec_counts_match [] [] = true
+spec_counts_match [] (_ ∷ _) = false
+spec_counts_match (_ ∷ _) [] = false
+spec_counts_match (c ∷ cs) (d ∷ ds) = cond (eqb c d) (spec_counts_match cs ds) false
+
+-- Split winding conservation: c1 + c2 == parent (checked without overflow).
+abbrev pub spec_split_counts_conserved : ℕ → ℕ → ℕ → Bool
+spec_split_counts_conserved c1 c2 parent = eqb (c1 + c2) parent
+
+-- Contour side partition structural bounds: 4 sides, each with >= 2 endpoints.
+abbrev pub spec_side_len_bounds : ℕ → ℕ → Bool
+spec_side_len_bounds edges_len side_len = cond (eqb edges_len 4) (leb 2 side_len) false
+
+-- Isolate parameter guard code:
+--   1 = invalid bits (> 4096), 2 = invalid budget (max_work == 0), 0 = valid.
+abbrev pub spec_isolate_params : ℕ → ℕ → ℕ
+spec_isolate_params bits max_work =
+    cond (ltb 4096 bits) 1 (cond (eqb max_work 0) 2 0)
+
+-- CLI `ray` subcommand exit code:
+--   4 if any sign argument > 2, otherwise `spec_ray_code y0 y1 det`.
+abbrev pub spec_ray_cli_exit : ℕ → ℕ → ℕ → ℕ
+spec_ray_cli_exit y0 y1 det =
+    cond (ltb 2 y0) 4 (cond (ltb 2 y1) 4 (cond (ltb 2 det) 4 (spec_ray_code y0 y1 det)))
+
+-- Sum of a list of natural numbers (for multiplicity totals).
+abbrev pub spec_nat_sum : List ℕ → ℕ
+spec_nat_sum [] = 0
+spec_nat_sum (x ∷ xs) = x + spec_nat_sum xs
+
+
+
+-- Exact strictly-increasing [0, 1] grid step predicate: 0 <= t < u <= 1.
+abbrev pub spec_grid_step_q : ℚ → ℚ → Bool
+spec_grid_step_q t u =
+    cond (Q.ltb t Q.𝟘) false
+      (cond (Q.ltb t u)
+        (cond (Q.ltb Q.𝟙 u) false true)
+        false)
+
+
+-- Exact Gaussian corner of an axis-aligned rational box matching `solver::rbox_corner`.
+abbrev pub spec_rbox_corner_q : ℚ → ℚ → ℚ → ℚ → ℕ → A.Gauss
+spec_rbox_corner_q x0 x1 y0 y1 zero = A.mk_gauss x0 y0
+spec_rbox_corner_q x0 x1 y0 y1 (suc zero) = A.mk_gauss x1 y0
+spec_rbox_corner_q x0 x1 y0 y1 (suc (suc zero)) = A.mk_gauss x1 y1
+spec_rbox_corner_q x0 x1 y0 y1 (suc (suc (suc zero))) = A.mk_gauss x0 y1
+spec_rbox_corner_q x0 x1 y0 y1 _ = A.mk_gauss x0 y0
+
+-- Exact rational edge interpolation matching `solver::edge_point(a, b, t)`.
+abbrev pub spec_edge_point_q : ℚ → ℚ → ℚ → ℚ → ℚ → A.Gauss
+spec_edge_point_q ax ay bx by t =
+    A.mk_gauss
+        (Q.◌+◌ ax (Q.◌*◌ t (Q.◌-◌ bx ax)))
+        (Q.◌+◌ ay (Q.◌*◌ t (Q.◌-◌ by ay)))
+
+-- Exact rational open-interior disjointness predicate matching `solver::rect_disjoint`:
+-- (ax1 <= bx0) || (bx1 <= ax0) || (ay1 <= by0) || (by1 <= ay0).
+abbrev pub spec_rect_disjoint_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+spec_rect_disjoint_q ax0 ax1 ay0 ay1 bx0 bx1 by0 by1 =
+    cond (Q.leb ax1 bx0) true
+      (cond (Q.leb bx1 ax0) true
+        (cond (Q.leb ay1 by0) true
+          (Q.leb by1 ay0)))
+
+-- Exact rational root-box validity predicate matching `solver::verify_all_root_boxes_valid`:
+-- neg_b <= x0 < x1 <= b, neg_b <= y0 < y1 <= b, (x1 - x0) <= max_w, (y1 - y0) <= max_w.
+abbrev pub spec_root_box_valid_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+spec_root_box_valid_q x0 x1 y0 y1 neg_b b max_w =
+    cond (Q.ltb x0 neg_b) false
+      (cond (Q.ltb x0 x1)
+        (cond (Q.ltb b x1) false
+          (cond (Q.ltb y0 neg_b) false
+            (cond (Q.ltb y0 y1)
+              (cond (Q.ltb b y1) false
+                (cond (Q.ltb max_w (Q.◌-◌ x1 x0)) false
+                  (cond (Q.ltb max_w (Q.◌-◌ y1 y0)) false true)))
+              false)))
+        false)

@@ -114,6 +114,15 @@ argument =
     ∣ when at_literal (is Ast.literal_argument · any_token)
     ∣ when (next "-")
         (is Ast.const_argument · (is Ast.unary · its_kind · (is Ast.literal · token (at Number))))
+    ∣ when (
+        at Identifier
+            and second "="
+            and λ input. (at_literal or at_block or at OpenBlockLike)
+              (after_token (after_token input))
+      ) (
+        is Ast.associated_const · any_token <· any_token
+          · (when at_literal (is Ast.literal · any_token) ∣ block_like)
+      )
     ∣ when (at Identifier and second "=") (is Ast.associated_type · any_token <· any_token · type)
     ∣ when (at_block or at OpenBlockLike) (is Ast.const_argument · block_like)
     ∣ fragment OpenExpression (is Ast.const_argument · expr)

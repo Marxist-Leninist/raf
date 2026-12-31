@@ -17,6 +17,12 @@ files:
   - {"path": "README.md", "change": "edited", "why": "Fork name, how to contribute, roadmap and governance links"}
   - {"path": "rattle/REPO.bazel", "change": "edited", "why": "`tests/packages` is a module of its own (#69)"}
   - {"path": "rattle/compiler/backend/runtime/src/calls.rt", "change": "edited", "why": "The routine of `sched_setaffinity`, number 203 (#568)"}
+  - {"path": "rattle/compiler/syntax/lemmas/Views.antt", "change": "edited", "why": "The lemma on an argument of another form now also rules out `AssociatedConst`, which the meaning reads on its own (#6)"}
+  - {"path": "rattle/compiler/syntax/specs/Internal/Meaning.antt", "change": "edited", "why": "The meaning of an `AssociatedConst` generic argument: its name and its value (#6)"}
+  - {"path": "rattle/compiler/syntax/specs/Internal/Roles.antt", "change": "edited", "why": "The roles of an `AssociatedConst` generic argument: a word and an expression (#6)"}
+  - {"path": "rattle/compiler/syntax/specs/Tags/Form.antt", "change": "edited", "why": "The tag of `Form.AssociatedConst` (#6)"}
+  - {"path": "rattle/compiler/syntax/src/form.rt", "change": "edited", "why": "The form `AssociatedConst` of a generic argument that is an associated constant (#6)"}
+  - {"path": "rattle/compiler/syntax/src/view/types.rt", "change": "edited", "why": "An associated-constant argument has a variant of its own, with its name and its value (#6)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "How to use a package through cargo rattle (#69); clarify that `cargo rattle` packs crates but has no full package manager index or dependency resolution; `--target x86_64-windows`, which `build` refuses, the files `NAME.windows.rt` and `link` through the program `link_windows`, with the Windows functions that it imports (#294); a Windows `rattle` reads a root given with `\\`, and `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports, and what `std` supports on Windows (#291); a step that lays out a crate checks its `#![targets]` against `--target` (#294); a table of how a process ends (a panic prints a message, running out of room and a refused `spawn` print nothing), and to use `Builder::spawn` to stay alive; what `as` does in `rattle build --unproved` and with `--lossy-casts`; a Windows program may give Windows an `extern \"win64\"` function to call, through `_enter`, and a pointer to an `extern \"C\"` function for Windows is still refused (#294); `static mut` is supported (#227); Where `spec`, `always` and the other clause words are names, in a list of bounds (#129); `build` for Windows takes `-O3` (#294)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "How to use a package through cargo rattle (#69); clarify that `cargo rattle` packs crates but has no full package manager index or dependency resolution; `--target x86_64-windows`, which `build` refuses, the files `NAME.windows.rt` and `link` through the program `link_windows`, with the Windows functions that it imports (#294); a Windows `rattle` reads a root given with `\\`, and `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports, and what `std` supports on Windows (#291); a step that lays out a crate checks its `#![targets]` against `--target` (#294); a table of how a process ends (a panic prints a message, running out of room and a refused `spawn` print nothing), and to use `Builder::spawn` to stay alive; what `as` does in `rattle build --unproved` and with `--lossy-casts`; a Windows program may give Windows an `extern \"win64\"` function to call, through `_enter`, and a pointer to an `extern \"C\"` function for Windows is still refused (#294); `static mut` is supported (#227); `extern \"system\"` is no longer refused, and what it means (#886); `emit_ptx`, which writes kernels as PTX, and `#[kernel]`"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "How to use a package through cargo rattle (#69); clarify that `cargo rattle` packs crates but has no full package manager index or dependency resolution; `--target x86_64-windows`, which `build` refuses, the files `NAME.windows.rt` and `link` through the program `link_windows`, with the Windows functions that it imports (#294); a Windows `rattle` reads a root given with `\\`, and `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports, and what `std` supports on Windows (#291); a step that lays out a crate checks its `#![targets]` against `--target` (#294); a table of how a process ends (a panic prints a message, running out of room and a refused `spawn` print nothing), and to use `Builder::spawn` to stay alive; the default hook's line starts with `thread 'NAME' `; what `as` does in `rattle build --unproved` and with `--lossy-casts`; a Windows program may give Windows an `extern \"win64\"` function to call, through `_enter`, and a pointer to an `extern \"C\"` function for Windows is still refused (#294); `static mut` is supported (#227)"}
@@ -173,6 +179,7 @@ files:
   - {"path": "antt/docs/README.md", "change": "edited", "why": "Index rows for the macOS build page, the first-proof tutorial and the Windows build id"}
   - {"path": "antt/devloop.sh", "change": "edited", "why": "`DEVLOOP_SERIAL=1`, so the landing gate fits a 16 GB free runner; a Miri record as `miri.sh` writes it in this tree is taken; no step needs GNU `sed` or `paste`, so the gate runs on macOS"}
   - {"path": "antt/docs/README.md", "change": "edited", "why": "Index rows for the macOS build page and the first-proof tutorial"}
+  - {"path": "antt/docs/README.md", "change": "edited", "why": "An index row for `soundness-tests.md` (#461)"}
   - {"path": "antt/tools/long-mismatches/long_mismatches.py", "change": "edited", "why": "Self-test stand-ins signalled by a marker file, not an environment variable; bounded memory and time on hostile sources and reports"}
   - {"path": "antt/tools/nesting-floor/floor.py", "change": "edited", "why": "Self-test signal stand-ins disable core dumps (`RLIMIT_CORE` and Linux `PR_SET_DUMPABLE`) so piped crash handlers such as Apport do not delay `SIGABRT`/`SIGSEGV` past the 1-second timeout; the case of a signal without a name is left out, saying so, where there is no signal 40 (macOS)"}
   - {"path": "antt/tools/paste-back/paste_back.py", "change": "edited", "why": "Same as above; bounds and checks on what it reads: regular files, sizes, edit ranges, mounts behind links, copies of linked folders"}
@@ -192,6 +199,7 @@ files:
   - {"path": "antt/crates/antt-elab/src/session/prelude.rs", "change": "edited", "why": "Refuse a check whose old parts can't be moved away (row C125)"}
   - {"path": "antt/crates/antt-elab/src/tests/carried.rs", "change": "edited", "why": "A test of that refusal (row C125)"}
   - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Row C125 is closed"}
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Points to `soundness-tests.md`, which names the test for each row closed with nothing left or says that none was found (#461)"}
   - {"path": "antt/docs/overview.md", "change": "edited", "why": "One open false statement fewer (row C125)"}
   - {"path": "antt/docs/tooling.md", "change": "edited", "why": "Say which files `antt interface` will not write over (#103)"}
   - {"path": "antt/docs/core-checker.md", "change": "edited", "why": "The proved kernel runs on Windows too"}
@@ -229,7 +237,7 @@ files:
   - {"path": "rattle/compiler/resolve/src/headers/lang.rt", "change": "edited", "why": "`Win64Fn` is a struct lang item with one type parameter (#294)"}
   - {"path": "rattle/compiler/resolve/src/scope/implicit.rt", "change": "edited", "why": "A `Win64Fn` holds a C-like pointer, which is not assumed unconditional (#294)"}
   - {"path": "rattle/compiler/resolve/src/scope/lifetime.rt", "change": "edited", "why": "`extern \"win64\" fn(..)` in a type (#294); `extern \"system\" fn(..)` in a type (#886)"}
-  - {"path": "rattle/compiler/resolve/src/resolver/checks/cycles.rt", "change": "edited", "why": "Constant cycle detection also walks `return`, ranges, `?`, `.await`, `do .. finally`, `for`, `&raw`, repeat counts, assignment places, struct bases, callees, and the generic arguments and types written in a value (#120); the blocks of nested `let .. else` are walked without recursion"}
+  - {"path": "rattle/compiler/resolve/src/resolver/checks/cycles.rt", "change": "edited", "why": "Constant cycle detection also walks `return`, ranges, `?`, `.await`, `do .. finally`, `for`, `&raw`, repeat counts, assignment places, struct bases, callees, and the generic arguments and types written in a value (#120); the blocks of nested `let .. else` are walked without recursion; walks the value of an associated-constant argument (#6)"}
   - {"path": "rattle/compiler/resolve/proofs/Invariants/Resolver/Checks/Cycles.antt", "change": "edited", "why": "Loop invariants of the new helpers of `cycles.rt` (#120)"}
   - {"path": "rattle/compiler/resolve/proofs/Invariants.antt", "change": "edited", "why": "Export the invariants of the new helpers of `cycles.rt` (#120)"}
   - {"path": "rattle/compiler/typeck/proofs/Answers/Message.antt", "change": "edited", "why": "The hand proof of `pieces_of` has one more case, for the new `extern \"win64\" fn(` arm, and the names of later cases move by one (#294)"}
@@ -243,7 +251,7 @@ files:
   - {"path": "rattle/compiler/types/src/closed.rt", "change": "edited", "why": "Sort and parameters of `Win64Fn` (#294)"}
   - {"path": "rattle/compiler/types/src/lang.rt", "change": "edited", "why": "The lang item `Win64Fn`, 172, \"win64_fn\" (#294)"}
   - {"path": "rattle/library/core/src/ffi/function.rt", "change": "edited", "why": "The struct `Win64Fn` (#294)"}
-  - {"path": "rattle/third_party/rust/compiler/resolve/src/scope/ty.rt", "change": "edited", "why": "Build `Win64Fn<fn(..)>` for `extern \"win64\" fn(..)` (#294)"}
+  - {"path": "rattle/third_party/rust/compiler/resolve/src/scope/ty.rt", "change": "edited", "why": "Build `Win64Fn<fn(..)>` for `extern \"win64\" fn(..)` (#294); refuse an associated constant where a const argument is expected (#6)"}
   - {"path": "rattle/compiler/typeck/src/message.rt", "change": "edited", "why": "`extern \"win64\" fn(..)` in the names of types (#294); A constant can't name a `static mut` (#227)"}
   - {"path": "rattle/compiler/types/proofs/Answers/Item/Signature.antt", "change": "edited", "why": "The hand proofs of `Signature`'s decode and encode have one more step, for the new `is_win64` field (#294)"}
   - {"path": "rattle/compiler/types/specs/Formats/Items/ItemSignature.antt", "change": "edited", "why": "Format of the new `is_win64` field (#294)"}
@@ -274,7 +282,7 @@ files:
   - {"path": "rattle/compiler/backend/codegen/quick/src/sweep/sets.rt", "change": "edited", "why": "Drop a repeated `#[inline(always)]` so the compiler's own sources pass the repeated-attribute rule (#121)"}
   - {"path": "rattle/compiler/types/src/well_formed/view.rt", "change": "edited", "why": "Drop a repeated `#[inline]` so the compiler's own sources pass the repeated-attribute rule (#121)"}
   - {"path": "rattle/compiler/interpreter/src/machine/memory.rt", "change": "edited", "why": "Register lazy static allocations by address (#215)"}
-  - {"path": "rattle/compiler/syntax/specs/Grammar/Types.antt", "change": "edited", "why": "Hint bracket before a char literal; `for` before a quoted token is not a bound (#210); A clause word is a bound where a bound must start, and ends a list only after a whole bound; bounds are the first one and the `+ bound` after it (#129)"}
+  - {"path": "rattle/compiler/syntax/specs/Grammar/Types.antt", "change": "edited", "why": "Hint bracket before a char literal; `for` before a quoted token is not a bound (#210); A clause word is a bound where a bound must start, and ends a list only after a whole bound; bounds are the first one and the `+ bound` after it (#129); an associated constant as a generic argument (#6)"}
   - {"path": "rattle/compiler/syntax/specs/Hints.antt", "change": "edited", "why": "Hint bracket before a char literal; `for` before a quoted token is not a bound (#210); a hinted macro item may start with `crate`, `self`, `super`, `Self`, `::` or a path from a macro (#115)"}
   - {"path": "rattle/compiler/syntax/specs/Internal/Tests.antt", "change": "edited", "why": "Hint bracket before a char literal; `for` before a quoted token is not a bound (#210); `As` imported for `at_impl_generics` (#425); A clause word is a bound where a bound must start; `at_bound_without_plus` and `at_plus_bound` (#129)"}
   - {"path": "rattle/compiler/syntax/src/parser/hints.rt", "change": "edited", "why": "Hint bracket before a char literal; `for` before a quoted token is not a bound (#210); a hinted macro item may start with `crate`, `self`, `super`, `Self`, `::` or a path from a macro (#115)"}
@@ -696,7 +704,7 @@ files:
   - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Passes/Recalling/Renaming.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Fold/Bytes.antt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Improve/Recall.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
-  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants.antt", "change": "edited", "why": "`look_for_load` is `look_for_same` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants.antt", "change": "edited", "why": "`look_for_load` is `look_for_same`, and `is_tested` has a loop (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants/Improve/Recall.antt", "change": "edited", "why": "`look_for_load` is `look_for_same` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Operating/Overflow.antt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/specs/Passes/Recalling.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
@@ -704,6 +712,25 @@ files:
   - {"path": "rattle/compiler/backend/codegen/quick/src/fold/bytes.rt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/src/fold/overflow.rt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
   - {"path": "rattle/compiler/backend/codegen/quick/src/improve/recall.rt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Advancing.antt", "change": "edited", "why": "What the flags say of a sum's carry is a fact that the next operation may use (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Quiet.antt", "change": "edited", "why": "A branch on a sum's carry needs no comparison (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Turning.antt", "change": "edited", "why": "A branch on a sum's carry needs no comparison (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Values.antt", "change": "edited", "why": "A sum leaves its carry in the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Choosing/Walking.antt", "change": "edited", "why": "The walk may hold a sum's carry, and a branch may use it (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Lines/Assigning.antt", "change": "edited", "why": "Putting a sum away keeps the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Lines/Performing.antt", "change": "edited", "why": "What an `add` leaves in the flags, and that a store keeps them (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Words.antt", "change": "edited", "why": "List `Words/Summing.antt` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Words/Combining.antt", "change": "edited", "why": "`is_sum` is `pub` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Writing/Words/Steps.antt", "change": "edited", "why": "`Agrees`, `agrees` and `agrees_with` are `pub` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/machine/specs/Internal/Shows.antt", "change": "edited", "why": "What waits may also be a sum's carry in the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Emit.antt", "change": "edited", "why": "List `Emit/Carries.antt` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Emit/ImplEmitterATurn.antt", "change": "edited", "why": "The two new ways through `turn`, for a sum that a branch tests and for that branch (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants/Emit.antt", "change": "edited", "why": "List `Emit/Carries.antt` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Writing/Calculated.antt", "change": "edited", "why": "Code that computes a sum and leaves its carry in the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Writing/Effects.antt", "change": "edited", "why": "Code that puts a word away and keeps the flags (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Writing/Emitting.antt", "change": "edited", "why": "A branch that asks for a sum's carry (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/src/emit.rt", "change": "edited", "why": "Branch on the carry of an `add` without a `cmp` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/src/emit/products.rt", "change": "edited", "why": "A sum's carry isn't a product's low half (#343)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/common/words/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/lowering/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
@@ -834,6 +861,11 @@ files:
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "`NotPromoted` (#879)"}
   - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879)"}
   - {"path": "rattle/compiler/proving/descriptions/src/built_in.rt", "change": "edited", "why": "Give a function pointer's Fn witness the impl and call members used by the proof"}
+  - {"path": "rattle/compiler/proving/descriptions/src/named.rt", "change": "edited", "why": "Describe a function pointer that binds a lifetime, such as `fn(&u8)`, where a bound asks for its Fn witness"}
+  - {"path": "rattle/compiler/proving/descriptions/src/terms.rt", "change": "edited", "why": "Name the logic's `no_regions`, for that witness"}
+  - {"path": "rattle/compiler/proving/statements/src/callable.rt", "change": "edited", "why": "Don't count a lifetime that only a function pointer's Fn witness has as one of the function's"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/callees/higher_ranked.rt", "change": "edited", "why": "Don't count a lifetime that only a function pointer's Fn witness has as one that a call picks"}
+  - {"path": "rattle/compiler/proving/proof-terms/tests/examples/pointers/src/as_closures.rt", "change": "edited", "why": "Test structs that keep a function pointer behind an Fn bound"}
   - {"path": "rattle/compiler/proving/prover/src/theorem/foreign.rt", "change": "edited", "why": "No verdict covers a variadic import (#879)"}
   - {"path": "rattle/compiler/proving/statements/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name (#879)"}
   - {"path": "rattle/compiler/resolve/src/headers/function/parameter.rt", "change": "edited", "why": "Skip a `...` parameter (#879)"}
@@ -842,7 +874,7 @@ files:
   - {"path": "rattle/compiler/syntax/specs/Grammar/Items.antt", "change": "edited", "why": "The grammar of `...` as a parameter (#879)"}
   - {"path": "rattle/compiler/syntax/specs/Internal/Productions/Items.antt", "change": "edited", "why": "The production for `...` as a parameter (#879)"}
   - {"path": "rattle/compiler/syntax/specs/Lookahead.antt", "change": "edited", "why": "`at_ellipsis` (#879)"}
-  - {"path": "rattle/compiler/syntax/specs/Views.antt", "change": "edited", "why": "The view of a `...` parameter (#879)"}
+  - {"path": "rattle/compiler/syntax/specs/Views.antt", "change": "edited", "why": "The view of a `...` parameter (#879); the view of an associated-constant argument (#6)"}
   - {"path": "rattle/compiler/syntax/src/parser/signatures.rt", "change": "edited", "why": "Parse `...` as a parameter (#879)"}
   - {"path": "rattle/compiler/syntax/src/view/signatures.rt", "change": "edited", "why": "`Parameter::Variadic` (#879)"}
   - {"path": "rattle/compiler/typeck/src/checker/calls/arguments.rt", "change": "edited", "why": "A call of a variadic import takes arguments past its parameters (#879)"}
@@ -1679,7 +1711,7 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/collections/binary_heap.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds, and the heap's trait impls keep the old elements up to permutation (#17)"}
   - {"path": "rattle/library/std/src/collections/linked_list/traits.rt", "change": "edited", "why": "Keep the old prefix when extending a linked list through the trait (#17)"}
   - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "The step `contract-list`, which writes the signature and the contract of each function as JSON (#198)"}
-  - {"path": "rattle/compiler/cli/src/render.rt", "change": "edited", "why": "`attributes_len` is public, for the `contract-list` step (#198); An error shows the file's name with no control character, and neither it nor the source line turns the direction"}
+  - {"path": "rattle/compiler/cli/src/render.rt", "change": "edited", "why": "`attributes_len` skips attributes even with comments after `#`, for diagnostics and `contract-list` (#198); An error shows the file's name with no control character, and neither it nor the source line turns the direction"}
   - {"path": "rattle/compiler/cli/rattle/src/main.rt", "change": "edited", "why": "Run the `contract-list` step (#198); tell the user which limits to check if the compiler cannot start its first thread (#517)"}
   - {"path": "rattle/compiler/cli/rattle/BUILD.bazel", "change": "edited", "why": "The `contract-list` step reads what a `$name` stands for in a contract that a macro wrote, so the program depends on `expansion` (#198)"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What `contract_list::run` and `contract_list::resolved` may do (#198)"}
@@ -1801,7 +1833,7 @@ files:
   - {"path": "rattle/library/std/src/env.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/std/src/env/strings.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/std/src/string/drain.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
-  - {"path": "rattle/library/third_party/allocator-api2/alloc/src/boxed.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
+  - {"path": "rattle/library/third_party/allocator-api2/alloc/src/boxed.rt", "change": "edited", "why": "Contracts for `size_hint` (#17) and termination of Box dereference and equality (#452)"}
   - {"path": "rattle/library/third_party/rust/core/src/char/escape.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/third_party/rust/core/src/iter/filtering.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
   - {"path": "rattle/library/third_party/rust/core/src/iter/hints.rt", "change": "edited", "why": "Contracts for `size_hint` (#17)"}
@@ -1939,8 +1971,8 @@ files:
   - {"path": "rattle/library/std/src/lang/rust/lists.rt", "change": "edited", "why": "The same for the Rust dialect's `sort`, `sort_by_key`, `sort_by_cached_key` and the `binary_search` of `VecDeque` (#235)"}
   - {"path": "rattle/library/std/specs/Collections/RawMap.antt", "change": "edited", "why": "Words for a change of a hash table whose keys have no laws: `Has`, `Reorders`, `Replaces`, `Adds`, `Loses` (#235); `LendsValue` for an entry of that table (#17)"}
   - {"path": "rattle/library/std/src/lang/rust/collections.rt", "change": "edited", "why": "Describe the slot guarantee for the dialect's hash map entries (#17)"}
-  - {"path": "rattle/library/std/tests/collections/hash_entries/src/lib.rt", "change": "edited", "why": "Callers of the dialect's entry methods, including modify then insert (#17)"}
-  - {"path": "rattle/library/std/tests/collections/hash_entries/proofs/Lib.antt", "change": "edited", "why": "Prove the two callers that follow a write at the same slot (#17)"}
+  - {"path": "rattle/library/std/tests/collections/hash_entries/src/lib.rt", "change": "edited", "why": "Callers of the dialect's entry methods, including a write through the loan after modify or insert (#17)"}
+  - {"path": "rattle/library/std/tests/collections/hash_entries/proofs/Lib.antt", "change": "edited", "why": "Follow the slot and its key through the write on either branch (#17)"}
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/sync/errors.rt", "change": "edited", "why": "Contracts for the Rust dialect's `PoisonError`: it holds the guard that it was made with (#235)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/btree_map/raw_entry.rt", "change": "edited", "why": "Contracts for the entries of the Rust dialect's `BTreeMap`: which key and value they give, and that a new value goes to the same place (#235)"}
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/sync/mutex.rt", "change": "edited", "why": "Contracts for the Rust dialect's `Mutex`: a lock is never poisoned, and `try_lock` fails only because it is taken (#235)"}
@@ -2196,6 +2228,8 @@ files:
   - {"path": "rattle/tests/programs/allowing/variants.sh", "change": "edited", "why": "A `main` limited to reading standard input is refused if it reads from another descriptor (#1077)"}
   - {"path": "rattle/tests/programs/BUILD.bazel", "change": "edited", "why": "The variants of `allowing` also use `allowing/input` (#1077)"}
   - {"path": "rattle/compiler/syntax/expand/src/built_in/format.rt", "change": "edited", "why": "In the Rust dialect, `format_args!` is written with constructors where it can be, so that a `let` keeps its temporaries"}
+  - {"path": "rattle/compiler/syntax/specs/Ast.antt", "change": "edited", "why": "A constructor for an associated-constant generic argument (#6)"}
+  - {"path": "rattle/compiler/resolve/src/scope/generics.rt", "change": "edited", "why": "An associated constant is no subject of a `where` clause (#6)"}
   - {"path": "rattle/third_party/rust/compiler/syntax/expand/src/built_in/template.rt", "change": "edited", "why": "What a hole written with constructors needs: its wrapper type, and whether it has options"}
   - {"path": "rattle/library/std/src/fmt/pieces.rt", "change": "edited", "why": "Adds `ByDisplay`, and gives the other wrappers their bounds, so that `format_args!` can build them without a call"}
   - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say that the Rust dialect keeps the temporaries of `format_args!`"}

@@ -16,6 +16,7 @@ Run: python3 -m unittest discover -s tests -v
 
 import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -55,8 +56,10 @@ class Fake:
         self.fail_on = None  # the step (`interface`, `bodies`, `object`, `build`) that fails
 
     def __call__(self, command, cwd):
-        self.calls.append((list(command), Path(cwd)))
         step = command[1]
+        if step == "contract-list":  # `check` asks it for each program's `main`
+            return self.listed_main(command, cwd)
+        self.calls.append((list(command), Path(cwd)))
         if step == self.fail_on:
             return 1, "", "error: expected `u8`, found `&str`\n\nfound 1 error\n"
         outputs = [command[command.index(o) + 1] for o in ("--output", "--codegen-output",
@@ -70,6 +73,21 @@ class Fake:
             else:
                 path.write_bytes(b"out")
         return self.status, self.say_out, self.say_err
+
+    def listed_main(self, command, cwd):
+        """What `contract-list` writes for a program whose root has a good `main`. It proves nothing and is not a
+        step, so it is kept apart from `calls`; `main_lists` has its crates; `no_main`, `main_parameters`, `main_async` and `main_header` change what it says."""
+        self.main_commands = getattr(self, "main_commands", []) + [list(command)]
+        self.main_lists = getattr(self, "main_lists", []) + [command[command.index("--crate-name") + 1]]
+        name = command[command.index("--crate-name") + 1].replace("-", "_")
+        main = {"version": 1, "reason": "function", "path": name + "::main",
+                "parameters": getattr(self, "main_parameters", []), "header": getattr(self, "main_header", "fn main()"),
+                "async": getattr(self, "main_async", False)}
+        lines = [] if getattr(self, "no_main", False) else [main]
+        out = Path(cwd) / command[command.index("--output") + 1]
+        out.write_text("".join(json.dumps(line) + "\n" for line in lines + [
+            {"version": 1, "reason": "contracts-finished"}]), encoding="utf-8")
+        return 0, "", ""
 
     def steps(self):
         return [c[1] for c, _ in self.calls]
@@ -464,7 +482,7 @@ class Build(Base):
         self.build(folder)
         names = sorted(p.name for p in (folder / "target/debug").iterdir())
         self.assertEqual(names, [".fingerprint", "hello"])
-        self.assertEqual(sorted(p.name for p in (folder / "target").iterdir()), ["debug"])
+        self.assertEqual(sorted(p.name for p in (folder / "target").iterdir()), ["build.lock", "debug"])  # the lock stays
 
     def test_two_crates_below_a_program_come_first_and_each_sees_what_it_needs(self):
         folder = self.two_crates()
@@ -864,6 +882,28 @@ class Build(Base):
         self.assertEqual(Path(command[command.index("--output") + 1]), elsewhere / "debug/.hello.part")
         self.assertTrue((elsewhere / "debug/hello").exists() or not POSIX)
         self.assertFalse((folder / "target").exists())
+
+    def test_a_target_that_is_a_file_is_said_in_one_line_and_no_compiler_runs(self):
+        folder = self.project()
+        write(folder / "target", "mine")
+        for argv in (("check", "--compiler", str(self.compiler)), ("build",), ("check", "--compiler", str(self.compiler), "--target-dir", "target")):
+            with self.subTest(argv):
+                code, _, err = self.build(folder, *argv[1:]) if argv[0] == "build" else self.run_in(folder, *argv)
+                self.assertEqual(code, 1, err)
+                self.assertIn("target is not a folder: move it, or name another folder with --target-dir", err)
+                self.assertNotIn("Traceback", err)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual((folder / "target").read_text(), "mine")
+
+    def test_watch_says_it_too_before_it_makes_the_folder_for_its_lock(self):
+        folder = self.project()
+        write(folder / "target", "mine")
+        code, _, err = self.run_in(folder, "watch", "--compiler", str(self.compiler))
+        self.assertEqual(code, 1, err)
+        self.assertIn("target is not a folder: move it, or name another folder with --target-dir", err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual((folder / "target").read_text(), "mine")
 
     def test_the_compiler_folder_is_not_written_to(self):
         folder = self.project()
@@ -1424,6 +1464,165 @@ class Run(Base):
         self.assertFalse(kwargs.get("shell"))
 
 
+class Jobs(Base):
+    def test_jobs_below_one_or_not_a_number_is_a_usage_error_for_each_command_that_takes_it(self):
+        folder = self.project()
+        for command in ("build", "check", "run", "test", "prove"):
+            for number in ("0", "-5", "abc"):
+                with self.subTest(command=command, number=number):
+                    code, _, err = self.run_in(folder, command, "--jobs", number, "--compiler", str(self.compiler))
+                    self.assertEqual(code, 2, err)
+                    self.assertIn("argument -j/--jobs: has to be a whole number of 1 or more", err)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_jobs_of_one_or_more_is_taken(self):
+        code, _, err = self.build(self.project(), "--jobs", "2")
+        self.assertEqual(code, 0, err)
+
+
+class VersionWarning(Base):
+    BAD = 'warning: the version "banana" in Rattle.json is not three numbers: write it as "0.1.0"'
+
+    def package(self, version, name="hello"):
+        folder = self.project(name)
+        manifest = json.loads((folder / "Rattle.json").read_text(encoding="utf-8"))
+        manifest["version"] = version
+        write(folder / "Rattle.json", json.dumps(manifest))
+        return folder
+
+    def test_check_and_build_say_it_and_go_on_with_status_0(self):
+        folder = self.package("banana")
+        code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertIn(self.BAD, err)
+        code, _, err = self.build(folder)
+        self.assertEqual(code, 0, err)
+        self.assertIn(self.BAD, err)
+
+    @unittest.skipUnless(POSIX, "the stand-in makes a shell script as the program")
+    def test_run_and_test_say_it_too(self):
+        for command in ("run", "test"):
+            with self.subTest(command=command):
+                code, _, err = self.run_in(self.package("banana", command + "ver"), command, "--compiler", str(self.compiler))
+                self.assertEqual(code, 0, err)
+                self.assertEqual(err.count(self.BAD), 1, err)
+
+    def test_a_good_version_and_quiet_say_nothing(self):
+        code, _, err = self.run_in(self.package("0.1.0"), "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("not three numbers", err)
+        code, _, err = self.run_in(self.package("banana", "other"), "check", "--quiet", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("not three numbers", err)
+
+    def test_json_has_it_as_a_warning_line_and_counts_it(self):
+        code, out, err = self.run_in(self.package("banana"), "check", "--compiler", str(self.compiler),
+                                     "--message-format", "json")
+        self.assertEqual(code, 0, err)
+        lines = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual([line["reason"] for line in lines], ["error", "check-finished"])
+        self.assertEqual(lines[0]["severity"], "warning")
+        self.assertEqual(lines[0]["message"], self.BAD[len("warning: "):])
+        self.assertEqual((lines[1]["errors"], lines[1]["warnings"], lines[1]["exit_status"]), (0, 1, 0))
+
+
+class DuplicateKey(Base):
+    def twice(self, name="hello"):
+        """A package whose Rattle.json writes `version` and `deps` twice, with the same values."""
+        folder = self.project(name)
+        text = (folder / "Rattle.json").read_text(encoding="utf-8")
+        text = text.replace('"version"', '"version": "0.1.0", "version"', 1).replace('"deps"', '"deps": ["std"], "deps"', 1)
+        write(folder / "Rattle.json", text)
+        return folder
+
+    def test_check_and_build_say_each_key_once_and_go_on_with_status_0(self):
+        folder = self.twice()
+        for command in (("check", "--compiler", str(self.compiler)), ("build",)):
+            code, _, err = self.build(folder, *command[1:]) if command[0] == "build" else self.run_in(folder, *command)
+            self.assertEqual(code, 0, err)
+            for key in ("deps", "version"):
+                self.assertEqual(err.count('warning: the key "%s" is there twice in Rattle.json: only the last one is taken' % key), 1, err)
+
+    @unittest.skipUnless(POSIX, "the stand-in makes a shell script as the program")
+    def test_run_and_test_say_it_too(self):
+        for command in ("run", "test"):
+            with self.subTest(command=command):
+                code, _, err = self.run_in(self.twice(command + "key"), command, "--compiler", str(self.compiler))
+                self.assertEqual(code, 0, err)
+                for key in ("deps", "version"):
+                    self.assertEqual(err.count('warning: the key "%s" is there twice in Rattle.json' % key), 1, err)
+
+    def test_a_key_written_three_times_is_named_once_in_the_order_of_its_first_repeat(self):
+        write(self.work / "Rattle.json", '{"b": 1, "a": 1, "b": 2, "a": 3, "b": 4, "c": 5}')
+        self.assertEqual(cargo_rattle.duplicate_keys(self.work / "Rattle.json"), ["b", "a"])
+
+    def test_the_key_is_said_too_when_what_it_loses_stops_the_build(self):
+        folder = self.project()
+        text = (folder / "Rattle.json").read_text(encoding="utf-8")
+        write(folder / "Rattle.json", text.replace('"deps"', '"deps": ["std"], "deps": ["nosuch"], "x"', 1))
+        code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 1, err)
+        self.assertIn("needs `nosuch`", err)
+        self.assertEqual(err.count('the key "deps" is there twice in Rattle.json'), 1, err)
+        code, _, err = self.run_in(folder, "check", "--quiet", "--compiler", str(self.compiler))
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("is there twice", err)
+
+    def test_a_good_manifest_and_quiet_say_nothing_and_the_same_key_in_two_objects_is_no_repeat(self):
+        folder = self.project()  # `path` and `deps` of each crate are keys of their own object
+        code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("is there twice", err)
+        code, _, err = self.run_in(self.twice("other"), "check", "--quiet", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("is there twice", err)
+
+    def test_json_has_a_warning_line_for_each_key_and_counts_them(self):
+        code, out, err = self.run_in(self.twice(), "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertEqual(code, 0, err)
+        lines = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual([line["reason"] for line in lines], ["error", "error", "check-finished"])
+        self.assertEqual([line["severity"] for line in lines[:2]], ["warning", "warning"])
+        self.assertEqual(sorted(line["message"].split('"')[1] for line in lines[:2]), ["deps", "version"])
+        self.assertEqual((lines[2]["errors"], lines[2]["warnings"], lines[2]["exit_status"]), (0, 2, 0))
+
+
+class LockWaiting(unittest.TestCase):
+    """`_lock_waiting`: the second command that wants a lock says so once and waits for it, where `_lock_now` refuses."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.path = self.tmp / "a.lock"
+        self.path.write_bytes(b"")
+
+    def test_a_free_lock_is_taken_and_nothing_is_said(self):
+        with open(self.path, "r+b") as file, mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            cargo_rattle._lock_waiting(file, "waiting")
+        self.assertEqual(err.getvalue(), "")
+
+    def test_a_held_lock_is_waited_for_and_said_once(self):
+        holder = open(self.path, "r+b")
+        real = cargo_rattle._lock_now
+        real(holder)
+        self.addCleanup(holder.close)
+        tries = []
+
+        def lock_now(file):
+            tries.append(file)
+            if len(tries) == 3:
+                holder.close()  # the other command ends after two refusals: one before the line and one in the wait
+            return real(file)
+
+        with open(self.path, "r+b") as file, mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+             mock.patch.object(cargo_rattle, "_lock_now", lock_now):
+            cargo_rattle._lock_waiting(file, "waiting for another one")
+            with open(self.path, "r+b") as third, self.assertRaises(BlockingIOError):
+                real(third)  # it holds the lock now
+        self.assertEqual(len(tries), 3)
+        self.assertEqual(err.getvalue(), "waiting for another one\n")
+
+
 class Clean(Base):
     def test_clean_removes_target_and_counts(self):
         folder = self.two_crates()
@@ -1431,9 +1630,31 @@ class Clean(Base):
         code, _, err = self.clean(folder)
         self.assertEqual(code, 0, err)
         self.assertRegex(err, r"Removed \d+ files, [\d.]+(B|KiB) total")
-        self.assertFalse((folder / "target").exists())
+        # build.lock stays, so that a command that waits for it meets the next one (#1417); it is not counted
+        self.assertEqual(sorted(p.name for p in (folder / "target").iterdir()), ["build.lock"])
         self.assertTrue((folder / "src/main.rt").is_file())
         self.assertTrue((folder / "crates/app_a/src/lib.rt").is_file())
+
+    def test_clean_refuses_a_file_where_the_target_folder_should_be_and_leaves_it(self):
+        folder = self.project()
+        write(folder / "notes.txt", "mine")
+        write(folder / "target", "mine")
+        for argv in ((), ("--target-dir", "notes.txt")):
+            with self.subTest(argv):
+                code, _, err = self.clean(folder, *argv)
+                self.assertEqual(code, 1, err)
+                self.assertIn("is not a folder: move it, or name another folder with --target-dir", err)
+                self.assertNotIn("Removed", err)
+        self.assertEqual((folder / "target").read_text(), "mine")
+        self.assertEqual((folder / "notes.txt").read_text(), "mine")
+
+    def test_clean_release_refuses_a_file_named_release_in_target(self):
+        folder = self.project()
+        write(folder / "target/release", "mine")
+        code, _, err = self.clean(folder, "--release")
+        self.assertEqual(code, 1, err)
+        self.assertIn("release is not a folder", err)
+        self.assertEqual((folder / "target/release").read_text(), "mine")
 
     def test_release_clean_leaves_debug(self):
         folder = self.project()

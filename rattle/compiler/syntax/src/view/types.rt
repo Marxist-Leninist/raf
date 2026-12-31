@@ -229,6 +229,8 @@ pub enum GenericArgument<'a> {
     Const(Expr<'a>),
     /// `Item = u8`
     AssociatedType { name: Ident<'a>, ty: Type<'a> },
+    /// `N = 3`, an associated constant. Nothing binds it yet: each place refuses it.
+    AssociatedConst { name: Ident<'a>, value: Expr<'a> },
     /// `Item<'a> = &'a u8`. The parser takes any type on the left.
     GenericAssociatedType { left: Type<'a>, ty: Type<'a> },
     /// `Item: Copy`
@@ -276,6 +278,11 @@ impl<'a> View<'a> for GenericArgument<'a> {
             GenericArgument::AssociatedType {
                 name: node.get(0),
                 ty: node.get(1),
+            }
+        } else if node.has_form(Form::AssociatedConst) {
+            GenericArgument::AssociatedConst {
+                name: node.get(0),
+                value: node.get(1),
             }
         } else if node.has_form(Form::GenericAssociatedType) {
             GenericArgument::GenericAssociatedType {

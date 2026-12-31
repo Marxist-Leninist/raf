@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -795,6 +796,52 @@ class AnttTest(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(prefix="antt-"))
         self.addCleanup(lambda: __import__("shutil").rmtree(self.folder, ignore_errors=True))
         self.reader = Reader()
+
+    def build_twice(self, fail_first):
+        store = Store(self.folder / "store")
+        self.addCleanup(store.close)
+        work = store.folder / "cargo"
+        started, waiting = threading.Event(), threading.Event()
+
+        # Stand in for the expensive part only. Make the first builder hold the real lock until
+        # the other one has missed in the store and reported that it has to wait.
+        class Image(antt.CargoStep):
+            def run(self, scratch):
+                if self is first:
+                    started.set()
+                    if not waiting.wait(10):
+                        raise AssertionError("the second build never waited")
+                    if fail_first:
+                        raise crates.Failed("first build failed")
+                return {"image": write(scratch / "out.image", "first" if self is first else "second")}
+
+        first = Image("image", self.folder, self.reader, work, self.fail)
+        second = Image("image", self.folder, Reader(), work, lambda message: waiting.set())
+        runner = build.Runner(store, 1)
+
+        def build_second():
+            if started.wait(10):
+                runner.run([second])
+
+        waiter = threading.Thread(target=build_second, daemon=True)
+        waiter.start()
+        if fail_first:
+            with self.assertRaisesRegex(crates.Failed, "first build failed"):
+                build.Runner(store, 1).run([first])
+        else:
+            build.Runner(store, 1).run([first])
+        waiter.join(10)
+        self.assertFalse(waiter.is_alive(), "the second build is still waiting")
+        self.assertEqual(Path(second.results["image"].path).read_text(encoding="utf-8"), "second" if fail_first else "first")
+        self.assertEqual(runner.reused, [] if fail_first else [second])
+
+    @NEEDS_LINUX
+    def test_a_cargo_result_published_during_the_wait_is_used(self):
+        self.build_twice(fail_first=False)
+
+    @NEEDS_LINUX
+    def test_a_waiter_builds_the_image_if_the_first_build_fails(self):
+        self.build_twice(fail_first=True)
 
     def test_a_copy_of_a_source_that_is_gone_is_removed(self):
         sources = Sources(self.reader)

@@ -36,7 +36,8 @@ HEADERS = (
     + "struct Plain { x: u8 }\nstruct In_two { x: u8 }\nstruct Foo<T> { x: T }\nstruct Fun<F> { f: F }\n"
     + "struct Num<const N: usize> {}\nstruct Two<const N: usize, T> { x: T }\nstruct Tag<const C: char> {}\n"
     + "struct Neg<const I: i32> {}\nstruct Arr<T, const N: usize> { x: [T; N] }\n"
-    + "struct Held<level l>(u8);\ntrait Tr { fn m(&self) -> u8 ensures { result \u2261 1 }; }\n"
+    + "struct Held<level l>(u8);\nstruct RawHeld<level l>(u8);\nstruct RawLogic<T>(T);\n"
+    + "trait Tr { fn m(&self) -> u8 ensures { result \u2261 1 }; }\n"
     + "trait Of<const N: usize> { fn of(&self) -> u8 ensures { result \u2261 1 }; }\n"
     # a `;` or a `{` in the header
     + impl("impl Foo<[u8; 4]>", "array")
@@ -56,6 +57,8 @@ HEADERS = (
     + impl("impl Num<{ 8 / 2 }>", "division")
     # a level: its name isn't in the spelling, unless a comment stands beside it
     + impl("impl<level l> Held<l>", "level") + impl("impl<level l> Held<l /* note */>", "level_note")
+    + impl("impl<level r#type> RawHeld<r#type>", "raw_level")
+    + impl("impl<level r#type, T> RawLogic<T> logic r#type", "raw_logic")
     # characters
     + impl("impl Tag<'x'>", "letter")
     + impl("impl Tag<'{'>", "brace")
@@ -99,6 +102,7 @@ names-impl-Foo-two-lines names-impl-Foo-u32-line names-impl-Foo-u8-4-array names
 names-impl-Held-l-level_note names-impl-Held-level names-impl-In_two-low_line names-impl-Neg-1-minus
 names-impl-Num-1-1-braces names-impl-Num-7-4-comma names-impl-Num-8-division names-impl-Of-5-for-Plain-of
 names-impl-Of-6-of names-impl-Plain-2-third names-impl-Plain-3-N names-impl-Plain-3-first names-impl-Plain-second
+names-impl-RawHeld-raw_level names-impl-RawLogic-T-raw_logic
 names-impl-Tag-2-slash names-impl-Tag-3-accent names-impl-Tag-brace names-impl-Tag-n-escaped names-impl-Tag-x-letter
 names-impl-Tr-for-Foo-i16-m names-impl-Tr-for-T-3-m names-impl-Tr-for-a-Plain-m names-impl-Two-1-2-u8-2-2-both
 names-impl-crate-names-Plain-path names-inner-impl-Same-T-f names-inner-impl-super-Foo-bool-g
@@ -125,7 +129,7 @@ def check(test, report):
     functions = functions_of(report)
     test.assertEqual({f["name"]: f["state"] for f in functions if f["state"] != "proved"}, NOT_PROVED, functions)
     proved = [f for f in functions if f["state"] == "proved"]
-    test.assertEqual(len(proved), 34)
+    test.assertEqual(len(proved), 36)
     test.assertTrue(all(f["file"] == "src/names.rt" for f in proved), proved)
 
 
@@ -191,7 +195,7 @@ class ImplNames(ProveBase):
         root = self.dir / "src/names.rt"
         scan = cargo_rattle._scan_crate(mock.Mock(root=root), root.parent)
         functions = [f for f in scan.functions if f.kind == "fn" and not f.doubts]
-        self.assertEqual(len(functions), 34)
+        self.assertEqual(len(functions), 36)
         lines = HEADERS.split("\n")
         inside = {n.removeprefix("names-") for n in NAMES if n.startswith("names-")}
         found = []
@@ -207,7 +211,7 @@ class ImplNames(ProveBase):
                 self.assertTrue(lines[one.line - 1].startswith(SHARED[name]), (name, lines[one.line - 1]))
             else:
                 self.assertEqual([f for f in functions if f.name == one.name], [one])
-        self.assertEqual(len(set(found)), 34)
+        self.assertEqual(len(set(found)), 36)
         self.assertFalse([f for f in functions_of(self.with_names(["main"])) if f["state"] == "proved"])
 
 

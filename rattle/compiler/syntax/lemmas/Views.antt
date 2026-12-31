@@ -198,15 +198,17 @@ pub other_argument : (form : Form) (kind : TokenKind) (text : Text) (children : 
     → same_form form Form.GenericAssociatedType ≡ false
     → same_form form Form.ConstArgument ≡ false
     → same_form form Form.AssociatedBound ≡ false
+    → same_form form Form.AssociatedConst ≡ false
     → as_argument form kind text children ≡ (
         if same_kind kind Lifetime then Ast.lifetime_argument text
         else if is_literal kind then Ast.literal_argument text
         else Ast.type_argument (as_type form kind text children))
-other_argument Form.AssociatedType kind text children differs _ _ _ = absurd (cc differs)
-other_argument Form.GenericAssociatedType kind text children _ differs _ _ = absurd (cc differs)
-other_argument Form.ConstArgument kind text children _ _ differs _ = absurd (cc differs)
-other_argument Form.AssociatedBound kind text children _ _ _ differs = absurd (cc differs)
-other_argument _ kind text children _ _ _ _ = refl
+other_argument Form.AssociatedType kind text children differs _ _ _ _ = absurd (cc differs)
+other_argument Form.GenericAssociatedType kind text children _ differs _ _ _ = absurd (cc differs)
+other_argument Form.ConstArgument kind text children _ _ differs _ _ = absurd (cc differs)
+other_argument Form.AssociatedBound kind text children _ _ _ differs _ = absurd (cc differs)
+other_argument Form.AssociatedConst kind text children _ _ _ _ differs = absurd (cc differs)
+other_argument _ kind text children _ _ _ _ _ = refl
 
 pub ordered_at : (nodes : List Node) (first index : ℕ)
     → are_ordered first nodes ≡ true

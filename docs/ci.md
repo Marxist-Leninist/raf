@@ -335,6 +335,19 @@ which then ran into its limit of 120 minutes. A profile of another run, on a lar
 shared with other work, gives the own time of each theorem check (the longest: 651, 603, 368 and 334 seconds), but five theorems were
 red there, so it has no verdict test, and its seconds are inflated by the sharing: it was not used for weights.
 
+**Once the `durations` job has run on main, the numbers gather themselves.** A shard run that had targets prints one
+`rattle-ci-timing` line into its log (expected seconds, real seconds, the targets of the shard) and writes the same two
+times into the step summary of its job, so the distance between estimate and real time is visible in the run. The night
+reads the logs back: `tools/ci/durations.py` (job `durations` of `nightly.yml`) collects the lines and the `PASSED in`
+seconds of a week of runs, and writes a proposed `bazel_timings.json` as an artifact — the defaults as the median of
+real seconds per target over whole shards, which is the scaling these numbers have always come from, and an own time for
+every test that was slow in two runs. A slow test leaves the seconds and the target count of its shard, so the proposal
+does not count it twice; the shards that took the libraries from the cache of `rattle-libraries` give no default either,
+because core and std were proved by another job there. A person reads the proposal and opens the pull request with it;
+the split of the next run reads the committed file, never the artifact. A job that did not finish green gives no
+observation: a shard stopped at its limit measures the limit, not the work. No run has shown the line or the job yet;
+the first verified nightly run is named here once it has run.
+
 **Heavy proofs.** What costs is a verdict: it needs the theorems of everything below it, where a theorem test asks for the theorem
 of one crate. The package graph alone does not tell them apart: `driver_tests_test` reaches as many packages as
 `bootstrap_verdict_test` (277), `cli_test` 276 and `lemmas_test` 320, and shards 7, 4 and 13 of pull request 240 that held them

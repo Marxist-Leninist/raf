@@ -150,6 +150,32 @@ class New(Base):
                     self.assertIn("try `%s`" % hint, err)
         self.assertEqual(sorted(p.name for p in self.work.iterdir()), [])
 
+    def test_a_name_of_more_than_200_characters_is_refused_by_new_and_init_as_a_manifest_would_refuse_it(self):
+        long, longest = "a" + "b" * 200, "a" + "b" * 199  # 201 and 200 characters
+        for command in ("new", "init"):
+            with self.subTest(command=command):
+                folder = self.work / (command + "-long")
+                if command == "init":
+                    folder.mkdir()
+                code, _, err = self.run_in(self.work, command, *(["--name", long, folder.name] if command == "new" else ["--name", long, str(folder)]))
+                self.assertEqual(code, 1, err)
+                self.assertIn("has 201 characters, and the most is 200", err)
+                self.assertEqual(list(folder.iterdir()) if folder.exists() else [], [])
+        code, _, err = self.run_in(self.work, "new", "--name", longest, "ok")
+        self.assertEqual(code, 0, err)
+
+    def test_an_empty_name_is_refused_by_new_and_init_and_does_not_take_the_folders(self):
+        folder = self.work / "empty-init"
+        folder.mkdir()
+        for command, args in (("new", ["empty-new"]), ("init", [str(folder)])):
+            with self.subTest(command=command):
+                code, _, err = self.run_in(self.work, command, "--name", "", *args)
+                self.assertEqual(code, 1, err)
+                self.assertIn("the name is empty", err)
+                self.assertNotIn("name it with --name", err)
+        self.assertFalse((self.work / "empty-new").exists())
+        self.assertFalse((folder / "Rattle.json").exists())
+
     def test_a_name_that_is_a_device_of_windows_is_refused_on_every_system(self):
         code, _, err = self.run_in(self.work, "new", "--name", "nul", "x")
         self.assertEqual(code, 1)

@@ -600,13 +600,17 @@ class Warning(unittest.TestCase):
             self.assertTrue(summary.exists(), "no warning was written")
             self.assertIn("1 of 2 target(s) have a result; 1 are left: `//a:a`", summary.read_text(encoding="utf-8"))
 
-    def test_a_shard_that_ends_in_time_says_nothing(self):
+    def test_a_shard_that_ends_in_time_gets_no_warning_and_only_its_two_times(self):
+        """The 80-percent warning must stay silent; the line with the expected and the real time belongs in the
+        summary of every shard that ran (issue 1230), so the file holds that one line and nothing of a warning."""
         sh = {"proofs": [{"ws": "rattle", "labels": ["//a:a"], "seconds": 10, "limit": 120}], "tests": []}
         with tempfile.TemporaryDirectory() as t:
             summary = Path(t) / "summary.md"
             with mock.patch.dict(os.environ, {"RUNNER_TEMP": t}):
                 B.run_shard(sh, "proofs", 1, t, runner=lambda c, cwd: 0, free=lambda p: 100.0, summary=str(summary))
-            self.assertFalse(summary.exists())
+            text = summary.read_text(encoding="utf-8")
+        self.assertIn("This shard", text)
+        self.assertNotIn("percent of its limit", text)
 
 
 class Shards(unittest.TestCase):
@@ -973,6 +977,40 @@ class Run(unittest.TestCase):
         sh = {"tests": [{"ws": "rattle", "labels": ["//a:b"], "seconds": 5}], "proofs": []}
         with tempfile.TemporaryDirectory() as t:
             self.assertEqual(B.run_shard(sh, "tests", 1, t, runner=lambda cmd, cwd: 3), 3)
+
+    def test_every_shard_run_leaves_a_timing_line_with_its_numbers(self):
+        """tools/ci/durations.py reads this line back from the log of the job: expected time, real time, targets.
+        The marker is part of the contract, so it is written here in full and not taken from the module."""
+        clock = iter([1000.0, 1000.0 + 41 * 60])
+        sh = {"tests": [{"ws": "rattle", "labels": ["//a:b_test", "//a:c_test"], "seconds": 1980}], "proofs": []}
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(out):
+            B.run_shard(sh, "tests", 1, t, runner=lambda cmd, cwd: 0, free=lambda p: 100.0, now=lambda: next(clock))
+        line = [l for l in out.getvalue().splitlines() if l.startswith("rattle-ci-timing ")]
+        self.assertEqual(len(line), 1)
+        data = json.loads(line[0][len("rattle-ci-timing "):])
+        self.assertEqual((data["kind"], data["shard"], data["of"]), ("tests", 1, 1))
+        self.assertEqual((data["planned"], data["real"]), (1980, 2460))
+        self.assertEqual(data["targets"], ["//a:b_test", "//a:c_test"])
+        self.assertEqual(data["status"], 0)
+
+    def test_the_step_summary_says_the_expected_time_against_the_time_on_the_machine(self):
+        clock = iter([0.0, 41 * 60.0])
+        sh = {"tests": [{"ws": "rattle", "labels": ["//a:b_test"], "seconds": 1980}], "proofs": []}
+        with tempfile.TemporaryDirectory() as t:
+            summary = Path(t) / "summary.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                B.run_shard(sh, "tests", 1, t, runner=lambda cmd, cwd: 0, free=lambda p: 100.0,
+                            summary=str(summary), now=lambda: next(clock))
+            text = summary.read_text(encoding="utf-8")
+        self.assertIn("about 33 min expected", text)
+        self.assertIn("41 min on this machine", text)
+
+    def test_a_shard_without_targets_leaves_no_timing_line(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(out):
+            B.run_shard({"tests": [], "proofs": []}, "tests", 1, t, runner=lambda cmd, cwd: 0)
+        self.assertNotIn("rattle-ci-timing", out.getvalue())
 
     def test_a_package_at_a_time_and_a_clean_when_the_disk_runs_low(self):
         calls = []

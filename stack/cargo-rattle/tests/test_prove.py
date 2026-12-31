@@ -894,6 +894,14 @@ class Refusals(ProveBase):
             (pkg / "Rattle.json").write_text(json.dumps(data))
         return pkg
 
+    def test_a_target_that_is_a_file_is_said_in_one_line_and_nothing_runs(self):
+        pkg = self.lib()
+        write(pkg / "target", "mine")
+        err = self.prove_refused(pkg, "target is not a folder: move it, or name another folder with --target-dir")
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.exec.calls, [])
+        self.assertEqual((pkg / "target").read_text(), "mine")
+
     def test_a_compiler_package_with_no_kit_cannot_prove(self):
         (self.kit / "KIT.json").unlink()
         self.prove_refused(self.lib(), "no proof kit")

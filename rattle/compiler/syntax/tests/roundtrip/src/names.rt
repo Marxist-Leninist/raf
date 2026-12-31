@@ -121,6 +121,7 @@ pub const FORMS: &[&str] = &[
     "ImportPath",
     "ImportAs",
     "ImportGroup",
+    "AssociatedConst",
 
 ];
 

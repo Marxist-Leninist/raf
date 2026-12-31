@@ -30,7 +30,7 @@ class Letters(unittest.TestCase):
     def there_and_back(self, words, start=""):
         """Adds a package to a manifest with WORDS, a JSON text, removes it again, and gives the bytes before, between
         and after."""
-        self.manifest.write_text(start + '{\n  "description": %s,\n  "packages": {}\n}\n' % words, encoding="utf-8")
+        self.manifest.write_text(start + '{\n  "description": %s,\n  "packages": {}\n}\n' % words, encoding="utf-8", newline="\n")
         seen = [self.manifest.read_bytes()]
         for command in (("add", "--path", "../dep"), ("remove", "dep")):
             with _cwd(self.manifest.parent):

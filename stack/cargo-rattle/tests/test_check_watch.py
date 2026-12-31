@@ -166,6 +166,135 @@ class CheckTests(Case):
         self.assertIn("expected `u32`", error["message"])
         self.assertEqual((end["verdict"], end["proved"], end["errors"], end["exit_status"]), ("refused", False, 1, 101))
 
+    SAID = "must be defined in the crate's root, with no parameters and no `async`"
+
+    def test_a_program_without_a_main_is_refused_as_build_says_it_and_exits_101(self):
+        self.edit("fn other() {}\n")
+        self.fake.no_main = True
+        code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 101)
+        self.assertIn("::main` " + self.SAID, err)
+        self.assertIn("is a program (src/main.rt) but has no `fn main()`", err)
+        self.assertIn("`cargo rattle prove`", err.strip().splitlines()[-1])
+
+    def test_a_main_with_a_parameter_or_async_is_refused_too(self):
+        for change in ({"main_parameters": [{"name": "x"}]}, {"main_async": True, "main_header": "async fn main()"}):
+            with self.subTest(change):
+                for name, value in change.items():
+                    setattr(self.fake, name, value)
+                code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+                self.assertEqual(code, 101, err)
+                self.assertIn("::main` " + self.SAID, err)
+                self.assertNotIn("has no `fn main()`", err)  # the text has one: only its shape is wrong
+                for name in change:
+                    delattr(self.fake, name)
+
+    def test_a_good_main_passes_and_only_programs_are_asked(self):
+        code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.fake.main_lists), 1)
+
+    def crates(self, change):
+        """The one crate of the package gets what CHANGE does to the `crates` of Rattle.json. Returns its name."""
+        file = self.folder / "Rattle.json"
+        manifest = json.loads(file.read_text(encoding="utf-8"))
+        name, = manifest["crates"]
+        change(manifest["crates"], name)
+        file.write_text(json.dumps(manifest), encoding="utf-8")
+        return name
+
+    def check(self):
+        code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(list((self.folder / "target/check").glob("*.contracts.jsonl")), [], "a list stays")
+        return code, err
+
+    def test_the_main_is_asked_for_with_the_library_crates_and_the_casts_of_the_other_steps(self):
+        name = self.crates(lambda crates, name: crates[name].update(deps=["std", "os", "heap", "access", "global"]))
+        code, err = self.check()
+        self.assertEqual(code, 0, err)
+        asked, = self.fake.main_commands
+        for option, end in (("--interface", ".rti"), ("--codegen-interface", ".rtc")):
+            given = [Path(asked[i + 1]).name for i, word in enumerate(asked) if word == option]
+            self.assertEqual(given, [lib + end for lib in ("core", "std", "os", "heap", "access", "global")])
+        self.assertEqual(asked[asked.index("--lossy-casts") + 1], name)
+
+    def test_a_library_below_the_program_is_not_asked_for_a_main(self):
+        name = self.crates(lambda crates, name: (crates[name].update(deps=["std", "low"]),
+                                                 crates.update(low={"path": "low", "deps": ["std"]})))
+        (self.folder / "low/src").mkdir(parents=True)
+        (self.folder / "low/src/lib.rt").write_text("pub fn f() {}\n", encoding="utf-8")
+        code, err = self.check()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.fake.main_lists, [name])
+
+    def answer(self, instead):
+        """`contract-list` answers what INSTEAD(file, status) makes of the good answer."""
+        real = self.fake.listed_main
+
+        def listed_main(command, cwd):
+            status, _, _ = real(command, cwd)
+            return instead(Path(cwd) / command[command.index("--output") + 1], status)
+        self.fake.listed_main = listed_main
+
+    def test_neither_another_function_nor_a_main_in_a_module_is_the_main_of_the_program(self):
+        def other(out, status):
+            good, end = out.read_text(encoding="utf-8").splitlines()
+            out.write_text("\n".join([good.replace("::main", "::other"), good.replace("::main", "::inner::main"), end]), encoding="utf-8")
+            return status, "", ""
+        self.answer(other)
+        code, err = self.check()
+        self.assertEqual(code, 101, err)
+        self.assertIn("::main` " + self.SAID, err)
+        self.assertIn("error: could not compile", err)
+
+    def test_the_word_async_in_a_comment_does_not_make_a_main_async(self):
+        for header in ("fn /* async */ main()", "pub /* async */ fn main()"):
+            with self.subTest(header):
+                self.fake.main_header = header
+                code, err = self.check()
+                self.assertEqual(code, 0, err)
+
+    def test_json_has_an_error_for_each_of_two_programs_without_a_main(self):
+        self.crates(lambda crates, name: crates.update(second={"path": "second", "deps": ["std"]}))
+        (self.folder / "second/src").mkdir(parents=True)
+        (self.folder / "second/src/main.rt").write_text("fn other() {}\n", encoding="utf-8")
+        self.fake.no_main = True
+        code, out, _ = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertEqual(code, 101)
+        *errors, end = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual(sorted(e["message"].partition(self.SAID)[0] for e in errors),
+                         sorted("`%s::main` " % name for name in self.fake.main_lists))
+        self.assertEqual((len(errors), end["errors"]), (2, 2))
+
+    def test_what_the_compiler_refuses_while_it_lists_is_its_own_error(self):
+        self.answer(lambda out, status: (1, "", "error: nothing named `x` is in scope\n\nfound 1 error\n"))
+        code, err = self.check()
+        self.assertEqual(code, 101, err)
+        self.assertIn("error: nothing named `x` is in scope", err)
+        self.assertEqual(err.count("could not compile"), 1, err)
+        self.assertNotIn(self.SAID, err)
+
+    def test_another_check_of_the_package_does_not_take_the_list_away(self):
+        name = self.crates(lambda crates, name: None)
+
+        def other_run(out, status):  # it ends now, and removes the list that it wrote
+            (out.parent / (name + ".contracts.jsonl")).unlink(missing_ok=True)
+            return status, "", ""
+        self.answer(other_run)
+        code, err = self.check()
+        self.assertEqual(code, 0, err)
+        self.assertIn(".%d.contracts.jsonl" % os.getpid(), " ".join(self.fake.main_commands[0]))
+
+    def test_json_has_the_error_of_a_missing_main(self):
+        self.fake.no_main = True
+        code, out, _ = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertEqual(code, 101)
+        lines = [json.loads(l) for l in out.splitlines()]
+        self.assertEqual([l["reason"] for l in lines], ["error", "check-finished"])
+        self.assertEqual(lines[0]["severity"], "error")
+        self.assertIn(self.SAID, lines[0]["message"])
+        self.assertEqual((lines[1]["verdict"], lines[1]["exit_status"]), ("refused", 101))
+
     def test_json_of_a_good_package_is_only_the_end(self):
         code, out, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
         self.assertEqual(code, 0, err)
@@ -653,6 +782,179 @@ class WatchTests(Case):
     def _project(self):
         with _cwd(self.folder):
             return cargo_rattle.load_project(self.ns())
+
+
+class BuildLockTests(Case):
+    """target/build.lock (#1417): one command at a time writes into a target folder; the second says so once and waits.
+    `prove` keeps its own lock and refuses (test_prove_two_runs)."""
+
+    def hold(self, seconds=None):
+        """Holds build.lock as another command would, and lets it go once a command has met it (and waits for it):
+        never on a clock, which a slow machine would outrun."""
+        lock = self.folder / "target/build.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        other = open(lock, "a+b")
+        cargo_rattle._lock_now(other)
+        self.addCleanup(other.close)
+        real = cargo_rattle._lock_now
+
+        def lock_now(file):
+            try:
+                return real(file)
+            except BlockingIOError:
+                other.close()  # the other command ends only after this one has met it
+                raise
+
+        patcher = mock.patch.object(cargo_rattle, "_lock_now", lock_now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.real_lock_now = real
+
+    def free(self):
+        """Whether another command could take build.lock now."""
+        with open(self.folder / "target/build.lock", "a+b") as probe:
+            try:
+                getattr(self, "real_lock_now", cargo_rattle._lock_now)(probe)
+            except BlockingIOError:
+                return False
+            return True
+
+    def check(self):
+        return self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+
+    def test_a_check_waits_for_another_command_says_so_once_and_gives_the_lock_back_at_its_end(self):
+        self.hold(0.5)
+        status, _, err = self.check()
+        self.assertEqual(status, 0, err)
+        self.assertEqual(err.count(cargo_rattle.BUILD_LOCK_WAIT), 1, err)
+        self.assertTrue(self.free())
+
+    def test_a_check_that_nobody_holds_back_says_nothing_of_a_lock(self):
+        status, _, err = self.check()
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("waiting", err)
+
+    def test_a_watch_round_ends_when_a_check_beside_it_does_and_then_gives_the_lock_back(self):
+        self.hold(0.5)  # a `check` of an editor holds it when the round begins
+        with _cwd(self.folder):
+            result = cargo_rattle.check_once(self.ns(), "watch")
+        self.assertTrue(result.ok, result.problem)
+        self.assertTrue(self.free(), "so a `check` beside the watch waits for one round at most")
+
+    def test_run_gives_the_lock_back_before_the_program_starts(self):
+        seen = []
+
+        def popen(argv, *rest, **named):
+            seen.append((Path(argv[0]).name, self.free()))
+            raise OSError(errno.ENOENT, "not started in this test")
+
+        with mock.patch.object(cargo_rattle.subprocess, "Popen", popen):
+            status, _, err = self.run_in(self.folder, "run", "--compiler", str(self.compiler))
+        self.assertIn(("rattle", False), seen, err)  # the build itself holds it while the compiler runs
+        self.assertEqual([at for at in seen if at[0] == "hello"], [("hello", True)], err)  # a server would hold back every build
+
+    def test_clean_waits_for_a_build_and_keeps_the_lock_file_for_the_command_that_waits_next(self):
+        self.assertEqual(self.check()[0], 0)
+        self.hold(0.5)
+        status, _, err = self.run_in(self.folder, "clean")
+        self.assertEqual(status, 0, err)
+        self.assertIn(cargo_rattle.BUILD_LOCK_WAIT, err)
+        self.assertEqual(sorted(p.name for p in (self.folder / "target").iterdir()), ["build.lock"])
+
+    def test_clean_of_a_folder_with_no_lock_file_removes_all_of_it(self):
+        write(self.folder / "target/debug/.fingerprint/x", "1")
+        status, _, err = self.run_in(self.folder, "clean")
+        self.assertEqual(status, 0, err)
+        self.assertFalse((self.folder / "target").exists())
+
+    def test_the_lock_for_an_unpacking_only_is_given_back_after_it_and_one_held_before_is_kept(self):
+        target = self.folder / "target"
+        with cargo_rattle.build_lock_for(target):  # `prove` and `strength`, whose own lock is prove.lock
+            self.assertFalse(self.free())
+        self.assertTrue(self.free())
+        cargo_rattle.hold_build_lock(target)  # a build, which unpacks and goes on
+        self.addCleanup(cargo_rattle.release_build_lock)
+        with cargo_rattle.build_lock_for(target):
+            pass
+        self.assertFalse(self.free())
+
+    def test_a_watch_round_says_that_it_waits_on_the_screen_and_not_among_what_the_compiler_said(self):
+        (self.folder / "target").mkdir(exist_ok=True)
+        self.hold()
+        with _cwd(self.folder), mock.patch("sys.stderr", new_callable=io.StringIO) as screen:
+            result = cargo_rattle.check_once(self.ns(), "watch")
+        self.assertTrue(result.ok, result.problem)
+        self.assertIn(cargo_rattle.BUILD_LOCK_WAIT, screen.getvalue())
+        self.assertFalse(any("waiting" in str(block) for block in result.blocks))
+
+    def test_clean_locks_a_lock_file_that_is_only_to_be_read(self):
+        self.assertEqual(self.check()[0], 0)
+        lock = self.folder / "target/build.lock"
+        os.chmod(lock, 0o444)
+        self.addCleanup(lambda: lock.exists() and os.chmod(lock, 0o644))
+        status, _, err = self.run_in(self.folder, "clean")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(sorted(p.name for p in (self.folder / "target").iterdir()), ["build.lock"])
+
+    def test_a_file_system_whose_numbers_never_match_keeps_the_lock_that_it_holds(self):
+        with mock.patch.object(cargo_rattle, "_still_named", return_value=False):
+            status, _, err = self.check()
+        self.assertEqual(status, 0, err)  # as `prove` goes on with its second lock, a build goes on with this one
+
+    def test_bench_takes_the_lock_of_the_folder_that_it_builds_into(self):
+        taken = []
+        with mock.patch.object(cargo_rattle, "hold_build_lock", side_effect=lambda target, make=True: taken.append(target)):
+            write(self.folder / "benches/b.rt", "fn main() {}\n")
+            self.run_in(self.folder, "bench", "--compiler", str(self.compiler))
+        self.assertIn(self.folder / "target", [Path(t) for t in taken])
+
+    def test_a_command_that_a_test_starts_does_not_wait_for_the_lock_that_the_test_holds(self):
+        self.hold()  # as `cargo rattle test` holds it while its programs run
+        above = os.path.realpath(self.folder / "target")
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: above}):
+            status, _, err = self.check()  # what a test of a command line program may run on its own package
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("waiting", err)
+
+    def test_a_lock_held_above_for_another_folder_is_waited_for_as_usual(self):
+        self.hold()
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: str(self.tmp / "another")}):
+            status, _, err = self.check()
+        self.assertEqual(status, 0, err)
+        self.assertIn(cargo_rattle.BUILD_LOCK_WAIT, err)
+
+    def test_the_programs_that_a_command_starts_while_it_holds_the_lock_are_told_the_folder(self):
+        target = self.folder / "target"
+        with mock.patch.dict(os.environ):
+            os.environ.pop(cargo_rattle.LOCKED_ABOVE, None)
+            cargo_rattle.hold_build_lock(target)
+            self.addCleanup(cargo_rattle.release_build_lock)
+            self.assertEqual(os.environ.get(cargo_rattle.LOCKED_ABOVE), os.path.realpath(target))
+            cargo_rattle.release_build_lock()  # as `run` does before its program starts
+            self.assertNotIn(cargo_rattle.LOCKED_ABOVE, os.environ)
+
+    def test_build_lock_is_one_of_the_files_of_a_target_folder_that_a_person_named(self):
+        mine = self.tmp / "mine"
+        write(mine / "build.lock", "")
+        write(mine / "debug/.fingerprint/x", "1")
+        status, _, err = self.run_in(self.folder, "clean", "--target-dir", str(mine))
+        self.assertEqual(status, 0, err)  # not refused as a folder of somebody else's
+        self.assertEqual(sorted(p.name for p in mine.iterdir()), ["build.lock"])
+
+
+class ErrorsOption(Case):
+    """`watch --errors N` (#1430): a whole number of 1 or more, refused as `--jobs` is; no value is changed without a word."""
+
+    def test_errors_below_one_or_not_a_number_is_a_usage_error(self):
+        for number in ("0", "-1", "abc"):
+            with self.subTest(number=number):
+                code, _, err = self.run_in(self.folder, "watch", "--errors", number, "--compiler", str(self.compiler))
+                self.assertEqual(code, 2, err)
+                self.assertIn("argument --errors: has to be a whole number of 1 or more", err)
+
+    def test_errors_of_one_shows_one(self):
+        self.assertEqual(cargo_rattle.Watch(self.ns(errors=1), io.StringIO()).most_errors, 1)
+        self.assertEqual(cargo_rattle.Watch(self.ns(errors=None), io.StringIO()).most_errors, cargo_rattle._WATCH_ERRORS)
 
 
 class ScreenTests(Case):

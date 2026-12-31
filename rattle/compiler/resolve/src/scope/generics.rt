@@ -99,7 +99,8 @@ impl<'a> Scope<'a> {
                 GenericArgument::Literal(value) | GenericArgument::Const(value) => {
                     return Err((value.span(), Error::ExpectedType));
                 }
-                GenericArgument::AssociatedType { name, .. } => {
+                GenericArgument::AssociatedType { name, .. }
+                | GenericArgument::AssociatedConst { name, .. } => {
                     return Err((name.span(), Error::ExpectedType));
                 }
                 GenericArgument::GenericAssociatedType { left, .. }

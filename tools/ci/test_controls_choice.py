@@ -3,6 +3,8 @@
 """A word on the command line of controls.py that picks no row is an error, never "0 of 0 caught"."""
 import contextlib
 import io
+import os
+import subprocess
 import unittest
 from unittest import mock
 
@@ -47,6 +49,19 @@ class Choice(unittest.TestCase):
             self.assertEqual(controls.verdict(want, set(), {"test_a"}, {}, platform)[0], "missed")
         # and where only one of two wanted tests was skipped, the other one ran and caught nothing
         self.assertEqual(controls.verdict({"test_a", "test_b"}, set(), set(), skipped, "darwin")[0], "missed")
+
+    def test_each_control_has_a_folder_for_temporary_files_of_its_own(self):
+        given = []
+
+        def ran(command, **how):
+            given.append(how["env"].get("TMPDIR"))
+            self.assertTrue(os.path.isdir(given[-1] or os.curdir))
+            return subprocess.CompletedProcess(command, 0, "", "")
+        row = ("tools/ci/plan.py", "FAST_SECONDS = 240", "FAST_SECONDS = 241", "test_plan", "test_x")
+        with mock.patch.object(controls, "COPY", ["tools/ci/plan.py"]), mock.patch.object(controls.subprocess, "run", ran):
+            controls.run(row)
+            controls.run(row)
+        self.assertEqual(len(set(given)), 2, given)
 
 
 if __name__ == "__main__":

@@ -246,7 +246,9 @@ impl<'a> Scope<'a> {
                 TypeKind::Inferred => self.unknown(types, ty.span()),
                 _ => Err((ty.span(), Error::ExpectedNumber)),
             },
-            GenericArgument::Lifetime(name) | GenericArgument::AssociatedType { name, .. } => Err((
+            GenericArgument::Lifetime(name)
+            | GenericArgument::AssociatedType { name, .. }
+            | GenericArgument::AssociatedConst { name, .. } => Err((
                 name.span(),
                 Error::ExpectedNumber,
             )),

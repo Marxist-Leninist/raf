@@ -2,6 +2,7 @@
 //! make, checked here until they are contracts.
 
 mod a11y;
+mod command;
 mod css_module;
 mod editor;
 mod format;

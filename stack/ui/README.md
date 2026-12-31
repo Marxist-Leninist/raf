@@ -16,7 +16,7 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | `src/i18n/choose.rs` | The catalog's locale for a user's list of languages |
 | `src/format.rs` | Formatter: lays out every `markup!` in a Rust file, leaving what it cannot read as written |
 | `src/lint.rs` | Hook rules and server-only references: reports unsafe hook calls and calls to server-marked functions from unmarked callers |
-| `src/main.rs` | The `ui` command: HTML to `markup!` (default), `ui fmt` (format a Rust file) and `ui lint FILE...` (hook and server-only rules) |
+| `src/main.rs`, `src/command.rs` | The `ui` command: HTML to `markup!` (default), `ui fmt` (format a Rust file) and `ui lint FILE...` (hook and server-only rules); `ui --help` lists its forms. HTML and `ui fmt` read standard input only, and a file name after them is refused |
 | `editor/` | Editor extension: `ui fmt` and HTML to `markup!` as commands |
 | `src/a11y.rs` | Accessible output: the accessibility tree (roles, names, states), keyboard focus order and a check for unnamed controls |
 | `src/tests.rs` | The properties below, checked on thousands of generated trees |

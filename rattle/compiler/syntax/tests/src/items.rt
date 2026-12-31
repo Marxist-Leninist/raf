@@ -3,7 +3,8 @@
 
 use crate::show::{Parts, show, text_at};
 use syntax::{
-    Error, Feature, File, Function, Item, ItemKind, List, Parameter, TokenKind, TypeKind,
+    AnyNode, Error, Feature, File, Form, Function, Item, ItemKind, List, Parameter, TokenKind,
+    TypeKind,
 };
 
 fn function_parts(function: Function<'_>) -> Parts {
@@ -743,6 +744,61 @@ fn a_body_has_no_braces_in_comments_or_raw_strings() {
             );
         }
     }
+}
+
+/// The associated-constant argument of a tree, if it has one.
+fn associated_const(node: AnyNode<'_>) -> Option<AnyNode<'_>> {
+    if node.form() == Form::AssociatedConst {
+        return Some(node);
+    }
+    let children = node.children();
+    for index in 0..children.len() {
+        if let Some(found) = associated_const(children.element(index)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn shown_arg(text: &str, node: AnyNode<'_>) -> String {
+    assert!(node.form() == Form::AssociatedConst);
+    let children = node.children();
+    assert_eq!(children.len(), 2);
+    show(
+        text,
+        (
+            "AssociatedConst",
+            [
+                Some(children.element(0).span()),
+                Some(children.element(1).span()),
+                None,
+            ],
+        ),
+    )
+}
+
+/// The parser takes `Name = <const>` as a generic argument, as in `Tr<N = 3>`, and keeps the
+/// name. Rust holds the form unstable (E0658); the resolver refuses it (tests/errors).
+#[test]
+fn an_associated_constant_is_a_generic_argument() {
+    for (text, expected) in [
+        ("type A = Tr<N = 3>;", "AssociatedConst [N] [3]"),
+        (
+            "fn f<T: Tr<N = { 1 + 2 }>>() {}",
+            "AssociatedConst [N] [{ 1 + 2 }]",
+        ),
+    ] {
+        let file = syntax::parse_file(text);
+        assert!(file.errors().is_empty(), "{text}");
+        let node = associated_const(file.root()).expect("the argument is there");
+        assert_eq!(shown_arg(text, node), expected);
+    }
+
+    // A turbofish stands in a body, which the file leaves as text; the body parses apart.
+    let text = "{ g::<N = 3>(); }";
+    let body = syntax::parse_body(text).expect("the body parses");
+    let node = associated_const(body.root()).expect("the argument is there");
+    assert_eq!(shown_arg(text, node), "AssociatedConst [N] [3]");
 }
 
 /// It times out if each clause scans the rest of its line.

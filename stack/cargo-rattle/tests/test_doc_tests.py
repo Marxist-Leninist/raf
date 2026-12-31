@@ -13,7 +13,9 @@ compiler package (the folder with `rattle` and `std/`, see stack/rattle.sh).
 Run: python3 -m unittest discover -s tests -v
 """
 
+import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -23,6 +25,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_cargo_rattle import _cwd, cargo_rattle, run_cargo_rattle
+from test_vendor import make_archive
 
 
 def examples(source):
@@ -418,6 +421,55 @@ class Running(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no compiler to run them", err)
         self.assertNotIn("passed", out)
+
+    def with_an_archive(self, url=None):
+        """The package needs `tally`, an archive that has to be fetched, and has a feature `round`."""
+        self.lib(("", "assert!(true);"))
+        archive, digest = make_archive(self.package.parent, "tally", "0.1.0")
+        manifest = json.loads(MANIFEST)
+        manifest["crates"]["tiny"]["deps"].append("tally")
+        manifest["features"] = {"round": []}
+        manifest["packages"] = {"tally": {"version": "0.1.0", "url": url or archive.as_uri(), "sha256": digest}}
+        write(self.package, {"Rattle.json": json.dumps(manifest)})
+
+    def test_a_downloaded_package_goes_into_the_target_folder_that_was_named(self):
+        self.with_an_archive()
+        elsewhere = self.package.parent / "elsewhere"
+        elsewhere.mkdir()
+        (self.package / "target").symlink_to(elsewhere)
+        code, out, err = self.run_doc("--target-dir", "mine")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("1 passed", out)
+        with _cwd(self.package.parent):  # and from another folder
+            code, out, err = run_cargo_rattle("test", "--doc", "--compiler", str(self.compiler), "--manifest-path",
+                                              "tiny/Rattle.json", "--target-dir", "tiny/mine")
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue((self.package / "mine/packages/tally-0.1.0/Rattle.json").is_file())
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        code, _, err = self.run_doc()  # a link that nobody named is refused as before
+        self.assertEqual(code, 1)
+        self.assertIn("target is a link", err)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_the_other_options_reach_a_package_with_packages_too(self):
+        self.with_an_archive()
+        for words, told in ((), True), (("--quiet",), False):
+            code, out, err = self.run_doc(*words)
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual("Downloading tally" in err, told, words)
+            shutil.rmtree(self.package / "target")
+        self.assertNotIn("--feature", Path(str(self.log) + ".args").read_text())
+        for words in (("--features", "round"), ("--all-features",)):
+            self.assertEqual(self.run_doc(*words)[0], 0)
+            self.assertIn("--feature tiny/round", Path(str(self.log) + ".args").read_text().splitlines()[-1], words)
+        with _cwd(self.package):
+            self.assertEqual(run_cargo_rattle("lock")[0], 0)
+        self.assertEqual(self.run_doc("--locked", "--jobs", "1")[0], 0)
+        self.with_an_archive("https://example.invalid/tally.zip")
+        shutil.rmtree(self.package / "target")
+        code, _, err = self.run_doc("--offline")
+        self.assertEqual(code, 1)
+        self.assertIn("its archive is not here and --offline allows no download", err)
 
     def test_a_folder_that_is_not_a_compiler_is_refused(self):
         self.lib(("", "assert!(true);"))

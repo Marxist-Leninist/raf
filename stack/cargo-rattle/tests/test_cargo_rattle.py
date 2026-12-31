@@ -515,7 +515,7 @@ class OsErrorTests(unittest.TestCase):
 
     def test_another_os_error_keeps_its_traceback(self):
         with self.assertRaises(OSError):
-            self.run_failing("cmd_new", OSError(errno.ENOSPC, "No space left on device", "x"))
+            self.run_failing("cmd_new", OSError(errno.EIO, "Input/output error", "x"))
 
 
 if __name__ == "__main__":

@@ -1197,6 +1197,8 @@ class StatusTests(ProveBase):
               "where", "b", ">=", "a", "+", "1"], "impl-Has-for-Two"),
             (["impl", "<", "level", "l", ",", "T", ">", "Owns", "for", "Owner", "<", "T", ">", "logic", "l"],
              "impl-Owns-for-Owner-T"),
+            (["impl", "<", "level", "r#type", ">", "Tr", "<", "r#type", ">", "for", "Cell"], "impl-Tr-for-Cell"),
+            (["impl", "<", "T", ">", "Owns", "<", "T", ">", "logic", "r#type"], "impl-Owns-T"),
             (["impl", "<", "'", "a", ",", "level", "m", ",", "T", ">", "Drop", "<", "m", ">", "for",
               "MutSlice", "<", "'", "a", ",", "T", ">"], "impl-Drop-for-MutSlice-a-T"),
             (["impl", "!", "Send", "for", "Cell"], "impl-Send-for-Cell"),

@@ -90,12 +90,19 @@ pub fn diagnostic(path: &str, source: &SourceFile, span: Span, message: &str) ->
 /// The length of the attributes that the text starts with, up to the next token.
 pub fn attributes_len(text: &[u8]) -> usize {
     let (mut len, mut depth) = (0usize, 0usize);
-    while let Some(rest) = text.get(len..)
-        && (depth > 0 || rest.starts_with(b"#["))
-    {
-        let (kind, size) = match depth {
-            0 => (TokenKind::OpenBracket, "#[".len()),
-            _ => syntax::first_token(rest),
+    while let Some(rest) = text.get(len..) {
+        let (kind, size) = if depth == 0 {
+            if !rest.starts_with(b"#") {
+                break;
+            }
+            // `#` and `[` are separate tokens. A comment between them may itself contain brackets.
+            let (start, Some((TokenKind::OpenBracket, size))) = syntax::kind_after(text, len.saturating_add(1)) else {
+                break;
+            };
+            len = start;
+            (TokenKind::OpenBracket, size)
+        } else {
+            syntax::first_token(rest)
         };
         match kind {
             TokenKind::OpenBracket => depth = depth.saturating_add(1),
@@ -103,8 +110,8 @@ pub fn attributes_len(text: &[u8]) -> usize {
             TokenKind::End => return 0,
             _ => {}
         }
-        let trivia = syntax::trivia_len(rest.get(size..).unwrap_or(&[]));
-        len = len.saturating_add(size).saturating_add(trivia);
+        len = len.saturating_add(size);
+        len = len.saturating_add(syntax::trivia_len(text.get(len..).unwrap_or(&[])));
     }
     len
 }

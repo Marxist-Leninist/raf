@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 
 import given as compilers
-from antt import ImageStep, ProgramStep
+from antt import CargoStep, ImageStep, ProgramStep
 from crates import (GENERATED, LEVELS, LIBRARY, LISTINGS, LOGIC_HASHES, PROFILE, RATTLE, SOURCE_HASH, STD, WITHOUT_PROVER, Computed, Crates, Failed,
                     GenerateStep, Of, Plan, SourceHashStep, environment, folder_of, name_of)
 from sources import Changed, Reader, Sources
@@ -109,11 +109,28 @@ class Runner:
 
     def _one(self, step):
         key = step.key()
-        step.results = self.store.find(key)
-        if step.results:
-            self.kept += 1
-            self.reused.append(step)
+        if self._reuse(step, key):
             return
+        if not isinstance(step, CargoStep):
+            self._build(step, key)
+            return
+
+        # Another checkout may have finished this same build since the miss. Keep the lock through
+        # Store.put: the next builder must see the result before it decides whether to start Cargo.
+        with step.locked():
+            step.sources.check()
+            if not self._reuse(step, key):
+                self._build(step, key)
+
+    def _reuse(self, step, key):
+        step.results = self.store.find(key)
+        if not step.results:
+            return False
+        self.kept += 1
+        self.reused.append(step)
+        return True
+
+    def _build(self, step, key):
         scratch, start = self.store.scratch(), time.monotonic()
         try:
             written = step.run(scratch)

@@ -122,7 +122,12 @@ unfoldable pub generic_argument : Rule
 generic_argument =
     at Lifetime or at_literal ⇒ keep
     ∣ at Minus ⇒ node Form.ConstArgument (node Form.Unary (keep >> token Number))
-    ∣ at Identifier and second_is Eq ⇒ node Form.AssociatedType (keep >> skip >> ty)
+    ∣ at Identifier and second_is Eq ⇒ marked
+      (λ start.
+        keep >> skip
+        >> (at_literal ⇒ keep >> close start Form.AssociatedConst
+            ∣ at_block or at OpenBlockLike ⇒ block_like >> close start Form.AssociatedConst
+            ∣ ty >> close start Form.AssociatedType))
     ∣ at_block or at OpenBlockLike ⇒ node Form.ConstArgument block_like
     ∣ at OpenExpression ⇒ node Form.ConstArgument (skip >> expression >> expect CloseFragment)
     ∣ marked λ start. ty >> after_type_argument start

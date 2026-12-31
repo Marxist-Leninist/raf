@@ -60,6 +60,7 @@ pub data Ast : Sort → Type 0 where
   lifetime_argument literal_argument : Text → Ast argument
   const_argument : Ast expr → Ast argument
   associated_type : (name : Text) (ty : Ast type) → Ast argument
+  associated_const : (name : Text) (value : Ast expr) → Ast argument
   generic_associated_type : (left ty : Ast type) → Ast argument
   associated_bound : (left : Ast type) (bounds : Ast (many bound)) → Ast argument
   -- type

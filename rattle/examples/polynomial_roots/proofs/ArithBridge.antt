@@ -1,0 +1,48 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The two lemmas the default tactic uses for `src/solver.rt`.
+
+use Rattle.poly_roots.specs.Arith as A
+from Rattle.poly_roots.crate.proofs.RatArith use q_eq_of_eqb
+from Rattle.poly_roots.crate.proofs.PolyArith use gauss_add_zero_r, gauss_mul_zero_r, gauss_one_ne_zero
+from native.Bool use eqb
+from native.List use get_or, length
+use native.Rat as Q
+from native.Rat use ℚ
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, ap₂, subst, sym, refl, ◌≡◌, ◌∙◌
+from Prim.Native.Nat use ℕ
+
+-- Zero-exclusion + box-containment implies non-zero evaluation.
+pub box_zero_free_of_excl :
+    (r0 r1 i0 i1 : ℚ) (w : A.Gauss)
+    → A.box_contains r0 r1 i0 i1 w
+    → A.box_excludes_zero_pred r0 r1 i0 i1
+    → w ≡ A.gauss_zero → ⊥
+box_zero_free_of_excl r0 r1 i0 i1 w hin hexcl heq =
+    hexcl (subst (λ g. A.box_contains r0 r1 i0 i1 g) heq hin)
+
+-- If `Poly::is_one` returns true, the polynomial evaluates to `gauss_one != gauss_zero` everywhere.
+pub gauss_eq_of_eqb_aux :
+    (a b : A.Gauss) (b1 b2 : Bool)
+    → Q.eqb a.re b.re ≡ b1 → Q.eqb a.im b.im ≡ b2
+    → A.gauss_eqb a b ≡ true → a ≡ b
+gauss_eq_of_eqb_aux a b true true e1 e2 _ =
+    ap₂ A.mk_gauss (q_eq_of_eqb a.re b.re e1) (q_eq_of_eqb a.im b.im e2)
+gauss_eq_of_eqb_aux a b c1 c2 e1 e2 h =
+    absurd (grind only (e1, e2, h))
+
+pub poly_is_one_eval_ne_zero :
+    (cs : List A.Gauss) (z : A.Gauss)
+    → cond (eqb (length cs) 1) (A.gauss_eqb (get_or cs 0 A.gauss_zero) A.gauss_one) false ≡ true
+    → A.poly_eval cs z ≡ A.gauss_zero → ⊥
+poly_is_one_eval_ne_zero [] z h _ = absurd (grind only (h))
+poly_is_one_eval_ne_zero (c ∷ []) z h hz =
+    let hc : c ≡ A.gauss_one =
+        gauss_eq_of_eqb_aux c A.gauss_one (Q.eqb c.re Q.𝟙) (Q.eqb c.im Q.𝟘) refl refl h in
+    let hev : A.poly_eval (c ∷ []) z ≡ A.gauss_one =
+        ap (A.gauss_add c) (gauss_mul_zero_r z) ∙ gauss_add_zero_r c ∙ hc in
+    gauss_one_ne_zero (sym hev ∙ hz)
+poly_is_one_eval_ne_zero (c ∷ d ∷ rest) z h _ = absurd (grind only (h))

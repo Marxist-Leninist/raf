@@ -373,7 +373,7 @@ CONTROLS = [
     (CI + "antt_long.py", "            bad += 1\n", "",
      "test_antt_long", "test_one_failure_fails_the_part_and_the_rest_still_runs"),
     # The report of the night does not wait for the planted bugs.
-    (".github/workflows/nightly.yml", "proofs, stack-plan, stack-controls, lean]", "proofs, lean]",
+    (".github/workflows/nightly.yml", "proofs, stack-plan, stack-controls, lean, durations]", "proofs, lean, durations]",
      "test_stack_scope", "test_a_red_part_makes_the_night_red"),
     # A folder becomes quiet by itself, without being named in QUIET.
     (CI + "stack_scope.py", "parts[1] not in QUIET or ", "",
@@ -617,6 +617,54 @@ CONTROLS = [
      "test_bazel_select", "test_the_command_exits_with_1_and_names_the_label"),
     (CI + "bazel_timings.json", "weights for balancing the shards, not wall time", "times of the shards",
      "test_bazel_select", "test_the_file_says_that_its_times_are_weights_and_not_wall_time"),
+    # --- durations.py: only the marked line is a shard's time, only a green job is an observation, and a shard that
+    # holds one verdict of its own (its own limit of 300 minutes) is not a measurement of what a target costs.
+    (CI + "durations.py", 'TIMING = re.compile(r"rattle-ci-timing (\\{.*\\})", re.M)',
+     'TIMING = re.compile(r"(\\{.*\\})", re.M)',
+     "test_durations", "test_an_unmarked_brace_and_a_json_cut_short_are_no_observation"),
+    (CI + "durations.py", 'if not name or job.get("conclusion") != "success":', 'if not name:',
+     "test_durations", ("test_a_job_that_did_not_finish_green_gives_no_observation",
+                        "test_the_second_page_of_a_job_list_is_read_too")),
+    (CI + "durations.py", ">= HEAVY_LIMIT", "> 10 ** 9",
+     "test_durations", "test_the_default_is_the_median_of_whole_shards_and_a_verdict_shard_is_not_counted"),
+    (CI + "durations.py", "if seen >= MIN_OBS and secs >= MIN_OWN_SECONDS}", "if seen >= 0 and secs >= 0}",
+     "test_durations", "test_a_test_needs_two_runs_and_twenty_seconds_to_get_a_time_of_its_own"),
+    (CI + "durations.py", "weights for balancing the shards, not wall time", "times of the shards",
+     "test_durations", "test_the_proposed_file_says_that_its_times_are_weights_and_not_wall_time"),
+    (CI + "durations.py", "value, at = decoder.raw_decode(text, at)",
+     "value, at = decoder.raw_decode(text, at)\n        at = len(text)",
+     "test_durations", "test_the_second_page_of_a_job_list_is_read_too"),
+     # The shape of the marked line: a number as a string, a bool or a target that is no Bazel label is no
+     # observation, and taking it would end in a TypeError where the numbers are used.
+    (CI + "durations.py", "if isinstance(data, dict) and NEEDED_KEYS <= set(data) and is_a_shard(data):",
+     "if isinstance(data, dict) and NEEDED_KEYS <= set(data):",
+     "test_durations", "test_a_marked_line_that_is_not_of_the_shape_of_run_is_no_observation"),
+     # The job name is matched at its start: `antt tests, shard 2 of 10` is no shard of the Rattle runs.
+    (CI + "durations.py", 'name = SHARD_JOB.match(job.get("name") or "")',
+     'name = SHARD_JOB.search(job.get("name") or "")',
+     "test_durations", "test_the_anchor_keeps_other_shard_jobs_out_and_the_libraries_shards_are_marked"),
+     # The budget of logs holds inside a run, not only between runs.
+    (CI + "durations.py", "if asked >= budget:", "if asked >= 10 ** 9:",
+     "test_durations", "test_the_budget_stops_the_logs_inside_a_run_too"),
+     # A slow test is counted once, in its own time, and not again in the seconds of its shard.
+    (CI + "durations.py", 'values.append((s["real"] - gone) / len(rest))', 'values.append(s["real"] / len(rest))',
+     "test_durations", "test_a_slow_test_is_not_counted_twice_in_the_default_and_its_own_time"),
+     # The shards that took the libraries from the cache give no value: core and std were proved by another job.
+    (CI + "durations.py", 'if s.get("kind") != kind or s.get("libraries") or (s.get("limit") and s["limit"] >= HEAVY_LIMIT):',
+     'if s.get("kind") != kind or (s.get("limit") and s["limit"] >= HEAVY_LIMIT):',
+     "test_durations", "test_a_shard_that_took_the_libraries_from_the_cache_gives_no_value"),
+     # Newer `gh` gives no log at all without the flag that lets escape sequences through.
+    (CI + "durations.py", '"--allow-escape-sequences", ', "",
+     "test_durations", "test_the_logs_are_asked_with_the_flag_that_lets_escape_sequences_through"),
+     # A window whose every log was refused is a failure, not an empty collection.
+    (CI + "durations.py", 'if doc["logs_read"] and doc["refused_logs"] == doc["logs_read"]:', "if False:",
+     "test_durations", "test_the_window_that_refused_every_log_fails_and_says_why"),
+    # bazel_select.py leaves the marked line and measures the real time: both are the contract with durations.py.
+    (CI + "bazel_select.py", 'TIMING_PREFIX = "rattle-ci-timing "', 'TIMING_PREFIX = "rattle-ci-"',
+     "test_bazel_select", "test_every_shard_run_leaves_a_timing_line_with_its_numbers"),
+    (CI + "bazel_select.py", "real = max(int(now() - t0), 1)", "real = 42",
+     "test_bazel_select", ("test_every_shard_run_leaves_a_timing_line_with_its_numbers",
+                           "test_the_step_summary_says_the_expected_time_against_the_time_on_the_machine")),
     # A missing lock file stops every query.
     (CI + "bazel_select.py", '"--lockfile_mode=error" if (Path(cwd) / "MODULE.bazel.lock").is_file() else "--lockfile_mode=update"', '"--lockfile_mode=error"',
      "test_bazel_select", "test_a_workspace_without_a_lock_file_updates_it_instead_of_stopping"),
@@ -1432,7 +1480,7 @@ CONTROLS = [
      'test_doctor', 'test_a_windows_package_without_a_kit_skips'),
     # --- stack/cargo-rattle: `cargo rattle check` and `cargo rattle watch`
     ('stack/cargo-rattle/cargo-rattle', '        if mode == "check":\n            print(not_checked_note(), file=sys.stderr)\n        sys.exit(FAILED)', '        sys.exit(FAILED)',
-     'test_check_watch', 'test_a_failed_check_ends_with_that_line_too_and_exits_101'),
+     'test_check_watch', ('test_a_failed_check_ends_with_that_line_too_and_exits_101', 'test_a_program_without_a_main_is_refused_as_build_says_it_and_exits_101')),
     ('stack/cargo-rattle/cargo-rattle', '"verdict": res.verdict, "proved": False,', '"verdict": res.verdict, "proved": res.ok,',
      'test_check_watch', ('test_json_of_a_good_package_is_only_the_end', 'test_json_has_the_lines_of_a_check_for_each_cycle_and_a_last_line')),
     ('stack/cargo-rattle/cargo-rattle', ' or (x[3] is not None and y[3] is not None and x[3] != y[3])', '',
@@ -2191,7 +2239,8 @@ CONTROLS = [
      "test_prove_alone", ("test_a_library_beside_a_proved_program_that_does_not_use_it_is_named", "test_the_last_line_of_the_json_names_them",
                           "test_the_last_line_keeps_the_three_kinds_of_less_apart")),
     # --- prove waits for ever for the reader of a pipe that lies in the place of its lock file
-    ("stack/cargo-rattle/cargo-rattle", "\n                                 | getattr(os, \"O_NONBLOCK\", 0), 0o644)", ", 0o644)",
+    ("stack/cargo-rattle/cargo-rattle", "\n                         | getattr(os, \"O_NONBLOCK\", 0) | getattr(os, \"O_BINARY\", 0), 0o644)",
+     "\n                         | getattr(os, \"O_BINARY\", 0), 0o644)",
      "test_prove_lock_pipe", "test_prove_does_not_wait_for_a_pipe_in_the_place_of_its_lock"),
     # --- the toolchain that a project names becomes the default of every other
     ("stack/cargo-rattle/cargo-rattle", "may_be_default=args.name is not None and not args.no_default)", "may_be_default=not args.no_default)",
@@ -2254,7 +2303,7 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", "self.exe, self.std = Path(os.path.abspath(exe)), Path(os.path.abspath(std))", "self.exe, self.std = Path(exe), Path(std)",
      'test_compiler_path', ('test_a_relative_compiler_option_is_the_file_that_was_named', 'test_a_relative_rattle_compiler_is_the_file_that_was_named', 'test_a_relative_rattle_std_is_the_folder_that_was_named')),
     # --- a proof keeps the target folder until its record is written: the lock is the file that has the name, it is looked at again, and `clean` waits for it
-    ("stack/cargo-rattle/cargo-rattle", "        return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)\n", "        return True\n",
+    ("stack/cargo-rattle/cargo-rattle", "    return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)\n", "    return True\n",
      "test_prove_two_runs", ("test_a_run_that_lost_its_folder_to_another_says_no", "test_a_second_run_is_refused_also_once_the_lock_file_is_gone",
       "test_another_project_at_the_same_path_is_not_kept_out", "test_the_first_run_never_says_proved_over_the_program_of_another_text",
       "test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out")),
@@ -2501,6 +2550,9 @@ CONTROLS = [
     ('tools/sync/sync.py', 'tree_of_head, tree, "--"', 'tree_of_head, tree_of_head, "--"', 'test_sync.Shown', 'test_their_change_that_follows_our_move_into_tools_is_listed'),
     ('tools/contracts/library.py', 'len(self.modules) > MOST_MODULES or ', '', 'test_library.Expansion', 'test_modules_that_double_on_each_level_are_refused'),
     ('tools/contracts/library.py', 'if self.chars > MOST_CHARS:', 'if False:', 'test_library.Expansion', 'test_modules_that_double_on_each_level_are_refused'),
+    # --- a --root with no library in it (a typo, or a library that moved) passes --check empty, and --write empties the list
+    ('tools/contracts/library.py', '    if not rows:  # a typo', '    if False:  # a typo', 'test_library',
+     'test_a_root_that_is_not_a_folder_or_has_no_function_is_refused_and_nothing_is_written'),
     # --- the plan and what a run selects
     ('tools/ci/plan.py', '    if graph is None:\n        # Without', '    if False:\n        # Without', 'test_plan.NoGraph', 'test_a_graph_that_cannot_be_read_makes_no_plan'),
     ('tools/ci/stack_scope.py', 'len(node.targets) == 1 and getattr(node.targets[0], "id", None) == "CONTROLS"', 'any(getattr(t, "id", None) == "CONTROLS" for t in node.targets)', 'test_stack_scope.ChainedTargets', 'test_a_second_target_runs_everything'),
@@ -2628,6 +2680,17 @@ CONTROLS = [
     # A fork's own main is taken for the base's, and its red run is called the base's.
     (CI + "red.py", 'return ((run.get("head_repository") or {}).get("full_name")) == gh.repo', "return True",
      "test_red.Elsewhere.test_a_fork_s_own_main_is_not_the_base", "test_a_fork_s_own_main_is_not_the_base"),
+    # A change to a file in which bugs are planted, or to the tests that catch them, does not run the controls.
+    (CI + "plan.py", 'if path in PLANTED or ', 'if ', "test_plan",
+     "test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls"),
+    (CI + "plan.py", ' or name in CATCHING and folder in controls.FOLDERS:', ':', "test_plan",
+     "test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls"),
+    # Any test file with the name of one that catches bugs runs them, wherever it is.
+    (CI + "plan.py", ' and folder in controls.FOLDERS', '', "test_plan",
+     "test_a_change_to_a_file_with_planted_bugs_or_to_their_tests_requires_the_controls"),
+    # The controls run side by side and share one folder for temporary files.
+    (CI + "controls.py", "env=dict(os.environ, " + "TMPDIR=own)", "env=dict(os.environ)", "test_controls_choice",
+     "test_each_control_has_a_folder_for_temporary_files_of_its_own"),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/reference/stage0/stage0.sh", "rattle/reference/antt-project.json", "rattle/reference/stage0/antt-project.json", "tools/fuzz", "tools/cache.py", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "rattle/bootstrap/for-musl.sh", "rattle/bootstrap/release.sh", "rattle/bootstrap/image/Cargo.toml", "rattle/bootstrap/image/main.rs", "rattle/bazel/rust.bzl", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "antt/tools/par-tests", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build", "rattle/compiler/syntax/tests/roundtrip/BUILD.bazel",
@@ -2650,13 +2713,18 @@ def apply(base, rel, old, new):
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+# Where the test modules of the controls are. The last two are for a module that no other folder has, and for bugs in cargo-rattle.
+FOLDERS = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "rattle/bootstrap/release",
+           "tools/ci", "stack/cargo-rattle/tests")
+
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
 SKIPPED = re.compile(r"^(\w+) \(.*\)(?:\n[^\n]*)? \.\.\. skipped (.*)$", re.M)
 
 
 def run(control):
     rel, old, new, module, test = control
-    with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
+    # The tests get a folder for temporary files of their own: a planted bug can remove what another control has in a shared one.
+    with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp, tempfile.TemporaryDirectory(prefix="cc-", ignore_cleanup_errors=True) as own:
         base = pathlib.Path(tmp)
         for item in COPY:
             src = ROOT / item
@@ -2671,17 +2739,17 @@ def run(control):
         (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
         apply(base, rel, old, new)
         named = module.split()[0].split(".")[0]  # `test_x.Class` runs that class of test_x.py alone
-        dirs = (".github/scripts", "tools/packages", "rattle/bazel", "tools/proofs", "stack/deploy/live", "tools/release", "tools/partners", "tools/contracts", "rattle/bootstrap/release")
-        where = next((base / d for d in dirs if (base / d / f"{named}.py").is_file()), base / "tools" / "ci")
+        where = next((base / d for d in FOLDERS[:-2] if (base / d / f"{named}.py").is_file()), base / FOLDERS[-2])
         if rel.startswith("stack/cargo-rattle/"):
-            where = base / "stack" / "cargo-rattle" / "tests"
+            where = base / FOLDERS[-1]
         out = subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *module.split()], cwd=where,
-                             capture_output=True, text=True, timeout=600)
+                             env=dict(os.environ, TMPDIR=own), capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
     errors = {name for what, name in found if what == "ERROR"}
     if out.returncode != 0 and not found:
-        errors = {"(the module did not run: " + (out.stderr.strip().splitlines() or ["?"])[-1] + ")"}
+        last = (out.stderr.strip().splitlines() or ["?"])[-1]
+        errors = {f"(the module did not run to its end, exit status {out.returncode}: {last})"}
     return fails, errors, dict(SKIPPED.findall(out.stderr))
 
 

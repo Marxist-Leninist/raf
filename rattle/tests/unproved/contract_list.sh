@@ -66,6 +66,17 @@ done < <(grep -oP '"kind":"[a-z_]+","name":.*?"inherited":(true|false),"at":\{[^
     sed -E 's/^"kind":"([a-z_]+)".*"file":"([^"]*)".*"byte_start":([0-9]+),"byte_end":([0-9]+)\}$/\1 \2 \3 \4/')
 [[ $count -gt 30 ]] || fail "only $count clauses have a place"
 
+# Changing the spacing of an attribute must not put it in the function's header.
+copy spaced
+cat >> spaced/src/marks.rt <<'END'
+# /* not the bracket: [ */ [inline]
+# // the next attribute
+[total]
+pub fn marked(n: u8) -> u8 { n }
+END
+contracts spaced spaced.jsonl
+grep -F '"header":"pub fn marked(n: u8) -> u8"' spaced.jsonl | grep -qF '"marks":["total"]'
+
 # A body that doesn't type check, a contract that is false and specs that are gone change nothing but places after them.
 copy broken
 rm -r broken/specs

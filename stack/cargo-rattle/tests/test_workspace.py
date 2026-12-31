@@ -340,11 +340,11 @@ class Lock(Case):
 
     def test_a_lock_that_is_not_the_workspaces_is_noticed(self):
         self.two_programs()
-        (self.ws / "Rattle.lock.json").write_text(json.dumps(
-            {"format_version": 1, "requires": {}, "members": [{"path": 3, "requires": {}}],
-             "packages": []}))
-        _, err = self.run_in(self.ws, "lock", "--locked", code=1)
-        self.assertIn("is not a lock file that this command wrote", err)
+        for member in ({"path": 3, "requires": {}}, {"path": "apps/a", "requires": {"core": 5}}):
+            (self.ws / "Rattle.lock.json").write_text(json.dumps(
+                {"format_version": 1, "requires": {}, "members": [member], "packages": []}))
+            _, err = self.run_in(self.ws, "lock", "--locked", code=1)
+            self.assertIn("is not a lock file that this command wrote", err)
 
     def test_a_program_that_is_not_in_a_workspace_keeps_the_old_lock(self):
         prog = self.dir / "alone"

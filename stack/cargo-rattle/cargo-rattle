@@ -72,10 +72,22 @@ does every `cargo-NAME` program, and passes `rattle` as the first argument.
 import sys
 
 if sys.version_info < (3, 11):
-    sys.exit("cargo-rattle: this needs Python 3.11 or later, and this is Python %d.%d.%d (%s). Start it with a newer "
-             "one, as `python3.12 cargo-rattle ...` (`py -3.12 cargo-rattle ...` on Windows), after installing "
-             "one" % (sys.version_info[0], sys.version_info[1], sys.version_info[2],
-                                                    sys.executable or "python"))
+    import shutil, subprocess  # inside the check: nothing but `sys` may be loaded before the version is known
+    found = None
+    for n in range(20, 10, -1):
+        p = shutil.which("python3.%d" % n)
+        try:  # being on the PATH is not enough: a pyenv starter that is not active answers 127
+            if p and subprocess.run([p, "-c", ""], capture_output=True, timeout=5).returncode == 0:
+                found = n
+                break
+        except (OSError, subprocess.SubprocessError):
+            pass
+    sys.exit("cargo-rattle: this needs Python 3.11 or later, and this is Python %d.%d.%d (%s). Start it with %s "
+             "(any Python from 3.11 on works)" % (
+                 sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python",
+                 "`python3.%d cargo-rattle ...`, which is on your PATH" % found if found else
+                 "a newer one, as `python3.11 cargo-rattle ...` (`py -3.11 cargo-rattle ...` on Windows), "
+                 "after installing one"))
 
 import argparse
 import base64
@@ -234,11 +246,14 @@ def refuse_proof_file(where, rel):
         die("the file %s of %s %s, and the compiler cannot take such a file: rename it" % (q(rel), where, why))
 
 
+_ROOM = ".rattle-room-"  # what `write_plain` makes beside a file for a moment, and a `kill` can leave
+
+
 def _skip(path, folder):
     rel = path.relative_to(folder)
     if holds_git(rel):
         return True
-    if path.suffix == ".bzl":
+    if path.suffix == ".bzl" or path.name.startswith(_ROOM):
         return True
     if rel.parts[0] == "target" and len(rel.parts) > 1:
         return True  # what `bench` writes (and, as in `cargo package`, no build output ships)
@@ -301,10 +316,42 @@ def manifest_bytes(path):
     raise ValueError("it is not a plain file of at most %d bytes" % MOST_MANIFEST)
 
 
-def _manifest_json(text):
-    """The JSON of a manifest or a lock, with no path in it that leads to another computer."""
+def duplicate_keys(file):
+    """The keys that the manifest FILE writes twice in one object, each once, in the order they first repeat. The
+    reader takes the last of two equal keys (as Python does), so a package that builds today goes on building; this
+    only says what it did not say. It takes the bytes, as `read_json` does, so that UTF-16 is looked through too. [] if
+    the file cannot be read, and its own reader says why, or if it nests too deeply for this look."""
+    twice, reported = [], set()  # the list for the order, the set so that a key is looked up at once
+
+    def pairs(items):
+        seen = set()
+        for key, _ in items:
+            if key in seen and key not in reported:
+                reported.add(key)
+                twice.append(key)
+            seen.add(key)
+        return dict(items)
     try:
-        data = json.loads(text)
+        _manifest_json(manifest_bytes(file), pairs)
+    except (OSError, ValueError):
+        return []
+    return twice
+
+
+def refuse_key_twice(file):
+    """Stop before the manifest FILE is written again if a key is there twice in one object: what was read has the last
+    of the two only, so the other one would be gone from the file."""
+    twice = duplicate_keys(file)
+    if twice:
+        die("the key %s is there twice in %s: write each key once, then run this again. Nothing was changed"
+            % (q(twice[0]), file))
+
+
+def _manifest_json(text, pairs=None):
+    """The JSON of a manifest or a lock, with no path in it that leads to another computer. PAIRS is the
+    `object_pairs_hook` of the reader, for what is to be noted of each object: the value is the same."""
+    try:
+        data = json.loads(text, object_pairs_hook=pairs)
         refuse_network_paths(data)
         json.dumps(data, ensure_ascii=False).encode("utf-8")
     except RecursionError:
@@ -319,6 +366,10 @@ def explain_os_error(error):
     """Words for an OSError that a person can mend by a folder (one that cannot be written, or whose path is
     too long), or None for any other: that one is a fault of this tool, and keeps its traceback."""
     path = str(error.filename) if error.filename else ""
+    if error.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", None)):
+        path = str(error.filename2 or path)  # a copy names what it reads first
+        return ("cannot write %s: there is no space left on its disk, or for you on it. Make room, and run the command "
+                "again" % (os.path.abspath(path) if path else "a file"))
     try:
         full = os.path.abspath(path) if path else os.getcwd()
     except OSError:
@@ -484,14 +535,67 @@ def read_regular(path, most, follow=False):
 def write_plain(path, data):
     """Write `data` (text or bytes) to `path`, which must be a plain file or not there yet. A folder that
     came with a cloned project can hold a link where a command writes, and the write would then change
-    the file that it leads to, which can be any file of yours."""
+    the file that it leads to, which can be any file of yours.
+
+    A write that fails (a full disk) or is stopped by Ctrl+C leaves the old text or the new one, whole, and no file where
+    there was none. If the old text can't go back (it could not be read, is over MOST_BYTES, or the disk refuses it too),
+    or a new file can't be removed, a note says that the file is not whole. The file is never replaced by another one, so
+    its owner, group, rights, attributes and second names stay."""
     path = Path(path)
+    data = data.encode("utf-8") if type(data) is str else data
     if is_link(path):
         die("%s is a link, so writing it would change the file that it leads to. Remove the link, or run "
             "the command where the file itself is" % path)
     if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
         die("%s is not a plain file, so it is not written" % path)
-    path.write_bytes(data.encode("utf-8") if type(data) is str else data)
+    try:
+        old, new = None, not os.path.lexists(path)
+        if not new:
+            # Another file first: a full disk is found here, while the old text is whole. Its name is known before it is
+            # made, so that Ctrl+C never leaves it. It is for your eyes only, as the old file may be. It says nothing of a
+            # file that is mounted from another disk.
+            room = str(path.with_name(_ROOM + os.urandom(8).hex()))
+            try:
+                with open(room, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
+                    if os.lstat(room).st_dev == os.lstat(path).st_dev:
+                        f.write(data)
+                        f.flush()
+                        os.fsync(f.fileno())
+            except OSError as error:
+                # `open` names the file: it could not be made, which says nothing of the old one. And some disks have no
+                # `fsync`.
+                if error.filename is None and error.errno not in (errno.EINVAL, errno.ENOTSUP):
+                    raise
+            finally:
+                try:  # and no call before this one: Python looks for Ctrl+C at each
+                    os.unlink(room)
+                except OSError:
+                    pass
+            with contextlib.suppress(PermissionError):  # a file that you may write and not read
+                if os.lstat(path).st_size <= MOST_BYTES:  # `pack` can find any file under the name of its archive
+                    old = path.read_bytes()
+        with _not_to_be_stopped(later=True):
+            try:
+                path.write_bytes(data)
+            except BaseException as why:
+                if getattr(why, "filename", None) is None:  # else `open` failed: nothing was written
+                    whole = new or old is not None
+                    try:
+                        if new:
+                            path.unlink(missing_ok=True)
+                        elif whole:
+                            path.write_bytes(old)
+                    except OSError:  # the first error is the one to tell
+                        whole = False
+                    if not whole:
+                        with contextlib.suppress(OSError):  # the messages may go to the same full disk
+                            print("note: %s is not whole: the write stopped in the middle, and %s" % (
+                                path, "the file could not be removed" if new else "what was there before could not be put back"),
+                                file=sys.stderr)
+                raise
+    except OSError as error:
+        error.filename = str(path)  # `write` and `fsync` name none
+        raise
 
 
 _MANIFEST_READS = {}  # {absolute path: SHA-256 of the bytes} of the manifests that a proof's project was made from
@@ -624,7 +728,7 @@ def _packed_bytes(path):
         die("cannot read %s: permission denied. Change its permissions" % os.path.abspath(path))
 
 
-def pack_folder(folder):
+def pack_folder(folder, strict=False):
     """Make NAME-VERSION.zip in the current folder from a package folder.
     Returns (archive path, manifest, whether the manifest was synthesised)."""
     folder = Path(folder or ".")
@@ -642,7 +746,7 @@ def pack_folder(folder):
             "crate, not by its repo" % name)
     # The version is part of the archive's file name, so it is checked before anything is
     # written: a `/` in it would make the name a path. Whether it is three numbers is the
-    # index's rule (`vers-form`), which `publish` reports.
+    # index's rule (`vers-form`), which `publish` reports; `pack` says it itself (`strict`).
     if not re.fullmatch(r"[0-9A-Za-z._+-]+", version):
         die("version %r is not a version: it has to be three numbers, like 0.1.0, and no "
             "slash, space or other character that a file name cannot have" % version)
@@ -650,6 +754,12 @@ def pack_folder(folder):
     if len(top) > MOST_TOP_BYTES:
         die("the name and the version have %d characters together, and an archive's folder has at most %d"
             % (len(top), MOST_TOP_BYTES))
+    if strict and not _VERS.fullmatch(version):  # an archive that `add` would refuse is not made
+        die("version %r is not a version: it has to be three numbers, like 0.1.0" % version)
+    if strict and not synth:  # the index refuses it too: it would read another file than this one
+        twice = duplicate_keys(folder / MANIFEST)
+        if twice:
+            die("the key %s is there twice in %s: write each key once" % (q(twice[0]), MANIFEST))
     out = Path(top + ".zip")
 
     # The bytes of an archive depend on the folder's contents and on nothing else:
@@ -700,22 +810,26 @@ def pack_folder(folder):
                   len(hidden), "" if len(hidden) == 1 else "s", ", ".join(q(rel, 100) for rel in hidden[:5]),
                   ", ..." if len(hidden) > 5 else "", "it" if len(hidden) == 1 else "them"), file=sys.stderr)
 
+    least = sum(path.stat().st_size for _, path in members)
+    if least > MOST_BYTES:  # said before gigabytes are read
+        die("%s would be over %d bytes; a package can have %d" % (out, least, MOST_BYTES))
+
     # The manifest at the root of the one top folder, where the build reads it. All is read before the archive is
     # touched: a file that can't be read leaves an earlier archive as it was.
     contents = ([(MANIFEST, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))]
                 + [(rel, _packed_bytes(path)) for rel, path in members])
-    write_plain(out, b"")  # not through a link that has the archive's name
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_STORED) as z:
         for entry, data in contents:
             info = zipfile.ZipInfo(top + "/" + entry, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_STORED
             info.external_attr = 0o644 << 16
             info.create_system = 3  # Unix, whatever system packs: Windows writes 0 here
             z.writestr(info, data)
-
-    size = out.stat().st_size
+    size = packed.seek(0, 2)
     if size > MOST_BYTES:
-        die("%s is %d bytes; a package can have %d" % (out, size, MOST_BYTES))
+        die("%s would be %d bytes; a package can have %d" % (out, size, MOST_BYTES))
+    write_plain(out, packed.getvalue())  # not through a link that has the archive's name
     return out, manifest, synth
 
 
@@ -734,7 +848,7 @@ def _manifest_that_add_takes(data):
 
 
 def cmd_pack(args):
-    out, manifest, synth = pack_folder(args.folder)
+    out, manifest, synth = pack_folder(args.folder, strict=True)
     size = out.stat().st_size
     digest = sha256_file(out)
     if synth:
@@ -770,6 +884,13 @@ def _program_manifest(given):
     return Path(os.path.relpath(file)) if _same_drive(file) else file
 
 
+def _entry_in_place_of(old, new):
+    """The entry NEW with what OLD, the one of the same package before it, says of features and `optional`: that is the
+    program's choice, and no version or place of the package changes it."""
+    kept = ("optional", "features", "default_features")
+    return {**new, **{key: old[key] for key in kept if key in old}} if type(old) is dict else new
+
+
 def write_program_entry(name, entry):
     """Put `entry` into the `packages` of the program's Rattle.json under `name`, as `add` does."""
     prog = program_folder() / PROGRAM_MANIFEST
@@ -782,7 +903,7 @@ def write_program_entry(name, entry):
         die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
             % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
     old = packages.get(name)
-    packages[name] = entry
+    packages[name] = _entry_in_place_of(old, entry)
     write_plain(prog, manifest_text(prog_manifest, prog))
     return old, prog_manifest["packages"]
 
@@ -840,12 +961,13 @@ def add_from_index(args):
     entry = _record_entry(record, name)
     requires = _record_requires(record, name)
     old, packages = write_program_entry(name, entry)
+    entry = packages[name]
     print("cargo rattle: added %s %s, from the index" % (name, visible(entry["version"])))
     _note_other_crate_names(name, record)
     if type(old) is dict and old != entry:  # an entry of this name is there already
         print("  it replaces %s %s (%s)"
               % (name, visible(old.get("version")), visible(old.get("path") or old.get("url"))))
-        if old.get("version") == entry["version"] and "sha256" in old:
+        if old.get("version") == entry["version"] and "sha256" in old and old["sha256"] != entry["sha256"]:
             # The same version with other bytes: an index must never change a version.
             print("cargo rattle: warning: this index gives %s %s another sha256 than the entry "
                   "that was there (%s, now %s). A version that is in an index never changes, "
@@ -937,9 +1059,7 @@ def add_folder(given, index=None):
         die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
             % (name, clash[0], prog, clash[2]))
     old = program["packages"].get(name)
-    # What the entry says of features and `optional` is the program's choice, and stays.
-    new = {"version": version, "path": path, **{key: old[key] for key in ("optional", "features", "default_features")
-                                                if type(old) is dict and key in old}}
+    new = _entry_in_place_of(old, {"version": version, "path": path})
     needed = _path_packages_needed(folder, manifest, here, set(program["packages"]) | {name, program.get("name")})
     program["packages"][name] = new
     for other, entry in needed:
@@ -1252,8 +1372,7 @@ def cmd_add(args):
     if clash:
         die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
             % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
-    packages[name] = {
-        "version": version, "url": url, "sha256": digest}
+    packages[name] = _entry_in_place_of(packages.get(name), {"version": version, "url": url, "sha256": digest})
     write_plain(prog, manifest_text(prog_manifest, prog))
     print("cargo rattle: added %s %s" % (name, visible(version)))
     print("  sha256: %s" % digest)
@@ -1293,6 +1412,7 @@ def cmd_remove(args):
     that another listed package needs stays, since a build would stop without it, and so does
     one that another member of the workspace needs and does not list: they have one lock."""
     path, ws = _removal_manifest(args)
+    refuse_key_twice(path)  # here already: a name that only the first of the two has would be "no dependency"
     data = _json_object(path)
     packages, requires = data.get("packages", {}), data.get("requires", {})
     for key, value in (("packages", packages), ("requires", requires)):
@@ -1419,7 +1539,8 @@ def cmd_proof_status(args):
 # package's own manifest, inside its archive, says which packages it `requires`.
 # Nothing is downloaded. A dependency's own manifest is read only when it is
 # already on this machine: a `path` folder, a `file:///` archive, or an archive
-# named NAME-VERSION.zip in the folder given by --archives. An archive is used
+# named NAME-VERSION.zip in the folder given by --archives or in the `target/packages`
+# where a build of the program put it. An archive is used
 # only when its sha256 is the one that the entry names. Otherwise the package
 # is listed from the program's entry alone, and its status says why.
 
@@ -1485,13 +1606,13 @@ def _package_info(manifest, where):
             "rattle": manifest.get("rattle"), "requires": requires}
 
 
-def _archive_manifest(path, sha256):
-    """(manifest, status, note) of a local archive whose hash has to be SHA256. The names are read as
+def _archive_manifest(path, sha256, data=None):
+    """(manifest, status, note) of a local archive, or of its DATA, whose hash has to be SHA256. The names are read as
     `read_archive` reads them, so that the manifest here is the one that every other reader sees."""
     try:
-        if path.stat().st_size > MOST_BYTES:
+        if data is None and path.stat().st_size > MOST_BYTES:
             return None, "unreadable", "the archive is over %d bytes" % MOST_BYTES
-        data = read_regular(path, MOST_BYTES, follow=True)
+        data = data or read_regular(path, MOST_BYTES, follow=True)
         if data is None:
             return None, "unreadable", "%s is not a plain file that can be read" % path.name
         if hashlib.sha256(data).hexdigest() != sha256:
@@ -1528,7 +1649,25 @@ def _another_version(manifest, name, entry):
         if "path" in entry and manifest.get("name") == name else "")
 
 
-def _load_dependency(name, entry, base, archives, problems):
+def _fetched_archive(builders, name, entry):
+    """(path, bytes) of the archive that ENTRY names, where a build of one of the folders BUILDERS put it, or (None, None).
+    A `target` can come with a cloned project, so it counts only with the right sha256, and no link is followed. The bytes
+    are given with it, since a build that runs now can put the file away and write it again."""
+    spelled = archive_name(name, entry["version"])
+    for folder in builders if spelled is not None else ():
+        packages = Path(folder) / "target" / "packages"
+        try:
+            if is_link(packages.parent) or is_link(packages):
+                continue
+        except PermissionError:  # a `target` that a build of another user, such as root in a container, left
+            continue
+        data = read_regular(packages / spelled, MOST_BYTES)  # and no link either
+        if data is not None and hashlib.sha256(data).hexdigest() == entry["sha256"]:
+            return packages / spelled, data
+    return None, None
+
+
+def _load_dependency(name, entry, base, archives, problems, builders=()):
     """One entry of the program's `packages`, with its own manifest if it is here."""
     if type(entry) is not dict or type(entry.get("version")) is not str:
         die("the entry for %r in `packages` needs a `version` text" % name)
@@ -1558,8 +1697,11 @@ def _load_dependency(name, entry, base, archives, problems):
             candidate = archives / spelled if spelled is not None else None
         else:
             candidate = None
-        if candidate is not None and candidate.is_file():
-            manifest, status, note = _archive_manifest(candidate, entry["sha256"])
+        data = None
+        if not url.startswith("file:///") and (candidate is None or not candidate.is_file()):
+            candidate, data = _fetched_archive(builders, name, entry)
+        if data is not None or candidate is not None and candidate.is_file():
+            manifest, status, note = _archive_manifest(candidate, entry["sha256"], data)
             info.update(status=status, local_path=candidate.resolve().as_posix()
                         if status == "archive" else None, manifest=manifest)
             if note:
@@ -1655,6 +1797,7 @@ _ESCAPED_IN_JSON = re.compile("[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\
 def manifest_text(data, path):
     """The text for the manifest PATH with DATA in it. Letters outside ASCII stay as they are, unless the file has
     none: then what it has are escapes, and those stay. A byte order mark in front is no letter."""
+    refuse_key_twice(path)
     old = read_regular(path, MOST_MANIFEST)
     text = json.dumps(data, indent=2, ensure_ascii=old is not None and old.removeprefix(b"\xef\xbb\xbf").isascii()) + "\n"
     return _ESCAPED_IN_JSON.sub(lambda c: "\\u%04x" % ord(c.group()), text)
@@ -1856,9 +1999,11 @@ def workspace_packages(ws):
             if name not in merged:
                 merged[name], first[name] = entry, member
             elif merged[name] != entry:
-                clashes.append("%s: %s has %s, and %s has %s" % (
-                    name, first[name].label, _describe(merged[name]), member.label,
-                    _describe(entry)))
+                one, two = _describe(merged[name]), _describe(entry)
+                differ = sorted(k for k in {*merged[name], *entry} if merged[name].get(k, ...) != entry.get(k, ...))
+                clashes.append("%s: %s has %s, and %s has %s%s" % (
+                    name, first[name].label, one, member.label, two,
+                    ", but with another %s" % ", ".join("`%s`" % k for k in differ) if one == two else ""))
     if clashes:
         die("the members disagree about %d package(s); a workspace has one version of each, "
             "as a program does:\n%s" % (len(clashes), "\n".join("  " + c for c in clashes)))
@@ -1918,13 +2063,13 @@ def check_standalone_selection(folder, args):
                        q(name) if type(name) is str else "not named"))
 
 
-def _workspace_graph(ws, current, archives):
+def _workspace_graph(ws, current, archives, more=()):
     """What `read_graph` gives for a workspace: the packages of all members as one list,
     and each member's own direct dependencies. `root` is the member that you are in, or,
     at the root of the workspace, all of the members' dependencies together."""
     merged = workspace_packages(ws)
     problems = []
-    loaded = {n: _load_dependency(n, merged[n], ws.root, archives, problems)
+    loaded = {n: _load_dependency(n, merged[n], ws.root, archives, problems, [*(m.folder for m in ws.members), *more])
               for n in sorted(merged)}
     nodes = _nodes(loaded, problems)
     members = []
@@ -1990,13 +2135,13 @@ def _direct_edges(data, package, names, loaded, where):
     die(problem)
 
 
-def read_graph(folder, archives=None):
+def read_graph(folder, archives=None, more=()):
     """The package in FOLDER, and every package of its `packages`, as a dictionary
     that `metadata` prints. Reads only local files. In a workspace, the graph of all of
-    its members (see `_workspace_graph`)."""
+    its members (see `_workspace_graph`). MORE: folders whose `target/packages` can have an archive too."""
     found = locate(folder or ".")
     if found is not None:
-        return _workspace_graph(found[0], found[1], archives)
+        return _workspace_graph(found[0], found[1], archives, more)
     folder = Path(folder or ".")
     data, manifest_path = _read_root_manifest(folder)
     packages = data.get("packages", {})
@@ -2005,7 +2150,7 @@ def read_graph(folder, archives=None):
     own = data.get("name")
     _refuse_one_crate_twice(packages, manifest_path, own if type(own) is str else None)
     problems = []
-    loaded = {n: _load_dependency(n, packages[n], folder.resolve(), archives, problems)
+    loaded = {n: _load_dependency(n, packages[n], folder.resolve(), archives, problems, [folder.resolve(), *more])
               for n in sorted(packages)}
     nodes = _nodes(loaded, problems)
     package = None
@@ -2232,7 +2377,9 @@ def _read_lock(path):
                    for p in lock["packages"]) \
             or ("members" in lock and (type(lock["members"]) is not list or any(
                 type(m) is not dict or type(m.get("path")) is not str
-                or type(m.get("requires")) is not dict for m in lock["members"]))):
+                or type(m.get("requires")) is not dict for m in lock["members"]))) \
+            or any(_require_entry_problem(dep, want) for holder in [lock, *lock["packages"], *lock.get("members", [])]
+                   if type(holder.get("requires")) is dict for dep, want in holder["requires"].items()):
         die("%s is not a lock file that this command wrote; run `cargo rattle lock` to "
             "write it again" % path)
     clash = _crate_name_collision([p["name"] for p in lock["packages"]])
@@ -2298,10 +2445,12 @@ def _fresh_lock(folder, archives, offline, fetch, known, comparing=False):
                     if not (offline and known is not None):
                         problems.append("%s: %s" % (node["name"], why))
                     continue
-                (Path(tmp) / archive_name(node["name"], node["version"])).write_bytes(body)
+                packages = Path(tmp) / "target" / "packages"  # as a build leaves it
+                packages.mkdir(parents=True, exist_ok=True)
+                (packages / archive_name(node["name"], node["version"])).write_bytes(body)
                 staged = True
             if staged:
-                graph = read_graph(folder, Path(tmp))
+                graph = read_graph(folder, archives, [Path(tmp)])
     problems += ["%s: %s" % (p["package"], p["message"]) for p in graph["problems"]]
     lock, unknown = _lock_from_graph(graph, known, comparing)
     for name in unknown:
@@ -2389,11 +2538,11 @@ def archive_name(name, version):
     return "%s-%s.zip" % (name, version)
 
 
-def _vendor_fetch(name, entry, archives, offline, tmp):
+def _vendor_fetch(name, entry, archives, offline, tmp, builders=()):
     """(bytes, None) of the archive that an entry names, or (None, why). The
     archive is taken from a `file:///` url, then from NAME-VERSION.zip in the
-    `archives` folder, then downloaded (unless `offline`). Its sha256 has to be
-    the entry's."""
+    `archives` folder, then from the `target/packages` of a folder in `builders`,
+    then downloaded (unless `offline`). Its sha256 has to be the entry's."""
     url = entry["url"]
     spelled = archive_name(name, entry["version"])
     if spelled is None:
@@ -2403,6 +2552,8 @@ def _vendor_fetch(name, entry, archives, offline, tmp):
         source = Path(file_url_path(url))
     elif archives is not None and (archives / spelled).is_file():
         source = archives / spelled
+    elif (built := _fetched_archive(builders, name, entry)[1]) is not None:
+        return built, None
     elif offline:
         return None, "its archive is not here and --offline allows no download of %s" % url
     elif url.startswith("https://"):
@@ -2546,7 +2697,7 @@ def cmd_vendor(args):
         for name, entry in todo:
             if any(p[0] == name for p in problems):
                 continue
-            body, why = _vendor_fetch(name, entry, archives, offline, tmp)
+            body, why = _vendor_fetch(name, entry, archives, offline, tmp, [base] if members is None else [m.folder for m in members])
             if body is not None:
                 stage = Path(tmp) / "stage" / name
                 stage.mkdir(parents=True)
@@ -2596,7 +2747,7 @@ def cmd_vendor(args):
                      for name in done}
         except ValueError:
             die("the vendor folder and %s are on different drives" % manifest_file)
-        return {name: ({"version": entry["version"], "path": where[name]} if name in done
+        return {name: (_entry_in_place_of(entry, {"version": entry["version"], "path": where[name]}) if name in done
                        else entry) for name, entry in listed.items()}
 
     if members is None:
@@ -6333,15 +6484,7 @@ def run_doc_tests(package, args):
     crate_features = {}
     if type(manifest) is dict and "crates" in manifest:
         if manifest.get("packages"):
-            proj_args = type("A", (), {
-                "manifest_path": str(manifest_file),
-                "features": getattr(args, "features", []),
-                "all_features": getattr(args, "all_features", False),
-                "no_default_features": getattr(args, "no_default_features", False),
-                "locked": False,
-                "offline": getattr(args, "offline", False),
-            })()
-            project = load_project(proj_args)
+            project = load_project(args)  # every option of the command counts, `--target-dir` too
             crates = {name: (c.root, list(c.deps)) for name, c in project.crates.items()
                       if c.kind == "lib"}
             crate_features = {name: project.crate_features(name) for name in crates}
@@ -6706,6 +6849,7 @@ def cmd_bench(args):
             "std, so its benchmarks cannot be built here" % ", ".join(unknown))
     folder = package.joinpath(*_BENCH_FOLDER)
     refuse_links(package, folder)
+    hold_build_lock(package / _BENCH_FOLDER[0])  # it builds into target as a build does, and times what it built
     folder.mkdir(parents=True, exist_ok=True)
     drop_links_in(folder)
     encoding = getattr(sys.stdout, "encoding", None)
@@ -7536,6 +7680,8 @@ def plan_update(folder, index, names, precise, recursive):
     lines = []
     for name in names:
         if name not in packages:
+            for file in [m.manifest_path for m in ws.members] if ws else [folder / MANIFEST]:
+                refuse_key_twice(file)  # NAME can be in the one that was not read
             die("%s is not in the `packages` of %s" % (name, MANIFEST))
     known = _Known(index)
     nodes = {node["name"]: node for node in graph["packages"]}
@@ -7622,7 +7768,7 @@ def plan_update(folder, index, names, precise, recursive):
                 old_rec = _release(known.package(name), movable[name])
                 old_from = old_rec.get("from") if old_rec is not None else None
                 new_from = record.get("from")
-                new_packages[name] = _record_entry(record, name)
+                new_packages[name] = _entry_in_place_of(packages[name], _record_entry(record, name))
                 lines.append("cargo rattle: updating %s %s -> %s" % (name, movable[name], vers))
                 if old_from is not None and new_from is not None and old_from != new_from:
                     lines.append("cargo rattle: note: %s moved from %s to %s"
@@ -7717,14 +7863,15 @@ def cmd_update(args):
         die("--recursive needs at least one NAME: without one, every package is updated")
     writes, lock, lines = plan_update(folder, IndexSource(args.index), names,
                                       args.precise, args.recursive)
+    texts = [(file, manifest_text(data, file)) for file, data in writes]  # all, before the first is written
     for line in lines:
         print(visible(line))
     if args.dry_run:
         print("cargo rattle: warning: not writing %s or %s, because of --dry-run"
               % (MANIFEST, LOCK_FILE))
         return
-    for file, data in writes:
-        write_plain(file, manifest_text(data, file))
+    for file, text in texts:
+        write_plain(file, text)
         print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
     path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
@@ -7878,6 +8025,17 @@ def _limit(text):
         number = 0
     if not 1 <= number <= MOST_LIMIT:
         raise argparse.ArgumentTypeError("has to be a number from 1 to %d" % MOST_LIMIT)
+    return number
+
+
+def _one_or_more(text):
+    """The type of an option that counts something, such as --jobs and --errors: no value means a guess."""
+    try:
+        number = int(text)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError("has to be a whole number of 1 or more")
     return number
 
 
@@ -9124,7 +9282,14 @@ def _package_entry(project, name, entry, args):
         if private:
             archive = Path(file_url_path(source)) if source.startswith("file:///") else packages / (folder.name + ".zip")
             args.editor_archives.append(archive)
-        _unpacked_package(name, entry, folder, args, packages if private else None)
+        if private:  # an editor's own folder: no other command writes in it
+            _unpacked_package(name, entry, folder, args, packages)
+        elif getattr(args, "keeps_build_lock", False):  # a build, which goes on writing into target
+            hold_build_lock(target_dir(project, args))
+            _unpacked_package(name, entry, folder, args, None)
+        else:  # `prove` and `strength`, whose own lock is prove.lock: this one for the unpacking only
+            with build_lock_for(target_dir(project, args)):
+                _unpacked_package(name, entry, folder, args, None)
     else:
         die("the entry for `%s` in `packages` needs a `path`, or a `url` with its `sha256`" % name)
     file = folder / MANIFEST
@@ -9261,6 +9426,13 @@ def target_dir(project, args, check=True):
     return target
 
 
+def writable_target(target):
+    """TARGET, for a command that is about to make folders in it: a person's own file of that name is not one."""
+    if os.path.lexists(target) and not os.path.isdir(target):
+        die("%s is not a folder: move it, or name another folder with --target-dir" % target)
+    return target
+
+
 # What `cargo rattle` makes at the top of a target folder, and in `target/prove`. A folder that the person named
 # with --target-dir is theirs until it holds only these, and each folder of ours holds what we always write into it
 # (preview 1 to 3 alike): `.fingerprint` for a build or a check, `record.json`, `crates`, `in` or `recheck` for a proof.
@@ -9271,7 +9443,7 @@ _TARGET_SIGNS = {"check": (".fingerprint",), "debug": (".fingerprint",), "releas
 # unpacked (`http-1.2.0` and `http-1.2.0.zip`), and the copies that `try` made (`01-NAME-lib-NAME`).
 _TARGET_NAMES = {"packages": re.compile(r"[a-z][a-z0-9_-]*-\d+\.\d+\.\d+(?:\.zip)?"),
                  "rattle-try": re.compile(r"\d{2,}-[A-Za-z0-9_-]*-(?:lib|bin)-\w+")}
-_TARGET_FILES = frozenset(("prove.lock", "watch.lock"))
+_TARGET_FILES = frozenset(("build.lock", "prove.lock", "watch.lock"))
 _PROVE_FOLDER_NAMES = frozenset(("bin", "crates", "in", "recheck", "record.json", "record.json.tmp"))
 
 
@@ -9721,7 +9893,16 @@ class Build:
         self.release = getattr(args, "release", False)
         self.unchecked = bool(getattr(args, "unchecked", False))
         self.has_checks, self.extra_sums = True, {}
+        if not self.quiet:  # only a warning, a block for each key. Before the package is read: what is lost can be why it fails
+            for key in duplicate_keys(find_manifest(getattr(args, "manifest_path", None))):
+                print("warning: the key %s is there twice in %s: only the last one is taken\n" % (q(key), MANIFEST),
+                      file=sys.stderr)
+        args.keeps_build_lock = True  # taken where load_project unpacks into target/packages, and kept: no gap before the build
         self.project = load_project(args)
+        if not _VERS.fullmatch(self.project.package.version) and not self.quiet:
+            # only a warning: a package that builds today goes on building. The empty line ends the block for json.
+            print('warning: the version %s in %s is not three numbers: write it as "0.1.0"\n'
+                  % (q(self.project.package.version), MANIFEST), file=sys.stderr)
         if mode == "check":  # which reads no proof, and is where a person looks first
             for crate in self.project.crates.values():
                 for rel in sorted(_proof_input_files("", crate.folder, crate.program_of is not None)):
@@ -9733,7 +9914,8 @@ class Build:
                 die("--release for Windows needs the optimized library, %s, and this compiler's "
                     "folder has none: use a package that has std\\*.rtb" % (self.compiler.std / "core.rtb"))
         self.profile = "release" if self.release else "debug"
-        self.target = target_dir(self.project, args)
+        self.target = writable_target(target_dir(self.project, args))
+        hold_build_lock(self.target)  # (already held if a package was unpacked)
         self.out = self.target / ("check" if mode == "check" else "ptx" if mode == "ptx" else self.profile)
         guard(self.project, self.out / ".fingerprint")  # the folders that a build writes in, each part of the path
         if mode != "check":  # a check gives the compiler no such word; a build says now what it could not take
@@ -10226,6 +10408,34 @@ class Build:
             ok = False
         return ok
 
+    def check_mains(self, order):
+        """`check` reads no body, and the compiler refuses a program with no usable `main` only when it builds it.
+        So ask `contract-list`, which reads the crate after its macros, for the root `main` of each program, and
+        say what `build` says if there is none, or it has a parameter or is `async`. False for such a program.
+        shortcut: one more compiler step for each program on every check, not kept in the cache; keep it if
+        `check` gets slow on a package of many programs."""
+        ok = True
+        for name in order:
+            crate = self.project.crates[name]
+            if crate.kind != "bin":
+                continue
+            lines = _contract_list(self, name, False)  # prints the compiler's error and fails the crate itself
+            if lines is None:
+                ok = False
+                continue
+            mains = [l for l in lines if l["reason"] == "function" and l["path"].count("::") == 1
+                     and l["path"].endswith("::main")]
+            if any(not l["parameters"] and not l["async"] for l in mains):
+                continue
+            said = "error: `%s::main` must be defined in the crate's root, with no parameters and no `async`" \
+                   % (mains[0]["path"].split("::")[0] if mains else name)
+            print(said, file=sys.stderr)
+            explain_missing_main(self.project, said, only=name)
+            self.fail(crate)
+            print(file=sys.stderr)  # the empty line ends the block for json: the next program's error is another one
+            ok = False
+        return ok
+
     def announce(self, names):
         """`Compiling` for each package that has a crate in `names`, once."""
         for package in self.project.packages:
@@ -10518,7 +10728,7 @@ def _impl_spelling(head, source=None):
                     elif gw in (">", ")", "]"):
                         gdepth = max(0, gdepth - 1)
                     elif (gdepth == 0 and gw == "level" and gi + 1 < len(gen)
-                          and re.fullmatch(r"[A-Za-z_]\w*", gen[gi + 1])):
+                          and re.fullmatch(r"(?:r#)?[A-Za-z_]\w*", gen[gi + 1])):
                         levels.add(gen[gi + 1])
                         gi += 1
                     gi += 1
@@ -10541,7 +10751,7 @@ def _impl_spelling(head, source=None):
             if w == "where":
                 words = words[:k]
                 break
-            if w == "logic" and k + 1 < len(words) and re.fullmatch(r"[A-Za-z_]\w*", words[k + 1]):
+            if w == "logic" and k + 1 < len(words) and re.fullmatch(r"(?:r#)?[A-Za-z_]\w*", words[k + 1]):
                 words = words[:k]
                 break
             if w in ("for", "as"):  # what stands between the trait, the type and the name isn't theirs
@@ -11270,6 +11480,131 @@ def _lock_now(file):
         raise BlockingIOError(e.errno, e.strerror) from e
 
 
+def _lock_waiting(file, said):
+    """Takes the lock of FILE as `_lock_now` does. When another command holds it, prints SAID once (to standard error) and
+    waits until it is free; Ctrl+C ends the wait. Any other OSError: this file system has no such locks."""
+    try:
+        _lock_now(file)
+        return
+    except BlockingIOError:
+        print(said, file=sys.stderr, flush=True)
+    while True:
+        time.sleep(0.1)  # shortcut: a poll, which Windows needs anyway (its LK_LOCK gives up after 10 s)
+        try:
+            _lock_now(file)
+            return
+        except BlockingIOError:
+            continue
+
+
+def _open_lock(path, make=True):
+    """PATH opened to be locked: not through a link (a cloned project can have a lock file lead to a file of yours), with no
+    wait for a pipe's reader, and only if it is a plain file. With MAKE off, None if there is no such file."""
+    how = "wb"
+    try:
+        if IS_WINDOWS and is_link(path):  # (it has no O_NOFOLLOW)
+            raise OSError(errno.ELOOP, "it is a link")
+        # write-only: read-write would not wait for a pipe's reader either, and then O_NONBLOCK would stand for nothing
+        handle = os.open(str(path), os.O_WRONLY | (os.O_CREAT if make else 0) | getattr(os, "O_NOFOLLOW", 0)
+                         | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), 0o644)
+    except FileNotFoundError as e:
+        if make:
+            die("%s cannot be used as a lock: %s" % (path, e))
+        return None
+    except PermissionError as e:
+        if make:  # a command that writes into the folder needs to write the lock too
+            die("%s cannot be used as a lock: %s" % (path, e))
+        try:  # `clean`: one only to be read is locked all the same, as prove.lock is
+            handle = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                             | getattr(os, "O_BINARY", 0))
+        except OSError as again:
+            die("%s cannot be used as a lock: %s" % (path, again))
+        how = "rb"
+    except OSError as e:
+        die("%s cannot be used as a lock: %s" % (path, e))
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        os.close(handle)
+        die("%s is not a plain file" % path)
+    return os.fdopen(handle, how)  # (nothing reads it, and fdopen cuts nothing off)
+
+
+def _still_named(file, path):
+    """Whether PATH is still the name of FILE, an open one: somebody may have removed it (`rm -r target`) or made it again."""
+    held = os.fstat(file.fileno())
+    try:
+        there = os.lstat(path)
+    except OSError:
+        return False
+    return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)
+
+
+_BUILD_LOCKS = {}  # the real path of a target folder -> its build.lock, open and locked by this process
+BUILD_LOCK_WAIT = "cargo rattle: waiting for another cargo rattle in this target folder"
+# The real paths of the target folders whose build.lock a command above this one holds, joined with os.pathsep: what
+# `test` and `bench` start (a test may run `cargo rattle run` on its own package) must not wait for their lock.
+LOCKED_ABOVE = "CARGO_RATTLE_LOCKED_TARGET"
+_LOCKED_BEFORE = [p for p in os.environ.get(LOCKED_ABOVE, "").split(os.pathsep) if p]
+
+
+def _tell_children():
+    """LOCKED_ABOVE for every program that this process starts: what was there when it began, and what it holds."""
+    held = list(dict.fromkeys(_LOCKED_BEFORE + list(_BUILD_LOCKS)))
+    if held:
+        os.environ[LOCKED_ABOVE] = os.pathsep.join(held)
+    else:
+        os.environ.pop(LOCKED_ABOVE, None)
+
+
+def hold_build_lock(target, make=True):
+    """One command at a time writes into TARGET's check, debug, release and packages: `target/build.lock`, the system's own
+    lock (as `watch.lock` has), which goes with the process. A second command says so once and waits for it. `prove`
+    has its own lock and refuses, since a proof can run for hours; one that takes both takes `prove.lock` first. Kept
+    until `release_build_lock` or the end of the command; a second call for the same folder does nothing. With MAKE off
+    (`clean`), only a lock file that is there is waited for: a build that runs has one."""
+    key = os.path.realpath(target)
+    if key in _BUILD_LOCKS or key in os.environ.get(LOCKED_ABOVE, "").split(os.pathsep):
+        return  # held here, or by the command that started this one (`test`, `bench`), which waits for it
+    if make:
+        writable_target(target).mkdir(parents=True, exist_ok=True)
+    for tries in range(1, _LOCK_TRIES + 1):
+        file = _open_lock(target / "build.lock", make)
+        if file is None:
+            return
+        try:
+            _lock_waiting(file, BUILD_LOCK_WAIT)
+        except OSError:  # a file system with no such locks: go on as before there was a lock
+            file.close()
+            return
+        # The file lost its name while this one waited (the next command would not meet it): lock the one that has it
+        # now. A file system whose numbers never match (some network folders) goes on with the lock it holds.
+        if _still_named(file, target / "build.lock") or tries == _LOCK_TRIES:
+            _BUILD_LOCKS[key] = file
+            _tell_children()
+            return
+        file.close()
+
+
+def release_build_lock(target=None):
+    """Gives back the build lock of TARGET, or every one that this process holds."""
+    for key in [os.path.realpath(target)] if target is not None else list(_BUILD_LOCKS):
+        file = _BUILD_LOCKS.pop(key, None)
+        if file is not None:
+            file.close()
+    _tell_children()
+
+
+@contextlib.contextmanager
+def build_lock_for(target):
+    """The build lock of TARGET while the block runs, if this process does not hold it already (then it is kept)."""
+    held = os.path.realpath(target) in _BUILD_LOCKS
+    hold_build_lock(target)
+    try:
+        yield
+    finally:
+        if not held:
+            release_build_lock(target)
+
+
 def _lock_alone(file):
     """Takes the lock of FILE (an open one, or None) until it is closed. False if another command holds it. A file system
     that has no locks counts as free."""
@@ -11889,7 +12224,7 @@ def run_build(args, mode):
     try:
         if mode == "check":
             order = crate_order(job.project, wanted)
-            ok = job.steps(order, "bodies") and job.lint(order)
+            ok = job.steps(order, "bodies") and job.lint(order) and job.check_mains(order)
             programs = []
         else:
             ok, programs = True, []
@@ -12048,28 +12383,30 @@ def _contract_lines(text):
 def _contract_list(job, name, tests):
     """The lines that the compiler writes for one crate, or None if it refuses the crate."""
     crate, std, libs = job.project.crates[name], job.compiler.std, job.libraries()
-    out = job.out / (name + ".contracts.jsonl")
+    # (the number of this process: another `check` of the package may be at work in the same folder)
+    out = job.out / ("%s.%d.contracts.jsonl" % (name, os.getpid()))
     if out.is_symlink() or out.exists():
         out.unlink()
     command = [str(job.compiler.exe), "contract-list", "--library-crates", ",".join(libs), "--crate-name", name]
     command += job.target_flags() + job.project.feature_flags([name]) + (["--tests"] if tests else [])
-    command += ["--output", job.path(out)]
-    for lib in [l for l in _STD_NEEDED if l in libs]:
+    # As `steps` has them: `as` in a constant reads as in a build, and the library crates are those that this one may name.
+    command += ["--lossy-casts", name, "--output", job.path(out)]
+    for lib in job.visible(crate):
         command += ["--interface", str(std / (lib + ".rti")), "--codegen-interface", str(std / (lib + ".rtc"))]
     for dep in job.own_deps(crate):
         command += ["--interface", job.path(job.out / (dep + ".rti")),
                     "--codegen-interface", job.path(job.out / (dep + ".rtc"))]
-    status, said, err = job.run(command + [job.path(crate.root)])
-    if status != 0 and err.startswith("usage: rattle STEP"):
-        die("this compiler has no step `contract-list`, so it can't print contracts: use a newer compiler package")
-    job.show_output(said, err)
-    if status != 0:
-        job.fail(crate)
-        return None
     try:
+        status, said, err = job.run(command + [job.path(crate.root)])
+        if status != 0 and err.startswith("usage: rattle STEP"):
+            die("this compiler has no step `contract-list`, so it can't print contracts: use a newer compiler package")
+        job.show_output(said, err)
+        if status != 0:
+            job.fail(crate)
+            return None
         return _contract_lines(out.read_text(encoding="utf-8"))
-    finally:
-        out.unlink()
+    finally:  # also after an error or a Ctrl+C: no later run writes to this name again
+        out.unlink(missing_ok=True)
 
 
 def _trait_methods(lines):
@@ -13597,7 +13934,7 @@ class Prove:
         self.kit = Kit.load(self.compiler, project=self.project,
                             sealed=not (getattr(args, "no_cache", False) or getattr(args, "recheck", False)
                                         or getattr(args, "keep_proved", None) is not None))
-        self.target = getattr(args, "editor_target", None) or target_dir(self.project, args)
+        self.target = writable_target(getattr(args, "editor_target", None) or target_dir(self.project, args))
         self.out = self.target / "prove"
         guard(self.project, self.out)
         self.threads = getattr(args, "jobs", None) or _default_threads()
@@ -14621,18 +14958,7 @@ class Prove:
         """Two commands in one target folder would delete each other's steps and read each other's files."""
         self.target.mkdir(parents=True, exist_ok=True)
         for tries in range(1, _LOCK_TRIES + 1):
-            # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
-            try:
-                if IS_WINDOWS and is_link(self.target / "prove.lock"):  # (it has no O_NOFOLLOW, and `holds_lock` sees one made since)
-                    raise OSError(errno.ELOOP, "it is a link")
-                handle = os.open(str(self.target / "prove.lock"), os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-                                 | getattr(os, "O_NONBLOCK", 0), 0o644)  # nor wait for a pipe's reader
-            except OSError as e:
-                die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
-            if not stat.S_ISREG(os.fstat(handle).st_mode):
-                os.close(handle)
-                die("%s is not a plain file" % (self.target / "prove.lock"))
-            self.lock = os.fdopen(handle, "wb")
+            self.lock = _open_lock(self.target / "prove.lock")
             self.outer_lock = _outer_lock(self.project, self.target, make=True)
             try:
                 _lock_now(self.lock)
@@ -14668,12 +14994,7 @@ class Prove:
         the next `prove` makes a new one and works in the same folder."""
         if self.lock is None or self.names_unreliable:
             return True
-        held = os.fstat(self.lock.fileno())
-        try:
-            there = os.lstat(self.target / "prove.lock")
-        except OSError:
-            return False
-        return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)
+        return _still_named(self.lock, self.target / "prove.lock")
 
     def check_lock(self):
         """Before and after each step, and before the record. Without its lock a run can't tell whose files its steps
@@ -16457,14 +16778,15 @@ def _stop_unwinds(once=False):
 
 
 @contextlib.contextmanager
-def _not_to_be_stopped():
-    """While proofs/ is put back, or programs are ended, a second Ctrl+C or SIGTERM does not leave it half done."""
-    was = {}
+def _not_to_be_stopped(later=False):
+    """While proofs/ is put back, or programs are ended, a second Ctrl+C or SIGTERM does not leave it half done. With LATER
+    they are not lost: they count at the end."""
+    was, came = {}, []
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         number = getattr(signal, name, None)
         if number is not None:
             try:
-                was[number] = signal.signal(number, signal.SIG_IGN)
+                was[number] = signal.signal(number, (lambda n, _: came.append(n)) if later else signal.SIG_IGN)
             except ValueError:
                 pass
     try:
@@ -16473,6 +16795,8 @@ def _not_to_be_stopped():
         for number, handler in was.items():
             if handler is not None:
                 signal.signal(number, handler)
+        for number in came:  # one that is ignored (`nohup`) does not take the place of the next
+            signal.raise_signal(number)
 
 
 def _fill_record(folder, new):
@@ -16697,6 +17021,7 @@ def cmd_run(args):
     program = programs[0]
     shown = os.path.relpath(program) if _same_drive(program) else str(program)
     say("Running", "`%s`" % shown, job.quiet)
+    release_build_lock()  # a program that runs on (a server) must not hold back every build
     try:
         proc = subprocess.Popen([str(program)] + list(args.rest))
     except OSError as e:
@@ -19090,6 +19415,13 @@ def check_once(args, out_name="check"):
     text = io.StringIO()
     started = time.monotonic()
     try:
+        with contextlib.redirect_stderr(io.StringIO()):  # what this refuses, Build refuses again inside the capture
+            try:
+                target = target_dir(load_project_for_clean(args), args)
+            except SystemExit:
+                target = None
+        if target is not None and os.path.isdir(target):  # before the capture, so that the one line of a wait is seen
+            hold_build_lock(target)
         with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
             job = Build(args, "check")
             res.project = job.project
@@ -19100,13 +19432,15 @@ def check_once(args, out_name="check"):
                 guard(job.project, job.out / ".fingerprint")
                 job.drop_links()
             order = crate_order(job.project, pick_targets(job.project, args, "check"))
-            res.ok = job.steps(order, "bodies") and job.lint(order)
+            res.ok = job.steps(order, "bodies") and job.lint(order) and job.check_mains(order)
     except SystemExit as stop:
         res.problem = _problem_text(stop.code)
     except KeyboardInterrupt:
         raise
     except Exception as e:  # a fault of this tool must not end a session that someone keeps open all day
         res.problem = "internal error: %s: %s" % (type(e).__name__, e)
+    finally:
+        release_build_lock()  # `watch` holds it for one round only: a `check` beside it waits at most that long
     res.seconds = time.monotonic() - started
     blocks, rest = _blocks_of(text.getvalue())
     for lines in blocks:
@@ -19366,7 +19700,7 @@ class Watch:
     def __init__(self, args, out=None, sleep=time.sleep, clock=time.monotonic):
         self.args, self.out, self.sleep, self.clock = args, out or _unfiltered(sys.stdout), sleep, clock
         self.json = getattr(args, "message_format", "human") == "json"
-        self.most_errors = max(1, getattr(args, "errors", None) or _WATCH_ERRORS)
+        self.most_errors = getattr(args, "errors", None) or _WATCH_ERRORS
         self.poll = (getattr(args, "poll", None) or _WATCH_POLL * 1000) / 1000.0
         tty = hasattr(self.out, "isatty") and self.out.isatty()
         dumb = os.environ.get("TERM", "") == "dumb"
@@ -19759,7 +20093,7 @@ def watch_lock(args):
     else:
         target = manifest.parent / "target"
         refuse_links(manifest.parent, target)
-    target.mkdir(parents=True, exist_ok=True)
+    writable_target(target).mkdir(parents=True, exist_ok=True)
     path = target / "watch.lock"  # which can have come with a cloned project: a link is not followed, a pipe not waited for
     if is_link(path):
         die("%s is a link, and this command locks a file of its own there: remove the link" % path)
@@ -19810,7 +20144,7 @@ def watch_flags(p):
     p.add_argument("--prove", action="store_true", help="after a check with no error and %d quiet seconds, run "
                    "`cargo rattle prove` beside the watch; a save stops it" % _PROVE_AFTER)
     p.add_argument("--prove-after", type=float, metavar="SECONDS", help=argparse.SUPPRESS)
-    p.add_argument("--errors", type=int, metavar="N", default=_WATCH_ERRORS,
+    p.add_argument("--errors", type=_one_or_more, metavar="N", default=_WATCH_ERRORS,
                    help="show N errors in full (default: %(default)s); the others are counted")
     p.add_argument("--color", choices=("auto", "always", "never"), default="auto")
     p.add_argument("--poll", type=int, metavar="MS", help=argparse.SUPPRESS)
@@ -20112,6 +20446,8 @@ def cmd_clean(args):
     project = load_project_for_clean(args)
     target = target_dir(project, args, check=False)
     doomed = target / "release" if args.release else target
+    if os.path.lexists(doomed) and not is_link(doomed) and not doomed.is_dir():  # a file of yours: never deleted
+        die("%s is not a folder: move it, or name another folder with --target-dir" % doomed)
     if getattr(args, "target_dir", None) and doomed.is_dir() and not is_link(doomed):
         if args.release:  # `doomed` is the folder `release`: the sign is inside it
             refuse_foreign_target(doomed.parent, "cargo rattle clean --release", only="release")
@@ -20125,6 +20461,11 @@ def cmd_clean(args):
     held = [] if args.release else _locks_of_a_proof(project, target)
     if not all(map(_lock_alone, held)):
         die("a `cargo rattle prove` is running with %s as its target folder (or another `clean` of it): wait for it, or stop it" % target)
+    build_lock = target / "build.lock"  # taken after prove.lock, as every command that takes both; it stays, so that a
+    keep = set()                         # command that waits for it now meets the next one
+    if target.is_dir() and not is_link(target):
+        hold_build_lock(target, make=False)
+        keep = {build_lock} if os.path.realpath(target) in _BUILD_LOCKS else set()
     if not os.path.lexists(doomed):
         if not args.release:
             _forget_proof_cache(project)
@@ -20139,11 +20480,13 @@ def cmd_clean(args):
     else:
         drop_links_below(doomed)  # a link inside is removed itself, and nothing is read or deleted through it
         for path in doomed.rglob("*"):
-            if path.is_file() and (had_lock or path != lock):
+            if path.is_file() and (had_lock or path != lock) and path not in keep:
                 files += 1
                 size += path.stat().st_size
         if IS_WINDOWS and any(held):
-            _remove_but_the_lock(doomed, lock)
+            _remove_but_the_lock(doomed, {lock} | keep)
+        elif keep and doomed == target:
+            _remove_but_the_lock(doomed, keep)
         else:
             _remove_folder(doomed)
     if not args.release:
@@ -20154,7 +20497,8 @@ def cmd_clean(args):
         try:
             os.chmod(lock, 0o666)  # Windows removes no file that is only to be read
             lock.unlink()
-            doomed.rmdir()
+            if not keep:  # else build.lock stays in it
+                doomed.rmdir()
         except OSError:
             print("note: %s stays: another command works in it by now" % doomed, file=sys.stderr)
     say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
@@ -20167,12 +20511,12 @@ def _remove_folder(folder):
         shutil.rmtree(folder, onerror=_make_writable)
 
 
-def _remove_but_the_lock(folder, lock):
-    """Removes all that is in FOLDER, but not the file LOCK."""
+def _remove_but_the_lock(folder, keep):
+    """Removes all that is in FOLDER, but not the files in the set KEEP."""
     for path in folder.iterdir():
         if path.is_dir() and not is_link(path):
             _remove_folder(path)
-        elif path != lock:
+        elif path not in keep:
             try:
                 path.unlink()
             except PermissionError as e:
@@ -20806,7 +21150,11 @@ def _reserved_crate_name(name):
 
 def package_name_problem(name):
     """Why `name` is not a package name, or None."""
+    if not name:
+        return "the name is empty, which is not a package name: give one, or leave out --name to take the folder's"
     if _NAME_OK.match(name):
+        if len(name) > 200:  # the limit that a manifest is read with (a file name has at most 255 bytes)
+            return "the name of the package has %d characters, and the most is 200" % len(name)
         return _reserved_crate_name(name)
     guess = _name_guess(name)
     hint = " (try `%s`)" % guess if _NAME_OK.match(guess) and not _reserved_crate_name(guess) else ""
@@ -20863,10 +21211,10 @@ def cmd_new(args):
             die("`%s` is a file, so no package can be made there: choose another name" % folder)
         die("destination `%s` already exists: use `cargo rattle init` to make a package in it"
             % folder)
-    name = args.name or folder.resolve().name
+    name = folder.resolve().name if args.name is None else args.name
     problem = package_name_problem(name)
     if problem:
-        die(problem + ("" if args.name else "; name it with --name"))
+        die(problem + ("; name it with --name" if args.name is None else ""))
     folder.mkdir(parents=True)
     _write_new(folder, name, args.lib, not getattr(args, "no_agents", False))
 
@@ -20875,10 +21223,10 @@ def cmd_init(args):
     folder = Path(args.path or ".").resolve()
     if not folder.is_dir():
         die("%s is not a folder" % folder)
-    name = args.name or folder.name
+    name = folder.name if args.name is None else args.name
     problem = package_name_problem(name)
     if problem:
-        die(problem + ("" if args.name else "; name it with --name"))
+        die(problem + ("; name it with --name" if args.name is None else ""))
     library = args.lib
     if not args.lib and not args.bin:
         # No flag: go by the folder. A lone src/lib.* makes a library; a lone src/main.*, or
@@ -21104,10 +21452,10 @@ def cmd_import_bazel(args):
         for above in root.parents:  # below a module's root, `//a` would be read as another folder's `a`
             if any((above / marker).is_file() for marker in _BAZEL_ROOTS):
                 die("%s is inside the Bazel project at %s: import that folder, where `//` starts" % (root, above))
-    name = args.name or root.name
+    name = root.name if args.name is None else args.name
     problem = package_name_problem(name)
     if problem:
-        die(problem + "; name it with --name")
+        die(problem + ("; name it with --name" if args.name is None else ""))
     crates = _bazel_crates(root)
     if not crates:
         die("found no crates to import in %s; nothing written" % root)
@@ -24760,7 +25108,7 @@ def _run_command():
     p.add_argument("-q", "--quiet", action="store_true", help="one mark for each test")
     p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")
     p.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/`, or its `rattle`")
-    p.add_argument("-j", "--jobs", type=int, metavar="N", help="the compiler's threads, and how many doc "
+    p.add_argument("-j", "--jobs", type=_one_or_more, metavar="N", help="the compiler's threads, and how many doc "
                    "tests are built at once")
     p.add_argument("--locked", action="store_true",
                    help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
@@ -25002,7 +25350,7 @@ def _run_command():
         p.add_argument("-q", "--quiet", action="store_true", help="print only errors and the "
                        "note that nothing was proved")
         p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")
-        p.add_argument("-j", "--jobs", type=int, metavar="N", help="the compiler's threads "
+        p.add_argument("-j", "--jobs", type=_one_or_more, metavar="N", help="the compiler's threads "
                        "(default: one for each processor, and no more than the CPU quota of a container)")
 
     p = sub.add_parser(
@@ -25288,6 +25636,7 @@ def _run_command():
         die(words)
     finally:
         _offline = False
+        release_build_lock()  # the lock is the command's: in one process that runs several (tests), the next one takes it
 
 
 if __name__ == "__main__":

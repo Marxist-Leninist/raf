@@ -1,0 +1,24 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// An associated constant fixed in a bound: nothing binds it yet, so it is refused and never dropped.
+
+trait Takes<const M: usize> {}
+
+trait Has {
+    const N: usize;
+}
+
+fn by_parameter<T: Takes<N = 3>>() {}
+
+fn by_constant<T: Has<N = 4>>() {}
+
+macro_rules! from_block {
+    ($value:block) => {
+        fn by_macro<T: Has<N = $value>>() {}
+    };
+}
+
+from_block!({ 5 });
+
+fn main() {}

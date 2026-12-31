@@ -553,3 +553,13 @@ fn a_state_that_panics_while_it_is_dropped_ends_no_other_connection() {
     let _next = Browser::open(&address, None);
     assert_eq!(live.sessions(), 1, "and the one after it expired as any other");
 }
+
+// Rattle's std can't start a program.
+#[cfg(panic = "unwind")]
+#[test]
+fn the_script_of_the_page_passes_its_own_tests() {
+    // This file is ui-live/src/tests.rs.
+    let script = std::path::Path::new(file!()).ancestors().nth(2).unwrap().join("test_live.mjs");
+    let ran = std::process::Command::new("node").arg(script).output().expect("node runs (the stack tests need Node.js)");
+    assert!(ran.status.success(), "{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
+}

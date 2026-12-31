@@ -1,7 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Each planted bug of controls.py still finds its place. The rows run only for a change to the workflows or tools/ci,
-so a change to another tool could else leave a row behind that fails a later pull request of somebody else."""
+"""Each planted bug of controls.py still finds its place. The rows themselves take a job of their own;
+this says in a second which row a change left behind."""
 import sys
 import unittest
 from pathlib import Path

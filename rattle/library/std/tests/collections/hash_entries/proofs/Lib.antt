@@ -64,17 +64,31 @@ insert_and_read-returns it =
     ]
 
 -- No hash or comparison laws: the write and the loan are at the same slot.
-pub change_or_fill-returns : needs.change_or_fill-returns-goal
-change_or_fill-returns it =
+pub change_or_fill-returns-clause-read : needs.change_or_fill-returns-clause-read-goal
+change_or_fill-returns-clause-read it =
     let changed = it.and_modify-entry.ensures in
-    let lent = it.or_insert_with.ensures in
+    let lent = it.or_insert_with-value.ensures in
     elim (by_entry it.args.entry) [
       | inr (e, is) ↦ grind only (lent.vacant e ((changed.vacant e is).0 ∙ is))
       | inl (e, is) ↦
           let (_, there, slot, _, _, _, three, writes) = changed.occupied e is in
-          let (_, reads) = subst (λ entry. LendsValue entry it.or_insert_with.result) there lent.value in
+          let (_, reads) = subst (λ entry. LendsValue entry it.or_insert_with-value.result) there lent.value in
           grind only (slot, stored writes, reads.was_at, three)
     ]
+
+pub change_or_fill-returns-clause-occupied : needs.change_or_fill-returns-clause-occupied-goal
+change_or_fill-returns-clause-occupied it e is =
+    let (_, there, slot, final, key, value, _, writes) = it.and_modify-entry.ensures.occupied e is in
+    let lent = it.or_insert_with-value in
+    let (_, loan) = subst (λ entry. LendsValue entry lent.result) there lent.ensures.value in
+    (key, value.old, writes.was_at, grind only (slot, final, stored writes, loan.was_at, stored loan, it.end-value))
+
+pub change_or_fill-returns-clause-vacant : needs.change_or_fill-returns-clause-vacant-goal
+change_or_fill-returns-clause-vacant it e is =
+    let there = (it.and_modify-entry.ensures.vacant e is).0 ∙ is in
+    let lent = it.or_insert_with-value in
+    let (slot, _, _, loan) = subst (λ entry. LendsValue entry lent.result) there lent.ensures.value in
+    (slot, grind only (stored loan, it.end-value))
 
 pub is_removed-returns : needs.is_removed-returns-goal
 is_removed-returns it =

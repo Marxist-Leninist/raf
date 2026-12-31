@@ -387,6 +387,44 @@ jobs:
           done
           exit "$failed"
 
+  # What the shards really took against what they were told to take (tools/ci/durations.py). Tonight is the largest
+  # measurement there is — every test and proof in sixteen shards — and the job adds the week of pull requests before
+  # it, read back from the logs (a log lives 90 days, the shards file of a run lives one). The artifact holds the raw
+  # observations and a proposed bazel_timings.json; a person reads both and opens the pull request with the file
+  # (issue #1230). Nothing here decides anything: the split of the next run reads the committed file, not the artifact.
+  # At most 150 logs are read — one shard log is some 13 MB, and 150 of them are near ten whole runs, far more than
+  # the two observations a slow test needs; the report says honestly when the window ends early.
+  durations:
+    name: the durations of the shards, collected
+    needs: [tests, proofs]
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || needs.proofs.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - name: Read the logs of the week
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 -B tools/ci/durations.py collect --repo "$REPO" --days 7 --max-logs 150 --out "$RUNNER_TEMP/durations.json"
+          python3 -B tools/ci/durations.py timings --in "$RUNNER_TEMP/durations.json" --out "$RUNNER_TEMP/bazel_timings.proposed.json"
+          python3 -B tools/ci/durations.py report --in "$RUNNER_TEMP/durations.json" --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bazel-durations
+          path: |
+            ${{ runner.temp }}/durations.json
+            ${{ runner.temp }}/bazel_timings.proposed.json
+          retention-days: 30
+          if-no-files-found: error
+
   # The tests of AnTT that its landing gate leaves out as too long. The parts and their names are in tools/ci/antt_long.py, which reads
   # what to run from the gate's own lists. After the proofs, so that the night keeps to its number of jobs. The limits are about twice
   # what a part took on such a runner.
@@ -523,7 +561,7 @@ jobs:
   # One issue for the night: opened when it is red, commented while it stays red, closed when it is green again.
   report:
     name: tell people when the night is red
-    needs: [changed, variants, compiler, unproved, kit, prove-kit, select, tests, antt-long, proofs, stack-plan, stack-controls, lean]
+    needs: [changed, variants, compiler, unproved, kit, prove-kit, select, tests, antt-long, proofs, stack-plan, stack-controls, lean, durations]
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changed.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

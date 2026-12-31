@@ -1,0 +1,19 @@
+error: expected a constant of the const parameter's type, or a `usize` for a length
+  --> associated_const_argument.rt:22:16
+   |
+22 |     let b: Buf<N = 3> = Buf;
+   |                ^
+
+error: expected a constant of the const parameter's type, or a `usize` for a length
+  --> associated_const_argument.rt:27:16
+   |
+27 |     let _: Two<B = 1, A = 2> = Two;
+   |                ^
+
+error: expected a constant of the const parameter's type, or a `usize` for a length
+  --> associated_const_argument.rt:31:12
+   |
+31 |     give::<Wrong = { 1 + 2 }>()
+   |            ^^^^^
+
+found 3 errors

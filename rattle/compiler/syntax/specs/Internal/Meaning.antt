@@ -118,6 +118,8 @@ as_type form kind text children =
 abbrev pub as_argument : Reading Sort.argument
 as_argument Form.AssociatedType kind text children =
     Ast.associated_type (read (child children 0) Shape.text) (ast_in (child children 1) Sort.type)
+as_argument Form.AssociatedConst kind text children =
+    Ast.associated_const (read (child children 0) Shape.text) (ast_in (child children 1) Sort.expr)
 as_argument Form.AssociatedBound kind text children =
     Ast.associated_bound (ast_in (child children 0) Sort.type)
       (many_in (child children 1) Sort.bound)

@@ -29,6 +29,8 @@ root:
   - antt
   - arm64-model
   - docs
+  - flake.lock
+  - flake.nix
   - ptx-model
   - rattle
   - rfcs

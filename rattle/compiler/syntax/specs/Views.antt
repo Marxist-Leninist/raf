@@ -232,6 +232,8 @@ generic_argument_of (GenericArgumentView.Literal it) =
 generic_argument_of (GenericArgumentView.Const it) = Ast.const_argument (expr_of it)
 generic_argument_of (GenericArgumentView.AssociatedType name ty) =
     Ast.associated_type (ident_of name) (type_of ty)
+generic_argument_of (GenericArgumentView.AssociatedConst name value) =
+    Ast.associated_const (ident_of name) (expr_of value)
 generic_argument_of (GenericArgumentView.AssociatedBound left bounds) =
     Ast.associated_bound (type_of left) (many_of Sort.bound bounds)
 generic_argument_of (GenericArgumentView.GenericAssociatedType left ty) =

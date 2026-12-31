@@ -40,6 +40,46 @@ stops. Use `--rev main` to request the compiler for a local base branch explicit
 [build from source](../rattle/README.md#building-from-source). A compiler for the base can check your library
 edits; it does **not** include any changes you made to the compiler. This is for local work, not a release build.
 
+## Which caller proofs did my library change break?
+
+Use [callers.py](contracts/callers.py) on two trusted local trees and a Linux compiler package with its proof kit.
+For example, if `prices` is a **crate** and `shop/` and `audit/` each hold a `Rattle.json` that uses it:
+
+```sh
+python3 -B tools/contracts/callers.py ../before ../after --library prices \
+    --caller shop --caller audit --package "$RATTLE_COMPILER" --out review --format markdown
+```
+
+If you don't know the callers, start with a list. It needs neither a kit nor a network connection:
+
+```sh
+python3 -B tools/contracts/callers.py ../before ../after --library prices \
+    --list-callers --out plan --format markdown
+```
+
+This walks both local trees (excluding `.git`) and uses `cargo-rattle`'s crate graph for each `Rattle.json`.
+A manifest listing a package isn't enough: a proof target must depend on the library. The list includes
+callers present on only one side. Exit 0 with `status: listed` means **no proofs were run**. Use `--discover`
+instead of the `--caller` arguments in the first command to check the union. A missing caller or a lost
+dependency makes that comparison incomplete. Use small, stable trees of local packages without links.
+Discovery stops on an unreadable graph, two different library paths under the same name, or no callers.
+For a mixed checkout, name the callers explicitly.
+
+Each caller gets a fresh `cargo rattle prove --offline --no-cache` on each side, in separate copies. Name the
+root packages, not every dependency. All packages must be local, with relative paths inside the tree. The manifests,
+other crates and their proofs must stay the same. The tool uses the checkout's `cargo-rattle` and the same kit
+for both runs. It doesn't execute the programs. Don't edit either tree during the comparison.
+
+Read `proved → open` as a lost proof, not a counterexample. A dependency path and the changed clauses are leads,
+not evidence that a particular clause was used. A goal missing from a failed run is **not reported**, not proved.
+The command exits 0 for two successful proofs of every project, 1 for open caller goals on either side (even
+old ones), 2 for an incomplete comparison, including a failure in the changed library. Independent callers still
+run. Keep `review/report.json`, the proof streams and logs. Omit `--format markdown` for JSON on stdout.
+
+For a single core-only library test, omit `--library`, use `rattle/library/core` in both trees as the positional
+arguments and give e.g. `--caller tests/sequences/slice_rows`. This rebuilds the contracts of `core` in each
+tree instead of using the kit's copy. It proves the caller, not `core`.
+
 ## Which tests and proofs does my edit reach?
 
 From a full checkout you trust, with the [Bazel setup for Rattle](../rattle/README.md#building-from-source):

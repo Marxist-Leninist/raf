@@ -10,6 +10,7 @@ the times of files, sees each change and nothing else, whichever worktree or bra
 import os
 import shutil
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from crates import Failed, Step, run_steps_sh
@@ -106,22 +107,26 @@ class CargoStep(Step):
         super().__init__(kind, "AnTT", "", list(words), [kind], antt_sources(root, reader))
         self.work, self.say = Path(folder), say
 
-    def run(self, scratch):
-        cargo = shutil.which("cargo") or shutil.which("cargo", path=os.path.expanduser("~/.cargo/bin"))
-        if not cargo:
-            raise Failed(f"AnTT's {self.kind} has to be built once, and that needs Rust, but there is no `cargo`: see https://rustup.rs. "
-                         "Rustup then gets the version that antt/rust-toolchain.toml names.")
+    @contextmanager
+    def locked(self):
         self.work.mkdir(parents=True, exist_ok=True)
         lock = Lock(self.work / "lock")
         try:
             if not lock.take(wait=False):
                 self.say(f"waiting for another build of AnTT in {self.work}")
                 lock.take()
-            copy_changed(self.sources, self.work)
-            self.sources.check()
-            return {self.kind: self.build(self.work / "rattle", {"PATH": os.path.dirname(cargo) + os.pathsep + os.environ["PATH"]}, scratch)}
+            yield
         finally:
             lock.close()
+
+    def run(self, scratch):
+        cargo = shutil.which("cargo") or shutil.which("cargo", path=os.path.expanduser("~/.cargo/bin"))
+        if not cargo:
+            raise Failed(f"AnTT's {self.kind} has to be built once, and that needs Rust, but there is no `cargo`: see https://rustup.rs. "
+                         "Rustup then gets the version that antt/rust-toolchain.toml names.")
+        copy_changed(self.sources, self.work)
+        self.sources.check()
+        return {self.kind: self.build(self.work / "rattle", {"PATH": os.path.dirname(cargo) + os.pathsep + os.environ["PATH"]}, scratch)}
 
     @staticmethod
     def taken(path, scratch):

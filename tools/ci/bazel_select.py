@@ -20,7 +20,9 @@ SHARD_SECONDS each. What does not fit is listed as NOT RUN in the summary and le
 that would outlast its time limit is a worse answer than a plain list of what was left out.
 
 `run` runs one shard with `bazel test`, in the workspace folder, and exits with Bazel's status. A shard with no
-target says so and succeeds: that is a change that reaches no test, which the summary also says.
+target says so and succeeds: that is a change that reaches no test, which the summary also says. Every run of a
+shard that had targets leaves one line `rattle-ci-timing {...}` behind — expected seconds, real seconds, the targets —
+which tools/ci/durations.py gathers from the logs of the runs.
 
 Standard library only (the Bazel binary is the only other thing it needs).
 """
@@ -35,6 +37,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import zlib
 from pathlib import Path
 
@@ -48,6 +51,9 @@ import reach  # noqa: E402  (tools/proofs/reach.py: git paths to workspaces and 
 
 SHARD_SECONDS = 1800          # one shard should take about this long on a 4-CPU runner
 MAX_SHARDS = {"tests": 6, "proofs": 6}
+# The prefix of the one line every shard run prints: what it was told to take and what it took, as JSON, for
+# tools/ci/durations.py to read back from the log (a log lives 90 days, the shards file of a run lives one).
+TIMING_PREFIX = "rattle-ci-timing "
 # Seconds per target when nothing was measured: a proof checks a whole library, a test runs one program.
 DEFAULT_SECONDS = {"tests": 30.0, "proofs": 120.0}
 # A crate that no test proves (`reach.UNTESTED_CRATES`), when it has no time of its own: most are small, and a shard builds the
@@ -499,10 +505,14 @@ def warning_text(labels, done, limit_minutes):
 
 
 def run_shard(shards_file, kind, index, root, bazel="bazel", runner=subprocess.call, free=free_gb, floor=FLOOR_GB,
-              whole_above=WHOLE_ABOVE_GB, limit_minutes=None, summary=None):
+              whole_above=WHOLE_ABOVE_GB, limit_minutes=None, summary=None, now=time.monotonic):
     """Runs one shard in one Bazel call when `whole_above` GB are free, else one package at a time. A runner has 14 GB, a proof run writes far more, so when the free disk falls
     below `floor` GB after a package, `bazel clean` gives the outputs back before the next one (the next package builds
-    what it needs again). The result is the first failing status, and every package runs either way."""
+    what it needs again). The result is the first failing status, and every package runs either way.
+    When the shard had targets, the run ends with two things: one `rattle-ci-timing {...}` line with the expected and the
+    real seconds and the targets of the shard (for tools/ci/durations.py, which gathers them from the logs), and — when
+    `summary` names a file — one human line saying the same two numbers."""
+    t0 = now()
     group = shards_file[kind]
     # A full run (by hand or by night) is the last to ask for what did not fit: red, after this shard has run what it holds.
     lost = 0
@@ -569,6 +579,15 @@ def run_shard(shards_file, kind, index, root, bazel="bazel", runner=subprocess.c
             runner([bazel, "clean"], cwd=cwd)
     if timer:
         timer.cancel()
+    real = max(int(now() - t0), 1)
+    print(TIMING_PREFIX + json.dumps({"all": bool(shards_file.get("all")), "kind": kind, "limit": limit_minutes,
+                                      "of": len(group), "planned": s["seconds"], "real": real, "shard": index,
+                                      "status": int(status), "targets": s["labels"], "ws": s["ws"]},
+                                     separators=(",", ":"), sort_keys=True))
+    if summary:
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write(f"\n**This shard:** about {s['seconds'] // 60} min expected, {real // 60} min on this machine "
+                     f"({kind} shard {index} of {len(group)}).\n")
     return status or lost
 
 

@@ -105,11 +105,24 @@ pub fn insert_and_read(entry: Loose<'_, u32, u8>) -> u8
     *entry.insert_entry(9).get()
 }
 
-pub fn change_or_fill(entry: Loose<'_, u32, u8>) -> u8
-    ensures { result ≡ 3 }
+ghost { from Rattle.std.specs.Collections.RawMap use HasEntry };
+
+/// Read the value the callbacks supplied, then overwrite it through the loan.
+pub fn change_or_fill(entry: Loose<'_, u32, u8>, replacement: u8) -> u8
+    ensures read { result ≡ 3 }
+    ensures occupied {
+        (it : _) → entry ≡ inl it → (key old : ℕ)
+        × HasEntry it.0.old it.1 (key, old) × HasEntry it.0.new it.1 (key, replacement)
+    }
+    ensures vacant {
+        (it : _) → entry ≡ inr it → (slot : ℕ) × HasEntry it.0.new slot (it.1, replacement)
+    }
 {
     let entry = entry.and_modify(
         |value: &mut u8| ensures { value.new ≡ 3 } { *value = 3 },
     );
-    *entry.or_insert_with(|| ensures { result ≡ 3 } { 3 })
+    let value = entry.or_insert_with(|| ensures { result ≡ 3 } { 3 });
+    let before = *value;
+    *value = replacement;
+    before
 }

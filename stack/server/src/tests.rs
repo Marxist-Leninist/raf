@@ -1964,6 +1964,16 @@ fn ask(mut stream: TcpStream, path: &str) -> String {
     out.rsplit("\r\n\r\n").next().unwrap().to_owned()
 }
 
+/// Waits until the thread that served a connection is back in `accept`, beside the other one. (The client has the
+/// answer before that, and on a busy machine long before.)
+fn until_both_accept(server: &crate::Stopper) {
+    let since = Instant::now();
+    while server.0.pool.places().accepting < ACCEPTORS || server.0.pool.ready.load(Ordering::SeqCst) < ACCEPTORS {
+        assert!(since.elapsed() < Duration::from_secs(10), "the thread did not come back to `accept`");
+        std::thread::yield_now();
+    }
+}
+
 #[test]
 fn connections_one_after_another_share_threads_and_the_threads_end_when_idle() {
     let (address, _, stopper) = thread_server();
@@ -1993,6 +2003,31 @@ fn connections_one_after_another_share_threads_and_the_threads_end_when_idle() {
 
 #[test]
 fn a_connection_is_closed_when_it_has_ended_not_when_its_thread_has_a_new_place() {
+    // A thread that has served a connection itself, and finds both places in `accept` taken, waits for one. What it
+    // still holds of the connection stays open that long. First, a thread is brought into just that state and kept
+    // there: nothing else arrives that would make room.
+    let (address, _, stopper) = thread_server();
+    which_thread(address, "/id");
+    until_both_accept(&stopper);
+    let answered = || {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        stream.write_all(b"GET /id HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+        read_answer(&mut stream);
+        stream
+    };
+    // The other thread is in `accept`, so the one that accepts this serves it itself.
+    let mut held = answered();
+    // Meanwhile the other one gives the next to a new thread, which takes the free place when that one has ended.
+    drop(answered());
+    until_both_accept(&stopper);
+    // The client is done, and the server has nothing more to say: it closes at once.
+    let since = Instant::now();
+    held.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(held.read(&mut [0u8; 16]).unwrap(), 0);
+    assert!(since.elapsed() < THREAD_IDLE / 2, "closed after {:?}", since.elapsed());
+
+    // And several at once, however their threads take them.
     let (address, _, _) = thread_server();
     // Two threads get into `accept`: the one that accepts the first of these then serves it itself.
     which_thread(address, "/id");

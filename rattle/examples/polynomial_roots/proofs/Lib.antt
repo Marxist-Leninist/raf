@@ -1,0 +1,66 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+pub mod Arith
+pub mod NatCore
+pub mod NatOps
+pub mod NatBits
+pub mod RatArith
+pub mod IntRatGauss
+pub mod PolyArith
+pub mod PolyProofs
+
+from Prim.Native.Nat use suc
+
+from RattleGenerated.Prelude use
+    ThisTarget, List, [], cond, eqb, false, leb, length, drop, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from std.Path use ap
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Json
+pub mod ArithBridge
+from ArithBridge use box_zero_free_of_excl, poly_is_one_eval_ne_zero
+from Json use ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq
+
+from Rattle.core.specs.Lemmas.Auto use auto
+pub from Rattle.poly_roots.crate.proofs.NatCore use *
+pub from Rattle.poly_roots.crate.proofs.NatOps use *
+pub from Rattle.poly_roots.crate.proofs.NatBits use *
+pub from Rattle.poly_roots.crate.proofs.IntRatGauss use *
+pub from Rattle.poly_roots.crate.proofs.PolyProofs use *
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, at_bound
+from native.List use get_elem?, elements, lengths
+from std.List use append-nil, append_assoc
+from Rattle.poly_roots.specs.Solver use spec_counts_match
+from Rattle.poly_roots.specs use
+    count_up, count_down, all_one
+-- IMPORTS
+
+-- Winding counts are additive over concatenated edges.
+pub count_up_append : (xs ys : List ℕ) → count_up (xs ++ ys) ≡ count_up xs + count_up ys
+count_up_append [] ys = grind
+count_up_append (x ∷ xs) ys = grind (count_up_append xs ys)
+
+pub count_down_append : (xs ys : List ℕ) → count_down (xs ++ ys) ≡ count_down xs + count_down ys
+count_down_append [] ys = grind
+count_down_append (x ∷ xs) ys = grind (count_down_append xs ys)
+
+-- Zero-exclusion is closed under edge concatenation.
+pub all_one_append : (xs ys : List ℕ) → all_one (xs ++ ys) ≡ cond (eqb (all_one xs) 1) (all_one ys) 0
+all_one_append [] ys = grind
+all_one_append (x ∷ xs) ys = grind (all_one_append xs ys)
+
+-- Helper lemma for slice drop at end.
+pub drop_all_nil : (xs : List ℕ) → drop (length xs) xs ≡ []
+drop_all_nil [] = grind
+drop_all_nil (x ∷ xs) = grind (drop_all_nil xs)
+
+-- Helper lemma: different-length lists never satisfy spec_counts_match.
+pub counts_match_len_ne :
+    (cs ds : List ℕ) → (length cs ≡ length ds → ⊥) → spec_counts_match cs ds ≡ false
+counts_match_len_ne [] [] h = grind
+counts_match_len_ne [] (_ ∷ _) _ = grind
+counts_match_len_ne (_ ∷ _) [] _ = grind
+counts_match_len_ne (c ∷ cs) (d ∷ ds) h =
+    grind (counts_match_len_ne cs ds (λ e. h (ap suc e)))
+
+pub ruleset default_tactic = (auto, drop_next, drop_all_nil, at_bound, count_up_append, count_down_append, all_one_append, ws_prefix_len_bound, bytes_eq_diff_len, drop_zero_list, drop_one_cons, drop_length_eq, counts_match_len_ne, box_zero_free_of_excl, poly_is_one_eval_ne_zero)

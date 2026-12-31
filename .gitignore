@@ -5,3 +5,7 @@ __pycache__/
 
 # The macOS bootstrap builds here (docs/project/MISTAKES.yaml build-output-committed)
 /build/
+
+# Nix build output links
+/result
+/result-*

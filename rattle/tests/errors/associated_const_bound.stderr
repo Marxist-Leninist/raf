@@ -1,0 +1,23 @@
+error: expected a constant of the const parameter's type, or a `usize` for a length
+  --> associated_const_bound.rt:12:26
+   |
+12 | fn by_parameter<T: Takes<N = 3>>() {}
+   |                          ^
+
+error: these generic arguments don't fit
+  --> associated_const_bound.rt:14:19
+   |
+14 | fn by_constant<T: Has<N = 4>>() {}
+   |                   ^^^
+
+error: these generic arguments don't fit
+  --> associated_const_bound.rt:18:24
+   |
+18 |         fn by_macro<T: Has<N = $value>>() {}
+   |                        ^^^
+note: in the macro call at associated_const_bound.rt:22:1
+   |
+22 | from_block!({ 5 });
+   | ^^^^^^^^^^^^^^^^^^^
+
+found 3 errors

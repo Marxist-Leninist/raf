@@ -244,7 +244,14 @@ pub(super) fn generic_argument(parser: &mut Parser<'_>)
     } else if parser.at(Identifier) && parser.second_is(Eq) {
         parser.keep();
         parser.skip();
-        parser.later(&[Task::Type, Task::Close(start, Form::AssociatedType)]);
+        if at_literal(parser) {
+            parser.keep();
+            parser.close(start, Form::AssociatedConst);
+        } else if at_block(parser) || parser.at(OpenBlockLike) {
+            parser.later(&[Task::BlockLike, Task::Close(start, Form::AssociatedConst)]);
+        } else {
+            parser.later(&[Task::Type, Task::Close(start, Form::AssociatedType)]);
+        }
     } else if at_block(parser) || parser.at(OpenBlockLike) {
         parser.later(&[Task::BlockLike, Task::Close(start, Form::ConstArgument)]);
     } else if parser.eat(OpenExpression) {

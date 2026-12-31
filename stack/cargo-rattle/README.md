@@ -206,8 +206,8 @@ itself, and what it leads to is left alone. These are the person's own choice an
 folder named with `--target-dir`, the one that `new` or `init` gets, the one that `pack` writes into, and the
 `install` root. A link is refused in the PATH of `vendor` when that is below the project's folder or the current one,
 at `src` for `init`, and at the archive's own name for `pack`. A package's `test` uses the target folder too, but its
-doc tests are built in a temporary folder, and a package that is downloaded for them goes into `target/packages`,
-whatever `--target-dir` says. A Bazel `test` and `install` use Bazel's output tree.
+doc tests are built in a temporary folder, and a package that is downloaded for them goes into the
+`packages` of the target folder. A Bazel `test` and `install` use Bazel's output tree.
 
 **A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
@@ -267,8 +267,9 @@ dependency gets an implicit feature of its own name unless a feature references 
 `build`, `run`, `check`, `prove` and `test` take `--features` (`-F`, comma or space
 separated, repeatable), `--no-default-features` and `--all-features`; `test` in a Bazel module
 refuses them because Bazel `rattle_test` targets fix `crate_features` in `BUILD.bazel`. When two
-packages ask for different features of a third, the third gets their union, as in Cargo. An
-unknown feature is an error that names it. Enabled features are passed to the compiler as
+packages ask for different features of a third, the third gets their union, as in Cargo. When `add`,
+`update` or `vendor` gives an entry another version or place, its `optional`, `features` and
+`default_features` stay. An unknown feature is an error that names it. Enabled features are passed to the compiler as
 `--feature CRATE/NAME`, and `prove` prints which features its answer is about (since another
 feature set is another program). A feature selects optional dependencies and `cfg(feature = "NAME")`
 in `.rs` files only: `.rt` files take only `cfg(test)`, and adding `cfg(feature)` to `.rt` files
@@ -1010,7 +1011,7 @@ cargo rattle: wrote Rattle.json
   all members have one lock: `remove -p one tiny` is refused while the member `two`, or a package that
   it lists, requires `tiny`, unless `two` lists `tiny` itself.
 - **What a package requires** comes from its own manifest when that is on this machine (a
-  `path`, a `file:///` archive, or one in `--archives`), and else from `Rattle.lock.json`.
+  `path`, a `file:///` archive, or one in `--archives` or `target/packages`), and else from `Rattle.lock.json`.
   When neither knows, the command removes what you named and warns that it could not check.
 - **`-p MEMBER`** picks the workspace member to change. At the root of a workspace it is
   needed, since the root lists no packages.
@@ -1057,7 +1058,7 @@ $ cargo rattle metadata --pretty
 - **A package's own manifest is not in its entry, only in the archive.** So the command
   does not download: `status` says what it could read. `path`: the folder's `Rattle.json`
   was read. `archive`: an archive was found here (a `file:///` URL, or `NAME-VERSION.zip`
-  in the folder of `--archives DIR`), its sha256 is the entry's, and its manifest was
+  in the folder of `--archives DIR` or in the `target/packages` where a build put it), its sha256 is the entry's, and its manifest was
   read; `local_path` is that file. `not-fetched`: no archive here, so `crates` and
   `dependencies` are `null` (unknown, not empty). `sha256-mismatch`: an archive was there
   with another hash, and it is not read. `unreadable`: the archive, folder or entry is
@@ -1152,7 +1153,7 @@ cargo rattle: Rattle.lock.json is up to date
   has it) and `requires` (name to least version, from the package's own manifest). Top
   level `requires` is the program's own, when its manifest has one.
 - **What `lock` checks.** Each archive is taken as `vendor` takes it (a `file:///` url, else
-  `--archives DIR`, else a download; `--offline` allows none) and its sha256 has to be the
+  `--archives DIR`, else `target/packages`, else a download; `--offline` allows none) and its sha256 has to be the
   entry's. Then every `requires`, the program's and each package's, has to be met the way
   the build meets it: the package is in `packages`, with the same first number (or first two
   if that is 0) and at least the version asked. If any package fails, nothing is written and
@@ -1163,7 +1164,7 @@ cargo rattle: Rattle.lock.json is up to date
   not JSON or not of `format_version` 1. For a package whose archive is not on this
   machine it takes `requires` from the lock, which is safe because the sha256 fixes the
   archive, and the sha256 is compared. An archive that is here (a `file:///` url,
-  `--archives`) or a `path` folder is read, and has to agree. `build`, `check`, `run`,
+  `--archives`, `target/packages`) or a `path` folder is read, and has to agree. `build`, `check`, `run`,
   `prove`, `test`, `tree`, `metadata`, `bench`, `install`, `lock` and `vendor` all take
   `--locked` and `--offline`.
 - **`--offline`**: no network connection. On `lock`, an archive that is not here is answered
@@ -1208,7 +1209,8 @@ stdout in place of the one in Rattle.json, and the build needs no network
   name and version, also if the entry is `optional`: a build that uses it would refuse it. All packages are checked and unpacked in a scratch folder first, and the
   command lists every package that failed. If one did, the vendor folder is not touched.
 - **Where an archive comes from.** A `file:///` url; else `NAME-VERSION.zip` in `--archives
-  DIR`; else a download from the `https://` url, as `add` does. `--offline` allows no
+  DIR`; else the one that a build of the program (or of a member of the workspace) left in `target/packages`, if it has
+  the entry's `sha256`; else a download from the `https://` url, as `add` does. `--offline` allows no
   download, and a missing archive is then an error that names the package.
 - **`.cargo-checksum.json`.** Each vendored folder gets the file that `cargo vendor` writes:
   `{"files": {"src/lib.rt": "<sha256>", ...}, "package": "<sha256 of the archive>"}`, with
@@ -1240,8 +1242,9 @@ $ cargo rattle update [NAME...] [--precise VERSION] [--recursive] [--dry-run] [-
 `update` takes newer versions of the packages in the `packages` of `Rattle.json` (the nearest one, as for `add`) and
 writes `Rattle.lock.json` again. `Rattle.json` is the lock that a build reads (the RFC
 for packages: "`Rattle.json` is the lock file as well"), so the entries that move are
-rewritten there: `version`, `url` and `sha256`, as the index's record gives them. Every
-other key stays, and the file is written as `add` writes it (two-space indent). What a
+rewritten there: `version`, `url` and `sha256`, as the index's record gives them. Such an
+entry keeps its `optional`, `features` and `default_features`, and no other key. The rest of
+the file stays, and it is written as `add` writes it (two-space indent). What a
 version requires is read from the index, whose records hold `requires` from the archive's
 own manifest, so no archive is downloaded.
 
@@ -1589,8 +1592,9 @@ pass (`--no-run` and `--target` skip them). The package is the nearest folder at
 `--doc` runs only the examples and needs no Bazel.
 
 Each example is built as a program of its own that depends on the library (and on the
-library's other crates of the package), with `rattle build --unproved`, and run. The compiler
-is a folder with `rattle` and `std/`, as `stack/rattle.sh` takes it, named by `--compiler` or
+library's other crates of the package, and those of its `packages`), with
+`rattle build --unproved`, and run. The compiler is a folder with `rattle` and `std/`,
+as `stack/rattle.sh` takes it, named by `--compiler` or
 `$RATTLE_COMPILER`. Examples and no compiler is a refusal (exit 1), not a pass. **Nothing is
 proved here**: an example checks what the library does, and the proofs stay with `rattle_test`
 and Bazel.
@@ -1619,8 +1623,7 @@ Rustdoc's rules, as far as Rattle has them:
   (`name.rt`, `name/mod.rt`, `.rs` too), not a module with a `#[path]`.
 
 Not supported: `/** */` doc comments, a `?` at the end of an example (the wrapper's `main`
-returns nothing), doc comments from macros, and an example that needs a crate from another
-package (it is refused, as Rattle has none yet). The scan reads lines, not Rattle: a `///` line
+returns nothing), and doc comments from macros. The scan reads lines, not Rattle: a `///` line
 inside a raw string, or braces in a raw string, can confuse the name of a test, never what runs.
 The examples are not run by Bazel, so they do not show in `bazel test //...`.
 

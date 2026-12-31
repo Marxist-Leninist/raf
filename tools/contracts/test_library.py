@@ -152,6 +152,24 @@ class LibraryTests(unittest.TestCase):
     def lacks_of(self, name):
         return self.lacks["core::list::<List<T>>::" + name]
 
+    def test_a_root_that_is_not_a_folder_or_has_no_function_is_refused_and_nothing_is_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "empty"))  # a folder that exists, as the library's own would if it moved
+            for root in (os.path.join(tmp, "nope"), os.path.abspath(__file__), os.path.join(tmp, "empty")):
+                for flags in (["--check"], ["--write"], ["--silent"]):
+                    with self.subTest(root=root, flags=flags), mock.patch.object(library, "write") as write, \
+                         contextlib.redirect_stdout(io.StringIO()) as out:
+                        self.assertEqual(library.main(["--root", root] + flags), 1)
+                        self.assertRegex(out.getvalue(), "library folder does not exist|no public function found there")
+                        write.assert_not_called()  # --write would have emptied silent.txt and the table
+
+    def test_a_json_file_that_cannot_be_written_is_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out, \
+             mock.patch.object(library, "survey", return_value=[mock.Mock(**{"as_dict.return_value": {}})]):
+            self.assertEqual(library.main(["--root", tmp, "--json", tmp]), 1)  # a folder
+            self.assertEqual(library.main(["--root", tmp, "--json", os.path.join(tmp, "no", "x.json")]), 1)
+        self.assertEqual(out.getvalue().count("cannot be written"), 2)
+
     def test_a_result_that_no_clause_names(self):
         self.assertEqual(self.lacks_of("len"), [])
         self.assertEqual(self.lacks_of("a_field"), ["result"])

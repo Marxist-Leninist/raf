@@ -307,6 +307,22 @@ class LockTests(unittest.TestCase):
             self.assertIn(words, err)
             self.assertIn("Rattle.lock.json", err)
 
+    def test_a_requirement_in_the_lock_that_is_no_version_is_refused_with_a_hint(self):
+        self.program()
+        self.run_lock()
+        good = self.lock_path.read_text()
+        for want in (5, None, [], {"version": "0.1.0"}):
+            for holder in ("the program", "a package"):
+                lock = json.loads(good)
+                (lock if holder == "the program" else lock["packages"][-1])["requires"] = {"core": want}
+                self.lock_path.write_text(json.dumps(lock))
+                for argv in (("--locked",), ("--offline",)):
+                    with self.subTest(want=want, holder=holder, argv=argv):
+                        _, err = self.run_lock(*argv, code=1)
+                        self.assertIn("is not a lock file that this command wrote; run `cargo rattle lock`", err)
+        self.run_lock()  # as the hint says
+        self.assertEqual(self.lock_path.read_text(), good)
+
     # vendor
 
     def test_vendor_locked_needs_a_current_lock_and_writes_nothing_without(self):

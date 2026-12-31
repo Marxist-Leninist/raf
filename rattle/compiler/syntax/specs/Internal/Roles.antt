@@ -105,7 +105,8 @@ belongs Sort.segment it kind text =
 belongs Sort.type it kind text = is_type it kind text
 belongs Sort.argument it kind text =
     is_among it
-      [ Form.AssociatedBound, Form.AssociatedType, Form.ConstArgument, Form.GenericAssociatedType ]
+      [ Form.AssociatedBound, Form.AssociatedConst, Form.AssociatedType, Form.ConstArgument,
+        Form.GenericAssociatedType ]
     || same_kind kind Lifetime
     || is_literal kind
     || is_type it kind text
@@ -180,6 +181,7 @@ are_parts Form.FnSegment all =
 are_parts Form.LevelFnSegment all = has_parts all 0 [ Role.word, Role.list (Role.of Sort.argument),
     Role.list (Role.of Sort.type), Role.option (Role.of Sort.type) ]
 are_parts Form.AssociatedType all = has_parts all 0 [ Role.word, Role.of Sort.type ]
+are_parts Form.AssociatedConst all = has_parts all 0 [ Role.word, Role.of Sort.expr ]
 are_parts Form.ReferenceType all =
     has_parts all 0 [ Role.option Role.word, Role.any, Role.any, Role.of Sort.type ]
 are_parts Form.PointerType all = has_parts all 0 [ Role.any, Role.of Sort.type ]
