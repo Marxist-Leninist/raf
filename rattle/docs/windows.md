@@ -1,5 +1,7 @@
 # Rattle on Windows
 
+> This fork adds [`cargo-rattle prove-windows`](../../win-model/proof/README.md) for named x86-64 Windows machine-code contracts. Use the script in this checkout. Its scoped receipt is separate from the compiler's Linux verdict. The ordinary Windows build has no whole-program guarantee.
+
 This page says how to get the Rattle compiler onto a Windows machine today, how to build and run a first program with it, and what does not work yet. Every step comes from a script or test in this repository, and each one names it. Read [What is missing](#what-is-missing) before you start.
 
 Short version:
