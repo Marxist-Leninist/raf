@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "cubin_sha256": "86a9f45ce376f9b19f7d93ee5f073f001f02b236c44e6d1e3f1f1d7c1f40f73d",
+  "launches": 421,
+  "launches_by_kernel": {
+    "projected_clamp_loop_gates_master_bf16": 201,
+    "seq_mono_weights_f32": 220
+  },
+  "projected_clamp_err_master": 0.0,
+  "projected_clamp_err_bf16": 0.0,
+  "projected_clamp_err_mom": 0.0,
+  "seq_mono_weights_max_err": 0.0,
+  "us_per_kernel_pair": 192.37,
+  "peak_vram_mb": 0.07
+}

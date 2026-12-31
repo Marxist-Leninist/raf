@@ -1,0 +1,445 @@
+{
+  "ckpt": "/mnt/jetson-ssd/agillm3-700m-looped-pretrain/agy_plateau_break_20261231/backup_step13200.pt",
+  "base_step": 13200,
+  "stream_steps": 48,
+  "state_dict_tensors": 349,
+  "baseline": {
+    "combined_hf_nll_K4": 4.1435,
+    "combined_hf_nll_K6": 4.1426,
+    "val_fineweb_edu_nll": {
+      "K1": 4.6773,
+      "K2": 4.6758,
+      "K3": 4.6748,
+      "K4": 4.6741,
+      "K5": 4.6734,
+      "K6": 4.6732
+    },
+    "val_finemath_nll": {
+      "K1": 3.6155,
+      "K2": 3.6141,
+      "K3": 3.6135,
+      "K4": 3.6129,
+      "K5": 3.6124,
+      "K6": 3.6121
+    },
+    "fw_gain_k4_k1": -0.0032,
+    "fw_gain_k6_k1": -0.0041,
+    "fm_gain_k4_k1": -0.0026,
+    "fm_gain_k6_k1": -0.0034,
+    "fw_monotone_k1_k6": true,
+    "fm_monotone_k1_k6": true,
+    "dory_dev_nll_K4": 2.8376,
+    "val_everyday_chat_nll_K4": 3.2544,
+    "val_arith_heldout_nll_K4": 0.2169,
+    "gammas": [
+      0.06,
+      0.06,
+      0.06,
+      0.06,
+      0.06
+    ],
+    "mix_sig": [
+      0.3162,
+      0.2847,
+      0.2779,
+      0.2818,
+      0.2771
+    ],
+    "eval_s": 169.6
+  },
+  "arms": {
+    "arm_u2_32k_seqmono": {
+      "spec": {
+        "desc": "4x BigBatch 32K (12 upd) + lr_trunk=3.1e-5 + lr_loop=3e-4 + lr_gates=2.5e-3 + seq-mean mono(0.55) + bptt2 + projected clamp",
+        "outer_accum": 4,
+        "use_fixed_lr": true,
+        "lr_trunk_base": 3.1e-05,
+        "lr_loop": 0.00028,
+        "lr_gates": 0.0025,
+        "schedule": "fast2",
+        "lambda_seq_mono": 0.55,
+        "mono_margin": 0.03,
+        "bptt_window": 2,
+        "smart_k": 1,
+        "cycle_smart": true,
+        "asst_weight": 1.35,
+        "grad_clip": 2.0,
+        "gamma_min": 0.06,
+        "gamma_max": 0.65
+      },
+      "train_s": 771.7,
+      "median_tok_s": 648.7,
+      "peak_vram_gb": 10.08,
+      "schema_abi_ok": true,
+      "gamma_m": [
+        -0.005,
+        -0.000676,
+        -0.000438,
+        0.0,
+        0.0
+      ],
+      "eval": {
+        "combined_hf_nll_K4": 4.1347,
+        "combined_hf_nll_K6": 4.1341,
+        "val_fineweb_edu_nll": {
+          "K1": 4.6684,
+          "K2": 4.6668,
+          "K3": 4.666,
+          "K4": 4.6652,
+          "K5": 4.6648,
+          "K6": 4.6645
+        },
+        "val_finemath_nll": {
+          "K1": 3.6068,
+          "K2": 3.6054,
+          "K3": 3.6045,
+          "K4": 3.6042,
+          "K5": 3.6038,
+          "K6": 3.6038
+        },
+        "fw_gain_k4_k1": -0.0032,
+        "fw_gain_k6_k1": -0.0039,
+        "fm_gain_k4_k1": -0.0026,
+        "fm_gain_k6_k1": -0.003,
+        "fw_monotone_k1_k6": true,
+        "fm_monotone_k1_k6": true,
+        "dory_dev_nll_K4": 2.8204,
+        "val_everyday_chat_nll_K4": 3.2385,
+        "val_arith_heldout_nll_K4": 0.2169,
+        "gammas": [
+          0.0809,
+          0.0642,
+          0.0659,
+          0.06,
+          0.06
+        ],
+        "mix_sig": [
+          0.3176,
+          0.286,
+          0.2782,
+          0.2807,
+          0.2768
+        ],
+        "eval_s": 169.62
+      },
+      "delta_combK4": -0.0088,
+      "delta_combK6": -0.0085
+    },
+    "arm_u3_32k_purece": {
+      "spec": {
+        "desc": "4x BigBatch 32K (12 upd) + lr_trunk=3.1e-5 + lr_loop=3e-4 + lr_gates=2.5e-3 + pure CE (mono=0.0) + bptt2 + projected clamp",
+        "outer_accum": 4,
+        "use_fixed_lr": true,
+        "lr_trunk_base": 3.1e-05,
+        "lr_loop": 0.00028,
+        "lr_gates": 0.0025,
+        "schedule": "fast2",
+        "lambda_seq_mono": 0.0,
+        "mono_margin": 0.03,
+        "bptt_window": 2,
+        "smart_k": 1,
+        "cycle_smart": true,
+        "asst_weight": 1.35,
+        "grad_clip": 2.0,
+        "gamma_min": 0.06,
+        "gamma_max": 0.65
+      },
+      "train_s": 904.4,
+      "median_tok_s": 565.5,
+      "peak_vram_gb": 10.07,
+      "schema_abi_ok": true,
+      "gamma_m": [
+        -0.003128,
+        -0.000452,
+        -0.000346,
+        0.0,
+        0.0
+      ],
+      "eval": {
+        "combined_hf_nll_K4": 4.135,
+        "combined_hf_nll_K6": 4.1347,
+        "val_fineweb_edu_nll": {
+          "K1": 4.6688,
+          "K2": 4.667,
+          "K3": 4.6662,
+          "K4": 4.6654,
+          "K5": 4.6653,
+          "K6": 4.6649
+        },
+        "val_finemath_nll": {
+          "K1": 3.6077,
+          "K2": 3.6063,
+          "K3": 3.6054,
+          "K4": 3.6047,
+          "K5": 3.6047,
+          "K6": 3.6044
+        },
+        "fw_gain_k4_k1": -0.0034,
+        "fw_gain_k6_k1": -0.0039,
+        "fm_gain_k4_k1": -0.003,
+        "fm_gain_k6_k1": -0.0033,
+        "fw_monotone_k1_k6": true,
+        "fm_monotone_k1_k6": true,
+        "dory_dev_nll_K4": 2.8223,
+        "val_everyday_chat_nll_K4": 3.238,
+        "val_arith_heldout_nll_K4": 0.2171,
+        "gammas": [
+          0.0776,
+          0.0627,
+          0.0642,
+          0.06,
+          0.06
+        ],
+        "mix_sig": [
+          0.3171,
+          0.2855,
+          0.2781,
+          0.2811,
+          0.2769
+        ],
+        "eval_s": 227.54
+      },
+      "delta_combK4": -0.0085,
+      "delta_combK6": -0.0079
+    },
+    "arm_u4_32k_deep_purece": {
+      "spec": {
+        "desc": "4x BigBatch 32K (12 upd) + lr_trunk=3.1e-5 + lr_loop=2.8e-4 + lr_gates=2.5e-3 + pure CE (mono=0.0) + deep2 [1,2,4,6] + bptt2 + projected clamp",
+        "outer_accum": 4,
+        "use_fixed_lr": true,
+        "lr_trunk_base": 3.1e-05,
+        "lr_loop": 0.00028,
+        "lr_gates": 0.0025,
+        "schedule": "deep2",
+        "lambda_seq_mono": 0.0,
+        "mono_margin": 0.03,
+        "bptt_window": 2,
+        "smart_k": 1,
+        "cycle_smart": true,
+        "asst_weight": 1.35,
+        "grad_clip": 2.0,
+        "gamma_min": 0.06,
+        "gamma_max": 0.65
+      },
+      "train_s": 956.4,
+      "median_tok_s": 547.6,
+      "peak_vram_gb": 10.07,
+      "schema_abi_ok": true,
+      "gamma_m": [
+        -0.002642,
+        -0.000445,
+        -0.000639,
+        -7e-06,
+        0.0
+      ],
+      "eval": {
+        "combined_hf_nll_K4": 4.1361,
+        "combined_hf_nll_K6": 4.1355,
+        "val_fineweb_edu_nll": {
+          "K1": 4.6696,
+          "K2": 4.6681,
+          "K3": 4.6672,
+          "K4": 4.6663,
+          "K5": 4.6659,
+          "K6": 4.6656
+        },
+        "val_finemath_nll": {
+          "K1": 3.6088,
+          "K2": 3.6074,
+          "K3": 3.6065,
+          "K4": 3.6059,
+          "K5": 3.6055,
+          "K6": 3.6053
+        },
+        "fw_gain_k4_k1": -0.0033,
+        "fw_gain_k6_k1": -0.004,
+        "fm_gain_k4_k1": -0.0029,
+        "fm_gain_k6_k1": -0.0035,
+        "fw_monotone_k1_k6": true,
+        "fm_monotone_k1_k6": true,
+        "dory_dev_nll_K4": 2.8239,
+        "val_everyday_chat_nll_K4": 3.2413,
+        "val_arith_heldout_nll_K4": 0.2169,
+        "gammas": [
+          0.0754,
+          0.0645,
+          0.0662,
+          0.0601,
+          0.06
+        ],
+        "mix_sig": [
+          0.3171,
+          0.2842,
+          0.2779,
+          0.2812,
+          0.2769
+        ],
+        "eval_s": 243.26
+      },
+      "delta_combK4": -0.0074,
+      "delta_combK6": -0.0071
+    },
+    "arm_u5_32k_sm87_v3chat": {
+      "spec": {
+        "desc": "v4.6.2 cand A: 32K (lr=3.1e-5) + SM87 CUBIN seq-mean mono(0.55) + clean smart_mix_v3 (1/16, u=0.25, a=1.80) + fast2 + bptt2",
+        "outer_accum": 4,
+        "use_fixed_lr": true,
+        "lr_trunk_base": 3.1e-05,
+        "lr_loop": 0.00028,
+        "lr_gates": 0.0025,
+        "schedule": "fast2",
+        "lambda_seq_mono": 0.55,
+        "mono_margin": 0.03,
+        "bptt_window": 2,
+        "smart_k": 1,
+        "cycle_smart": true,
+        "smart_mix_ver": 3,
+        "user_weight": 0.25,
+        "asst_weight": 1.8,
+        "grad_clip": 2.0,
+        "gamma_min": 0.06,
+        "gamma_max": 0.65,
+        "use_sm87_uc": true
+      },
+      "train_s": 1091.8,
+      "median_tok_s": 473.5,
+      "peak_vram_gb": 10.08,
+      "schema_abi_ok": true,
+      "sm87_uc_launches": 120,
+      "gamma_m": [
+        -0.006449,
+        -0.000702,
+        -0.000539,
+        0.0,
+        0.0
+      ],
+      "eval": {
+        "combined_hf_nll_K4": 4.1346,
+        "combined_hf_nll_K6": 4.1341,
+        "val_fineweb_edu_nll": {
+          "K1": 4.6676,
+          "K2": 4.6659,
+          "K3": 4.6651,
+          "K4": 4.6644,
+          "K5": 4.664,
+          "K6": 4.6637
+        },
+        "val_finemath_nll": {
+          "K1": 3.6076,
+          "K2": 3.6059,
+          "K3": 3.6055,
+          "K4": 3.6049,
+          "K5": 3.6048,
+          "K6": 3.6046
+        },
+        "fw_gain_k4_k1": -0.0032,
+        "fw_gain_k6_k1": -0.0039,
+        "fm_gain_k4_k1": -0.0027,
+        "fm_gain_k6_k1": -0.003,
+        "fw_monotone_k1_k6": true,
+        "fm_monotone_k1_k6": true,
+        "dory_dev_nll_K4": 2.8419,
+        "val_everyday_chat_nll_K4": 3.1724,
+        "val_arith_heldout_nll_K4": 0.2439,
+        "gammas": [
+          0.0823,
+          0.0641,
+          0.0659,
+          0.06,
+          0.06
+        ],
+        "mix_sig": [
+          0.3194,
+          0.2856,
+          0.2781,
+          0.2817,
+          0.2771
+        ],
+        "eval_s": 235.52
+      },
+      "delta_combK4": -0.0089,
+      "delta_combK6": -0.0085
+    },
+    "arm_u6_32k_sm87_v3chat_fast2k6": {
+      "spec": {
+        "desc": "v4.6.2 cand B: 32K (lr=3.1e-5) + SM87 CUBIN seq-mean mono(0.55) + clean smart_mix_v3 (1/16, u=0.25, a=1.80) + fast2_k6 [1,1,2,6]/[1,2,4,6] + bptt2",
+        "outer_accum": 4,
+        "use_fixed_lr": true,
+        "lr_trunk_base": 3.1e-05,
+        "lr_loop": 0.00028,
+        "lr_gates": 0.0025,
+        "schedule": "fast2_k6",
+        "lambda_seq_mono": 0.55,
+        "mono_margin": 0.03,
+        "bptt_window": 2,
+        "smart_k": 1,
+        "cycle_smart": true,
+        "smart_mix_ver": 3,
+        "user_weight": 0.25,
+        "asst_weight": 1.8,
+        "grad_clip": 2.0,
+        "gamma_min": 0.06,
+        "gamma_max": 0.65,
+        "use_sm87_uc": true
+      },
+      "train_s": 1101.6,
+      "median_tok_s": 430.8,
+      "peak_vram_gb": 10.08,
+      "schema_abi_ok": true,
+      "sm87_uc_launches": 120,
+      "gamma_m": [
+        -0.00441,
+        -0.000815,
+        -0.000947,
+        3.6e-05,
+        0.0
+      ],
+      "eval": {
+        "combined_hf_nll_K4": 4.1349,
+        "combined_hf_nll_K6": 4.1347,
+        "val_fineweb_edu_nll": {
+          "K1": 4.6676,
+          "K2": 4.6657,
+          "K3": 4.6649,
+          "K4": 4.6641,
+          "K5": 4.6639,
+          "K6": 4.6637
+        },
+        "val_finemath_nll": {
+          "K1": 3.6084,
+          "K2": 3.6073,
+          "K3": 3.6064,
+          "K4": 3.6058,
+          "K5": 3.6055,
+          "K6": 3.6056
+        },
+        "fw_gain_k4_k1": -0.0035,
+        "fw_gain_k6_k1": -0.0039,
+        "fm_gain_k4_k1": -0.0026,
+        "fm_gain_k6_k1": -0.0028,
+        "fw_monotone_k1_k6": true,
+        "fm_monotone_k1_k6": false,
+        "dory_dev_nll_K4": 2.8449,
+        "val_everyday_chat_nll_K4": 3.1714,
+        "val_arith_heldout_nll_K4": 0.243,
+        "gammas": [
+          0.0801,
+          0.0657,
+          0.0679,
+          0.0601,
+          0.06
+        ],
+        "mix_sig": [
+          0.3189,
+          0.2856,
+          0.2781,
+          0.2818,
+          0.2771
+        ],
+        "eval_s": 230.1
+      },
+      "delta_combK4": -0.0086,
+      "delta_combK6": -0.0079
+    }
+  }
+}

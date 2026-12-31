@@ -1,0 +1,60 @@
+{
+  "source": "LoopUncollapsePolicy.antt",
+  "source_sha256": "8cd01b58fd797966ef39a7a19b0653ef09b3103da98ec9f818c3e97ae989661e",
+  "antt": "/mnt/jetson-ssd/Jetson-Storage/Builds/rattle-antt/release/antt",
+  "clean_rc": 0,
+  "lib_report": {
+    "name": "LoopUncollapsePolicy",
+    "verdict": "accepted",
+    "counts": {
+      "admitted": 44,
+      "admitted_by_signature": 0,
+      "axioms": 0,
+      "errors_outside": 0,
+      "rejected": 0,
+      "undetermined": 0,
+      "with_holes": 0
+    },
+    "holes": {
+      "declarations": 0,
+      "goals": 0
+    },
+    "kernel_checked": true
+  },
+  "mutants_total": 8,
+  "mutants_rejected": 8,
+  "mutants": {
+    "admit_forbidden_per_token_hinge": {
+      "rc": 1,
+      "msg": "/tmp/loop-uncollapse-proof-yxsatoz0/antt-project.json: 3 libraries checked together: 126 module(s), 1 with errors, 3742 declaration(s) admitted, 1 not, in 3.29 s"
+    },
+    "allow_zero_gate_collapse": {
+      "rc": 1,
+      "msg": "/tmp/loop-uncollapse-proof-qaberp2u/antt-project.json: 3 libraries checked together: 126 module(s), 1 with errors, 3742 declaration(s) admitted, 1 not, in 3.43 s"
+    },
+    "allow_unit_gate_blowup": {
+      "rc": 1,
+      "msg": "/tmp/loop-uncollapse-proof-brnee32n/antt-project.json: 3 libraries checked together: 126 module(s), 1 with errors, 3742 declaration(s) admitted, 1 not, in 3.28 s"
+    },
+    "keep_downward_momentum_at_floor": {
+      "rc": 1,
+      "msg": "/tmp/loop-uncollapse-proof-_rlmvzc3/antt-project.json: 3 libraries checked together: 126 module(s), 1 with errors, 3742 declaration(s) admitted, 1 not, in 3.37 s"
+    },
+    "drop_upward_escape_momentum_at_floor": {
+      "rc": 1,
+      "msg": "/tmp/loop-uncollapse-proof-blj47p0_/antt-project.json: 3 libraries checked together: 126 module(s), 1 with errors, 3742 declaration(s) admitted, 1 not, in 3.29 s"
+    },
+    "seq_mono_penalizes_improving_seq": {
+      "rc": 1,
+      "msg": "/tmp/loop-uncollapse-proof-e5c665ik/antt-project.json: 3 libraries checked together: 126 module(s), 1 with errors, 3742 declaration(s) admitted, 1 not, in 3.39 s"
+    },
+    "admit_unsafe_trunk_lr_140": {
+      "rc": 1,
+      "msg": "/tmp/loop-uncollapse-proof-1gxtx3og/antt-project.json: 3 libraries checked together: 126 module(s), 1 with errors, 3742 declaration(s) admitted, 1 not, in 3.34 s"
+    },
+    "admit_corrupted_smartmix_v1": {
+      "rc": 1,
+      "msg": "/tmp/loop-uncollapse-proof-05hhcabf/antt-project.json: 3 libraries checked together: 126 module(s), 1 with errors, 3742 declaration(s) admitted, 1 not, in 3.46 s"
+    }
+  }
+}

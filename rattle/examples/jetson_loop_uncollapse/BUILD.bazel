@@ -1,0 +1,24 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+exports_files([
+    "README.md",
+    "manifest.json",
+    "check_release.py",
+    "LoopUncollapsePolicy.antt",
+    "check_loop_uncollapse_proof.py",
+    "proof_receipt.json",
+    "rattle_uncollapse_sm87.ptx",
+    "rattle_uncollapse_driver.py",
+    "loop_uncollapse.py",
+    "smartmix_v3_stream.py",
+    "train_v46_uncollapsed.py",
+    "train_v462_uncollapsed_sm87.py",
+    "ab_loop_uncollapse.py",
+    "diagnose_loop_collapse_lean.py",
+    "verify_hinge_bug.py",
+    "test_loop_uncollapse.py",
+    "test_sm87_uncollapse.py",
+    "sm87_parity_receipt.json",
+    "ab_uncollapse_results.json",
+])
