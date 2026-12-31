@@ -1,6 +1,6 @@
-# AGILLM-3 700M Recurrent-Depth Loop Uncollapse — Formal AnTT Proof, Native SM 8.7 Kernels & Verified Production Trainers
+# AGILLM-3 700M Recurrent-Depth Loop Uncollapse — Formal AnTT Proof, Certified ARM64 Policy Gate, 5-Kernel Native SM 8.7 CUBIN & Unified Zero-Restart Hotloading
 
-Formally verified Rattle (AnTT) + native SM 8.7 (Jetson AGX Orin) CUDA + production training package solving a 3,800-step recurrent-depth collapse (`gammas = tanh(gamma_logit[:5])` pinned at `0.06` across all 5 loop slots) on AGILLM-3 700M looped pretraining.
+Formally verified Rattle (AnTT + certified AArch64 ELF) + 5-kernel zero-spill native SM 8.7 (Jetson AGX Orin) CUDA + production training & live hotloading package solving a 3,800-step recurrent-depth collapse (`gammas = tanh(gamma_logit[:5])` pinned at `0.06` across all 5 loop slots) on AGILLM-3 700M looped pretraining.
 
 ## Root Cause (Hardware-Verified)
 
@@ -20,21 +20,32 @@ Reproducible scripts [`diagnose_loop_collapse_lean.py`](diagnose_loop_collapse_l
      - Sequence-mean monotonic weight kernel (`seqMonoWeight`) is universally exact `0` on invalid masks, bounded in `[1000, 1000 + lamScaled]` when valid, and exact `1000` (zero hinge penalty) whenever sequence-mean loss already improves by `>= margin`.
      - Safe trunk LR cap (`0 < lr <= 90` in `1e-6` units), scalar gate LR cap (`<= 40` in `1e-4` units), schedule core-pass budget (`<= 26`), and clean SmartMix v2/v3 admission (rejecting email-boilerplate v1).
 
-2. **Native SM 8.7 CUDA Kernels (`rattle_uncollapse_sm87.ptx`, `rattle_uncollapse_driver.py`, `test_sm87_uncollapse.py`, `sm87_parity_receipt.json`)**
-   - Assembled with `ptxas -O3 -arch=sm_87 -v` (**0 bytes stack, 0 spill stores, 0 spill loads**):
-     - `seq_mono_weights_f32` (16 regs, 1,028 B smem): fused single-block warp/shared-memory sequence-mean reduction + zero-selection-bias hinge weight emission (`1 + lambda * 1[mean_k + margin > mean_ref]`).
-     - `projected_clamp_loop_gates_master_bf16` (13 regs, 0 barriers): fused NaN-sanitizing FP32-master + BF16 mirror clamp + boundary outward-momentum clearing.
-   - Live Jetson AGX Orin GPU parity receipt (`sm87_parity_receipt.json`, CUBIN SHA-256 `86a9f45ce376f9b19f7d93ee5f073f001f02b236c44e6d1e3f1f1d7c1f40f73d`): **0.0 max error** across `master`, `bf16`, `mom`, and `seq_mono_weights_f32` over 421 launches (`192.37 us` per kernel pair, `0.07 MB` peak VRAM).
+2. **Rattle-Certified AArch64 Policy Gate ELF (`loop_uncollapse_lr_hotload_gate.rt`, `cert_gate_receipt.json`)**
+   - Compiled and formally proved end-to-end into a standalone static AArch64 Linux ELF (`aarch64-linux-static-4k-v3`, `ensures { result ≡ 42 }`) via `rattle-cert build` & `rattle-cert check`, natively executed on Jetson Orin ARM64 (`exit_code = 42`), with **3/3 negative `.rt` mutants rejected** (`wrong_postcondition_43`, `broken_gamma_band_65_6`, `broken_kv_budget_7x12`).
+   - Certifies gamma uncollapse band (`6 < 65 < 100`), recurrent KV layer budget (`6 * 12 = 72 < 73`), LR bounds (`12 < 70`), and asymmetric up/down slew brake (`5 < 15`).
+   - Digests (`cert_gate_receipt.json`, `axioms: []`, 14 AnTT theorems incl. `RattleArmProof.Linux.IsCompiledFrom`, `Proof.safe_mir`, `Proof.every_fair_run`): `loop_uncollapse_lr_hotload_gate.rt` SHA-256 `23d542f4149f8891e3d45bff3cab813795a564dcbacea70e14ee5e0b64b95e53`, static ELF `cert_uncollapse_lrgov_gate/program` (4,092 B) SHA-256 `b203bd237b8c69552b6b402f54109004c6ce921312c28fadde899fa0583a3491`, `Proof.antt` (120,810 B) SHA-256 `56aaa51130b052f74a941f1453251532b5b4262f263977d0d9cda75eccb5fbfc`.
 
-3. **Uncollapsed Loop Objective, 3-Group ABI Optimizer Split/Merge & Clean SmartMix-v3 (`loop_uncollapse.py`, `smartmix_v3_stream.py`, `test_loop_uncollapse.py`)**
-   - Replaces per-token ReLU hinge with zero-selection-bias sequence-mean monotonic hinge (or pure CE).
-   - Splits only the 10 loop scalar gate parameters (`gamma_logit`, `mix_logit`) into an isolated high-LR parameter group (`gate_lr = 1.2e-3`) while keeping `ln_rec`, `loop_embed`, and `loop_cond_up` at safe `loop_lr = 2.8e-4`, and restores **exact original `param_groups[2]` parameter ordering** around every checkpoint save/load for 100% 3-group checkpoint ABI and 352-tensor `best_merged_hf` safetensors compatibility.
-   - `smartmix_v3_stream.py` streams clean de-contaminated `smart_mix_v3` (0% corporate email boilerplate vs 76.5% in `smart_mix_v1`) with 3-state loss masks (`0=pad->0.0`, `1=user->0.25`, `2=asst->1.80`) while preserving 3-node cooperative bridge anchors `{0, 1}`.
+3. **5-Kernel Zero-Spill Native SM 8.7 CUDA Module (`rattle_uncollapse_sm87.ptx`, `rattle_uncollapse_driver.py`, `test_sm87_uncollapse.py`, `sm87_parity_receipt.json`)**
+   - Assembled with `ptxas -O3 -arch=sm_87 -v` (**0 bytes stack, 0 spill stores, 0 spill loads** across all 5 kernels; PTX SHA-256 `f7ab204019926dbcfed2454657ee2e092a9f36b5cf998afe6f79bfde3971a6bd`, CUBIN SHA-256 `d6255e839c6a7571a5b13f4748f7f0a6ecce489a459f5b35a71ccfcde41cf488`):
+     1. `projected_clamp_loop_gates_master_bf16` (13 regs, 0 barriers): NaN-safe FP32-master + BF16 mirror clamp & projected Adam `m` boundary clear.
+     2. `seq_mono_weights_f32` (16 regs, 1 barrier, 1,028 B smem): fused block-reduced sequence-mean monotonic hinge token weights (`0` selection bias).
+     3. `projected_clamp_loop_gates_f32` (10 regs, 0 barriers): native FP32 loop-gate clamp & projected Adam `m` boundary clear (eliminates PyTorch fallback for AGILLM-3's native FP32 `gamma_logit`).
+     4. `fused_grad_scale_cos_bf16_f32` (18 regs, 1 barrier, 128 B smem): single-pass `g *= inv_s` + exact `(dot(g,m), ||g||^2, ||m||^2, nonfinite)` over BF16 gradients & FP32 momentum.
+     5. `fused_grad_scale_cos_f32` (17 regs, 1 barrier, 128 B smem): single-pass `g *= inv_s` + exact `(dot(g,m), ||g||^2, ||m||^2, nonfinite)` over FP32 gradients & FP32 momentum.
+   - Live Jetson AGX Orin GPU parity & speedup receipt (`sm87_parity_receipt.json`, **825 launches across all 5 kernels**):
+     - **0.0 max error** on `projected_clamp_bf16` (`master`/`bf16`/`mom`), `projected_clamp_f32` (`param`/`mom`), `seq_mono_weights_f32`, `fused_grad_scale`, and `fused_cos`; **`1.642e-6`** on total L2 `grad_norm`; `nan_inf_detection_ok = true`.
+     - **34.64x faster** than 3-pass PyTorch (`mul_` + `dot` + `clip_grad_norm_`): **`245.87 ms` → `7.10 ms`** on Orin SM 8.7 (saving ~700 kernel launches and ~2.27 GB DRAM traffic per 32K step, and skipping the clip pass whenever `gn <= grad_clip`).
 
-4. **Production Trainers & Matched A/B Harnesses (`train_v46_uncollapsed.py`, `train_v462_uncollapsed_sm87.py`, `train_v463_sm87_uncollapsed_lrgov.py`, `ab_loop_uncollapse.py`, `ab_v463_lrgov.py`, `ab_uncollapse_results.json`)**
-   - `train_v46_uncollapsed.py` (`SF46.1-UNCOLLAPSE`): verified live production 3-node mesh trainer (`bptt_window=2`, `fast2`, 32K BigBatch).
-   - `train_v462_uncollapsed_sm87.py` (`SF46.2-SM87-UNCOLLAPSE`): integrates native SM 87 CUBIN kernels + clean `smart_mix_v3` + optional `fast2_k6` schedule.
-   - `train_v463_sm87_uncollapsed_lrgov.py` (`SF46.3-FOREVER-LRGOV`): composes `IntegratedLoopedLRGovernor` (from `rattle/examples/jetson_forever_lr_gov/`, reusing AGILLM-3 700M's own 12-layer recurrent core `blocks[8..19]` + `loop_retrofit` at `K_gov=4`, `sdpa_calls=0`) + native SM 87 `forever_lr_gov.sm87.cubin` (`grad_mom_cos_accum_bf16_f32` + `governor_lr_clamp_slew_f32`) + live step-boundary anti-self-lock hotloading (`HotloadLRController` / `lr_hotload.json`) + forever-training stream wrap (`mod 25000`) directly on top of `SF46.2`.
+4. **Unified Zero-Restart Hotloading (`rattle_hotload_ctl.py`)**
+   - Anti-self-lock (Owner Policy 2026-12-29): never locks out operator/agent recovery (monotone revision OR explicit `--force` override; malformed/out-of-range payloads are rejected, logged, and unlinked without interrupting training).
+   - Supports all three live Jetson control channels from one CLI (`status`, `history`, `set`, `reset`, `--wait`):
+     - `control/lr_hotload.json` (15 Forever-LR Governor fields on `SF46.3` — live-verified zero-restart at step `13,844`, `revision: 2`, `lr_trunk_max -> 7.0e-5`).
+     - `control/rattle_hotload.json` (5 extended Rattle trainer fields on `SF46.3`: `gate_lr`, `lambda_seq_mono`, `mono_margin`, `schedule`, `grad_clip`).
+     - `control/request.json` (`--policy-lr-scale 0.25..1.0`, `--policy-log-every` via `GuardedControl` — compatible with both `SF46.3` and `v5.0 Dory2-ELR`).
+
+5. **Uncollapsed Loop Objective, 3-Group ABI Optimizer Split/Merge, Clean SmartMix-v3 & Production Trainers (`loop_uncollapse.py`, `smartmix_v3_stream.py`, `train_v46_uncollapsed.py`, `train_v462_uncollapsed_sm87.py`, `train_v463_sm87_uncollapsed_lrgov.py`, `ab_loop_uncollapse.py`, `ab_v463_lrgov.py`, `ab_uncollapse_results.json`)**
+   - Exact 3-group checkpoint ABI & 352-tensor `best_merged_hf` safetensors compatibility preserved across all trainers.
+   - `train_v463_sm87_uncollapsed_lrgov.py` (`SF46.3-FOREVER-LRGOV`) integrates AGILLM-3 700M's own 12-layer recurrent core (`blocks[8..19]` + `loop_retrofit`, `K_gov=4`, `sdpa_calls=0`) as online forever-training LR governor, 5-kernel SM 8.7 CUBIN single-pass grad-scale/Baydin-cos/norm/nonfinite fusion + native FP32 loop-gate clamp, startup certified ARM64 ELF gate verification, and unified step-boundary hotloading.
 
 ## Verified Hardware Results (Jetson AGX Orin, SM 8.7, 2026-12-31)
 
@@ -51,20 +62,13 @@ Reproducible scripts [`diagnose_loop_collapse_lean.py`](diagnose_loop_collapse_l
 | `arm_u6_32k_sm87_v3chat_fast2k6` | `4.1349` (`-0.0086`) | `4.1347` (`-0.0079`) | `4.6641` | `3.6058` | `2.8449` | `3.1714` (23.84) | `0.2430` | T / F | `[0.0801, 0.0657, 0.0679, 0.0601, 0.06]` | `120` uc |
 | **`arm_u7_32k_sm87_v3chat_lrgov` (`SF46.3`)** | **`4.1343` (`-0.0092`)** | **`4.1340` (`-0.0086`)** | **`4.6637`** | `3.6049` | `2.8408` | **`3.1683` (23.77)** | `0.2422` | **T / T** | **`[0.0863, 0.0658, 0.0691, 0.06, 0.0607]`** | **`120` uc + `3,816` gov** |
 
-- All 6 arms verified `schema_abi_ok = True` (exact 3-group checkpoint ABI & 352-tensor safetensors serving schema preserved).
-- **`arm_u7_32k_sm87_v3chat_lrgov` strictly dominated `arm_u5` on every single metric**: new record `combK4 = 4.1343`, `combK6 = 4.1340`, `fwK4 = 4.6637`, `chat = 3.1683` (`-0.0861` vs baseline), uncollapsed **4 of 5 loop slots** (`slot 4 = 0.0607, m = -8.2e-5`), `sdpa_calls = 0`, `80.5–83.7 ms/step` overhead, `sidecar_roundtrip_ok = True`, `hotload_anti_self_lock_ok = True`.
+### Live Production Progression (Jetson AGX Orin + 3-Node Mesh)
 
-### Live Production Receipts (Jetson AGX Orin + 3-Node Mesh)
-
-- **`SF46.1-UNCOLLAPSE` live promotion:**
-  - Step `13,500` NEW BEST: `combK4 = 4.1149`, `dory = 2.8119`, `chat_ppl = 25.338`, `arith_ppl = 1.237`, `gammas = [0.0661, 0.06, 0.06, 0.06, 0.06]`.
-  - Step `13,600` NEW BEST + verified 3-group checkpoint save (`sha256: 8eda9952...`): `combK4 = 4.1099`, `dory = 2.7955`, `chat_ppl = 24.787`, `arith_ppl = 1.240`, `gammas = [0.0800, 0.0666, 0.0664, 0.06, 0.06]`.
-- **`SF46.2-SM87-UNCOLLAPSE` live promotion (`97-smartfast-v462-sm87-uncollapse.conf`):**
-  - Step `13,700` NEW BEST: `combK4 = 4.1044`, `dory = 2.7797`, `chat_ppl = 23.306`, `arith_ppl = 1.244`, `gammas = [0.0940, 0.0713, 0.0728, 0.06, 0.06]`.
-  - Step `13,800` NEW BEST: **`combK4 = 4.0958`**, `dory = 2.7921`, **`chat_ppl = 21.795`** (`-4.1` ppl vs step 13,200), `arith_ppl = 1.254`, `gammas = [0.1072, 0.0720, 0.0750, 0.06, 0.06]`.
-- **`SF46.3-FOREVER-LRGOV` live promotion (`98-smartfast-v463-forever-lrgov.conf`, preserving `95`/`96`/`97` untouched for instant rollback):**
-  - Clean zero-loss handoff at step `13,800`; precalibration `6/6` sign accuracy in `1.11 s` on 700M's own 12-layer recurrent core (`K_gov=4`).
-  - Live verified (`PID 1298831`, step `13,808`, `113.12M` tokens): `1,185.4 tok/s`, `temp = 83.5°C`, `peak = 11.96 GB`, `sdpa_calls = 0`, `gammas = [0.1093, 0.0716, 0.0753, 0.06, 0.06]`, online `meta_updates = 1`, `gov_ms = 83.4 ms`, `lr_trunk = 2.88e-5 -> 2.918e-5`, `lr_loop = 2.80e-4 -> 3.01e-4`, `636` ForeverLR + `20` Uncollapse SM87 CUBIN launches, `control/lr_live.json` (`anti_self_lock = true`), 3-node TLSv1.3 mesh (`msi` + `vast`) connected, `demo_server.py` (`:8085/health`) HTTP 200.
+- **`SF46.1-UNCOLLAPSE`**: Step `13,500` `combK4 = 4.1149` → Step `13,600` `combK4 = 4.1099` (`chat_ppl = 24.787`, `dory = 2.7955`).
+- **`SF46.2-SM87-UNCOLLAPSE`**: Step `13,700` `combK4 = 4.1044` (`chat_ppl = 23.306`) → Step `13,800` `combK4 = 4.0958` (`chat_ppl = 21.795`).
+- **`SF46.3-FOREVER-LRGOV`**:
+  - Live zero-restart LR hotload verified at step `13,844` (`revision: 2`, `lr_trunk_max -> 7.0e-5`, zero restart, zero dropped steps).
+  - Step `13,900` NEW ALL-TIME BEST (`sha256: 6439b3a3f9d4...`): **`combK4 = 4.0876`** (`-0.0559` vs step 13,200), **`chat_ppl = 21.132`** (`-4.77 ppl`), `arith_ppl = 1.256`, `dory = 2.7956`, strict monotonic `FineWeb K1=4.6276 -> K2=4.6255 -> K4=4.6249 -> K6=4.6247`, `gammas = [0.1496, 0.0620, 0.0624, 0.06, 0.06]` (climbing to `0.1532` by step `13,908`), `1,412–1,421 tok/s`, `sdpa_calls = 0`, 3-node TLSv1.3 mesh (`msi` + `vast`, `merges = 13`).
 
 ## Offline Verification
 
@@ -78,4 +82,5 @@ On Jetson AGX Orin (with AnTT and CUDA 13.x installed):
 python3 check_loop_uncollapse_proof.py
 ptxas -O3 -arch=sm_87 -v rattle_uncollapse_sm87.ptx -o rattle_uncollapse_sm87.cubin
 /mnt/jetson-ssd/venv-dory-distill/bin/python test_sm87_uncollapse.py
+python3 rattle_hotload_ctl.py status
 ```

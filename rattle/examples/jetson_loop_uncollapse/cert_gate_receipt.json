@@ -1,0 +1,85 @@
+{
+  "ok": true,
+  "profile": "aarch64-linux-static-4k-v3",
+  "source_file": "loop_uncollapse_lr_hotload_gate.rt",
+  "source_sha256": "23d542f4149f8891e3d45bff3cab813795a564dcbacea70e14ee5e0b64b95e53",
+  "cert_bundle_dir": "cert_uncollapse_lrgov_gate",
+  "elf_file": "cert_uncollapse_lrgov_gate/program",
+  "elf_bytes": 4092,
+  "elf_sha256": "b203bd237b8c69552b6b402f54109004c6ce921312c28fadde899fa0583a3491",
+  "proof_antt_bytes": 120810,
+  "proof_antt_sha256": "56aaa51130b052f74a941f1453251532b5b4262f263977d0d9cda75eccb5fbfc",
+  "build_rc": 0,
+  "check_rc": 0,
+  "native_exit_code": 42,
+  "axioms": 0,
+  "mutants_rejected": 3,
+  "mutants_total": 3,
+  "mutants": [
+    {
+      "name": "wrong_postcondition_43",
+      "rejected": true,
+      "returncode": 1,
+      "reason": "rattle-cert: antt refused the separation proof\ntmp/rattle-cert-bh9_ci0c/check/src/Lib.antt:224:16: TypeMismatch: in `certificate`: computed as far as they go, the two types are `Path (Option \u2115) (some 42) (some 43)`\n  (expected) and `Path (O"
+    },
+    {
+      "name": "broken_gamma_band_65_6",
+      "rejected": true,
+      "returncode": 1,
+      "reason": "rattle-cert: antt refused the separation proof\ntmp/rattle-cert-eqkdvzzf/check/src/Lib.antt:224:16: TypeMismatch: in `certificate`: computed as far as they go, the two types are `Path (Option \u2115) (some 0) (some 42)`\n  (expected) and `Path (Op"
+    },
+    {
+      "name": "broken_kv_budget_7x12",
+      "rejected": true,
+      "returncode": 1,
+      "reason": "rattle-cert: antt refused the separation proof\ntmp/rattle-cert-kaa6kizn/check/src/Lib.antt:224:16: TypeMismatch: in `certificate`: computed as far as they go, the two types are `Path (Option \u2115) (some 0) (some 42)`\n  (expected) and `Path (Op"
+    }
+  ],
+  "cert_report": {
+    "arm64_IsCompiledFrom": true,
+    "axioms": [],
+    "exit_status": 42,
+    "kernels": [
+      "new",
+      "proved"
+    ],
+    "mode": "separation",
+    "profile": "aarch64-linux-static-4k-v3",
+    "scope": "static single-threaded A64, no input, exit only",
+    "sha256": {
+      "Proof.antt": "56aaa51130b052f74a941f1453251532b5b4262f263977d0d9cda75eccb5fbfc",
+      "program": "b203bd237b8c69552b6b402f54109004c6ce921312c28fadde899fa0583a3491",
+      "source.rt": "23d542f4149f8891e3d45bff3cab813795a564dcbacea70e14ee5e0b64b95e53"
+    },
+    "theorem": "RattleArmProof.Linux.IsCompiledFrom",
+    "theorems": [
+      "Proof.certificate",
+      "Proof.execution",
+      "Proof.terminates",
+      "Proof.successful",
+      "Proof.refinement",
+      "Proof.full_mir",
+      "Proof.whole",
+      "Proof.parsed_elf",
+      "Proof.permission_check",
+      "Proof.main_entry",
+      "Proof.safe_mir",
+      "Proof.is_compiled_from",
+      "Proof.operational",
+      "Proof.every_fair_run"
+    ],
+    "upstream_Explanation": true,
+    "upstream_IsCompiledFrom": false,
+    "upstream_IsSafe": true,
+    "upstream_IsVerified": true,
+    "upstream_MayEnd": true
+  },
+  "verified_theorems": [
+    "Proof.main_entry",
+    "Proof.safe_mir",
+    "Proof.is_compiled_from",
+    "Proof.operational",
+    "Proof.every_fair_run"
+  ],
+  "frontend_compat_note": "RattleReference.Program.Crates compile_crate + unfolding Rattle.syntax.specs.Lookahead.at_ellipsis"
+}

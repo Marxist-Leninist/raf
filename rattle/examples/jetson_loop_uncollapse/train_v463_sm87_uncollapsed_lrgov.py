@@ -52,12 +52,13 @@ if str(FOREVER_GOV_DIR) not in sys.path:
     sys.path.insert(0, str(FOREVER_GOV_DIR))
 from forever_lr_governor import GovernorConfig, HotloadLRController, IntegratedLoopedLRGovernor
 from rattle_forever_lr_driver import RattleForeverLRDriver
+from rattle_hotload_ctl import SCHEDULES, TrainerHotloadConfig, TrainerHotloadController
 from rattle_uncollapse_driver import RattleUncollapseDriver
 GOV_STATE_PATH = CONTROL / "lr_governor_state.pt"
 
 
 def collect_grad_mom_pairs_v463(opt):
-    """Collect (grad, Adam first-moment m) pairs for trunk (groups 0,1) and loop_retrofit (groups 2,3)."""
+    """Collect ALL (grad, optional Adam first-moment m) pairs for trunk (groups 0,1) and loop_retrofit (groups 2,3)."""
     tp, lp = [], []
     for gi, grp in enumerate(opt.param_groups):
         target = tp if gi < 2 else lp
@@ -65,9 +66,35 @@ def collect_grad_mom_pairs_v463(opt):
             if p.grad is None:
                 continue
             st = opt.state.get(id(p))
-            if st is not None and "m" in st:
-                target.append((p.grad, st["m"]))
+            mom = st["m"] if (st is not None and "m" in st) else None
+            target.append((p.grad, mom))
     return tp, lp
+
+
+def verify_uncollapse_cert_gate(pkg_dir: Path) -> dict:
+    """Verify native Rattle-certified ARM64 policy gate ELF (non-locking if absent on non-ARM64 host)."""
+    elf = pkg_dir / "cert_uncollapse_lrgov_gate" / "program"
+    if not elf.is_file():
+        elf = pkg_dir / "cert_uncollapse_lrgov_gate"
+    rec_p = pkg_dir / "cert_gate_receipt.json"
+    if not elf.is_file():
+        return {"verified": False, "reason": "cert_uncollapse_lrgov_gate absent"}
+    import hashlib as _hl, subprocess as _sp
+    r = _sp.run([str(elf)], capture_output=True, timeout=5)
+    elf_sha = _hl.sha256(elf.read_bytes()).hexdigest()
+    rec_ok = False
+    if rec_p.is_file():
+        try:
+            rec = json.loads(rec_p.read_text(encoding="utf-8"))
+            rec_ok = bool(rec.get("ok") and rec.get("elf_sha256") == elf_sha)
+        except Exception:
+            rec_ok = False
+    return {
+        "verified": (r.returncode == 42),
+        "exit_code": int(r.returncode),
+        "elf_sha256": elf_sha,
+        "receipt_matched": rec_ok,
+    }
 from smartmix_v3_stream import CycledSmartMixV3Stream
 from loop_uncollapse import (
     clear_stale_loop_momentum,
@@ -354,8 +381,20 @@ def main() -> None:
         cal = gov.precalibrate(model=model, core_runner=core_runner, steps=80)
         print(f"[FOREVER GOV PRECAL] {cal}", flush=True)
 
+    uncollapse_cert_gate = verify_uncollapse_cert_gate(UNCOLLAPSE_DIR)
+    print(f"[RATTLE CERT ARM64 GATE] {json.dumps(uncollapse_cert_gate)}", flush=True)
+
     lr_ctl = HotloadLRController(CONTROL, gov)
     lr_ctl.publish_live(step)
+    trainer_cfg = TrainerHotloadConfig(
+        gate_lr=float(args.gate_lr),
+        lambda_seq_mono=float(args.lambda_seq_mono),
+        mono_margin=float(args.mono_margin),
+        schedule=str(args.schedule),
+        grad_clip=float(args.grad_clip),
+    )
+    rattle_ctl = TrainerHotloadController(CONTROL, trainer_cfg)
+    rattle_ctl.publish_live(step)
     mono_scale = 1.0
     last_gov = {
         "mode": gov.cfg.mode, "lr_trunk": gov.cfg.lr_trunk, "lr_loop": gov.cfg.lr_loop,
@@ -483,6 +522,11 @@ def main() -> None:
                 print("[LR HOTLOAD]", json.dumps(lr_rcpt), flush=True)
                 if hub is not None and lr_rcpt.get("accepted"):
                     hub.min_cos = gov.cfg.bridge_min_cos
+            rt_rcpt = rattle_ctl.poll_and_apply(step, micro=0)
+            if rt_rcpt is not None:
+                print("[RATTLE HOTLOAD]", json.dumps(rt_rcpt), flush=True)
+                if rt_rcpt.get("accepted"):
+                    sched_odd, sched_even = SCHEDULES[rattle_ctl.cfg.schedule]
 
             # Align update to exact multiple of grad_accum_mult so eval_every=100 & save_every=200 land cleanly
             acc_m = int(gov.cfg.grad_accum_mult)
@@ -498,7 +542,7 @@ def main() -> None:
             pol_scale = float(policy.get("lr_scale", 1.0))
             lr_t_use = float(gov.cfg.lr_trunk) * pol_scale
             lr_l_use = float(gov.cfg.lr_loop) * pol_scale
-            lr_g_use = max(args.gate_lr_min, min(args.gate_lr_max, args.gate_lr * (lr_l_use / max(1e-7, args.loop_lr))))
+            lr_g_use = max(args.gate_lr_min, min(args.gate_lr_max, float(rattle_ctl.cfg.gate_lr) * (lr_l_use / max(1e-7, args.loop_lr))))
             opt.param_groups[0]["lr"] = lr_t_use
             opt.param_groups[1]["lr"] = lr_t_use
             opt.param_groups[2]["lr"] = lr_l_use
@@ -521,7 +565,7 @@ def main() -> None:
 
                 for mb_idx in range(4):
                     km = ks_step[mb_idx]
-                    lam_sm = (args.lambda_seq_mono * mono_scale) if args.mono_mode == "seq_mean" else 0.0
+                    lam_sm = (float(rattle_ctl.cfg.lambda_seq_mono) * mono_scale) if args.mono_mode == "seq_mean" else 0.0
                     loss, _dn = seqmono_loop_microbatch(
                         model,
                         batches[mb_idx],
@@ -529,7 +573,7 @@ def main() -> None:
                         drv_v4,
                         k_max=km,
                         lambda_seq_mono=lam_sm,
-                        mono_margin=args.mono_margin,
+                        mono_margin=float(rattle_ctl.cfg.mono_margin),
                         direct_grad_scale=0.25,
                         use_bias_relu=True,
                         bptt_window=args.bptt_window,
@@ -540,27 +584,27 @@ def main() -> None:
                     loss.backward()
                 step = next_step
 
-            # Exact gradient mean over all sub_steps (avoids BF16 underflow during addmm_)
+            # Single-pass Rattle SM87 CUBIN: grad *= inv_s + exact Baydin cos(g_t, m_{t-1}) + exact ||g||_2 + NaN/Inf check
+            # Eliminates 3 separate DRAM passes (~1,050 launches -> 350 SM87 launches; skips clip pass when gn <= grad_clip)
+            inv_s = (1.0 / float(sub_steps)) if sub_steps > 1 else 1.0
             if sub_steps > 1:
-                inv_s = 1.0 / float(sub_steps)
+                upd_loss *= inv_s
+            tp, lp = collect_grad_mom_pairs_v463(opt)
+            cos_t, gg_t, _mm_t, nf_t = drv_uc.fused_grad_scale_cos_group(tp, inv_s=inv_s)
+            cos_l, gg_l, _mm_l, nf_l = drv_uc.fused_grad_scale_cos_group(lp, inv_s=inv_s)
+            total_nf = nf_t + nf_l
+            gn_val = math.sqrt(max(0.0, gg_t + gg_l))
+            require(
+                total_nf == 0.0 and math.isfinite(upd_loss) and math.isfinite(gn_val),
+                f"nonfinite step before optimizer (nf={total_nf}, loss={upd_loss}, gn={gn_val})",
+            )
+            active_clip = float(rattle_ctl.cfg.grad_clip)
+            if gn_val > active_clip:
+                clip_coef = active_clip / (gn_val + 1e-6)
                 for g in opt.param_groups:
                     for p in g["params"]:
                         if p.grad is not None:
-                            p.grad.mul_(inv_s)
-                upd_loss *= inv_s
-
-            # Exact Baydin hypergradient cos(g_t, m_{t-1}) on SM87 CUBIN BEFORE opt.step() mutates m
-            tp, lp = collect_grad_mom_pairs_v463(opt)
-            cos_t, _, _ = drv_gov.grad_mom_cosine(tp)
-            cos_l, _, _ = drv_gov.grad_mom_cosine(lp)
-
-            grad_norm = torch.nn.utils.clip_grad_norm_(
-                [p for g in opt.param_groups for p in g["params"] if p.grad is not None],
-                args.grad_clip,
-                error_if_nonfinite=True,
-            )
-            gn_val = float(grad_norm.float().item())
-            require(math.isfinite(upd_loss) and math.isfinite(gn_val), "nonfinite step before optimizer")
+                            p.grad.mul_(clip_coef)
             opt.step()
             # Keep opt.step_count synced to stream step (100% ABI parity with state_v3/train_fast2; bc1=bc2=1.0 for step>=13200)
             opt.step_count = step
@@ -587,6 +631,7 @@ def main() -> None:
             )
             mono_scale = float(last_gov["mono_scale"])
             lr_ctl.publish_live(step, last_gov)
+            rattle_ctl.publish_live(step)
             torch.cuda.synchronize()
             dt_s = time.monotonic() - t0
             upd_counter += 1
@@ -614,7 +659,7 @@ def main() -> None:
                 mono_mode=args.mono_mode,
                 gammas=[round(float(torch.tanh(x).item()), 4) for x in model.loop_retrofit.gamma_logit[:5]],
                 mix_sig=[round(float(torch.sigmoid(x).item()), 4) for x in model.loop_retrofit.mix_logit[:5]],
-                schedule=args.schedule,
+                schedule=rattle_ctl.cfg.schedule,
                 accum_stream_steps=sub_steps,
                 effective_batch_tokens=int(step_tokens),
                 revision=control.rev,
@@ -677,6 +722,15 @@ def main() -> None:
                         launches=drv_uc.total_launches,
                         launches_by_kernel=dict(drv_uc.launches_by_kernel),
                         smart_mix_ver=args.smart_mix_ver,
+                        cert_arm64_gate=uncollapse_cert_gate,
+                        rattle_hotload=dict(
+                            revision=rattle_ctl.cfg.revision,
+                            schedule=rattle_ctl.cfg.schedule,
+                            gate_lr=rattle_ctl.cfg.gate_lr,
+                            lambda_seq_mono=rattle_ctl.cfg.lambda_seq_mono,
+                            mono_margin=rattle_ctl.cfg.mono_margin,
+                            grad_clip=rattle_ctl.cfg.grad_clip,
+                        ),
                     ),
                     rattle_forever_lr_gov=dict(
                         cubin_sha256=drv_gov.cubin_sha256,

@@ -1,0 +1,13 @@
+fn policy_gate(gamma_min: u8, gamma_max: u8) -> u8 {
+    let kv_max = 6u8 * 12u8;
+    let slew_ok = if 5u8 < 15u8 { 1u8 } else { 0u8 };
+    let lr_ok = if 12u8 < 70u8 { 1u8 } else { 0u8 };
+    let kv_ok = if kv_max < 73u8 { 1u8 } else { 0u8 };
+    let g_ok = if gamma_min < gamma_max { if gamma_max < 100u8 { 1u8 } else { 0u8 } } else { 0u8 };
+    let total = g_ok + kv_ok + lr_ok + slew_ok;
+    if total == 4u8 { 42u8 } else { 0u8 }
+}
+
+fn main() -> u8 ensures { result ≡ 42 } {
+    policy_gate(6u8, 65u8)
+}

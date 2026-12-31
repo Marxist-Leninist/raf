@@ -32,10 +32,14 @@ def projected_clamp_loop_gates(model, gamma_min: float = 0.06, gamma_max: float 
     p_g = model.loop_retrofit.gamma_logit
     st = opt.state.get(id(p_g)) if opt is not None else None
     master = st.get("master") if st is not None else None
-    if drv_uc is not None and master is not None and master.is_cuda and p_g.is_cuda and p_g.dtype == torch.bfloat16:
-        mom = st.get("m") if st is not None else None
-        drv_uc.projected_clamp_loop_gates_master_bf16(master, p_g.data, mom, gamma_min=gamma_min, gamma_max=gamma_max, n=5)
-        return
+    mom = st.get("m") if st is not None else None
+    if drv_uc is not None and p_g.is_cuda:
+        if master is not None and master.is_cuda and p_g.dtype == torch.bfloat16:
+            drv_uc.projected_clamp_loop_gates_master_bf16(master, p_g.data, mom, gamma_min=gamma_min, gamma_max=gamma_max, n=5)
+            return
+        if master is None and p_g.dtype == torch.float32 and hasattr(drv_uc, "projected_clamp_loop_gates_f32"):
+            drv_uc.projected_clamp_loop_gates_f32(p_g.data, mom, gamma_min=gamma_min, gamma_max=gamma_max, n=5)
+            return
     lo, hi = math.atanh(gamma_min), math.atanh(gamma_max)
     src = master if master is not None else p_g.data
     at_lo = src[:5] <= (lo + 1e-6)

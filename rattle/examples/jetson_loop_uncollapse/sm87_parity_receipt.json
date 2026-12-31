@@ -1,15 +1,27 @@
 {
   "ok": true,
-  "cubin_sha256": "86a9f45ce376f9b19f7d93ee5f073f001f02b236c44e6d1e3f1f1d7c1f40f73d",
-  "launches": 421,
+  "cubin_sha256": "d6255e839c6a7571a5b13f4748f7f0a6ecce489a459f5b35a71ccfcde41cf488",
+  "kernels_verified": 5,
+  "launches": 825,
   "launches_by_kernel": {
     "projected_clamp_loop_gates_master_bf16": 201,
-    "seq_mono_weights_f32": 220
+    "seq_mono_weights_f32": 20,
+    "projected_clamp_loop_gates_f32": 201,
+    "fused_grad_scale_cos_bf16_f32": 224,
+    "fused_grad_scale_cos_f32": 179
   },
-  "projected_clamp_err_master": 0.0,
-  "projected_clamp_err_bf16": 0.0,
-  "projected_clamp_err_mom": 0.0,
+  "projected_clamp_bf16_err_master": 0.0,
+  "projected_clamp_bf16_err_bf16": 0.0,
+  "projected_clamp_bf16_err_mom": 0.0,
+  "projected_clamp_f32_err_param": 0.0,
+  "projected_clamp_f32_err_mom": 0.0,
   "seq_mono_weights_max_err": 0.0,
-  "us_per_kernel_pair": 192.37,
-  "peak_vram_mb": 0.07
+  "fused_grad_scale_max_err": 0.0,
+  "fused_cos_err": 0.0,
+  "fused_grad_norm_err": 1.642e-06,
+  "nan_inf_detection_ok": true,
+  "bench_3pass_pytorch_ms": 245.87,
+  "bench_1pass_rattle_sm87_ms": 7.1,
+  "bench_speedup_x": 34.64,
+  "peak_vram_mb": 214.3
 }
