@@ -1,0 +1,77 @@
+
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function 'rattle_clb_pack_bf16_to_fp16_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_pack_bf16_to_fp16_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 0 barriers, 372 bytes cmem[0]
+ptxas info    : Compile time = 2.979 ms
+ptxas info    : Compiling entry function 'rattle_clb_snapshot_master_f32_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_snapshot_master_f32_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 10 registers, used 0 barriers, 380 bytes cmem[0]
+ptxas info    : Compile time = 1.602 ms
+ptxas info    : Compiling entry function 'rattle_clb_snapshot_master_fp16_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_snapshot_master_fp16_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 0 barriers, 380 bytes cmem[0]
+ptxas info    : Compile time = 1.754 ms
+ptxas info    : Compiling entry function 'rattle_clb_fp32_dual_merge_f32_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_fp32_dual_merge_f32_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 0 barriers, 396 bytes cmem[0]
+ptxas info    : Compile time = 1.683 ms
+ptxas info    : Compiling entry function 'rattle_clb_fp32_dual_merge_bf16_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_fp32_dual_merge_bf16_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers, 396 bytes cmem[0]
+ptxas info    : Compile time = 1.576 ms
+ptxas info    : Compiling entry function 'rattle_clb_int4_dual_merge_f32_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_int4_dual_merge_f32_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 25 registers, used 0 barriers, 396 bytes cmem[0]
+ptxas info    : Compile time = 3.573 ms
+ptxas info    : Compiling entry function 'rattle_clb_int4_dual_merge_bf16_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_int4_dual_merge_bf16_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 23 registers, used 0 barriers, 396 bytes cmem[0]
+ptxas info    : Compile time = 3.655 ms
+ptxas info    : Compiling entry function 'rattle_clb_fp32_peer_dot_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_fp32_peer_dot_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 0 barriers, 396 bytes cmem[0]
+ptxas info    : Compile time = 4.303 ms
+ptxas info    : Compiling entry function 'rattle_clb_int4_peer_dot_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_int4_peer_dot_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 0 barriers, 404 bytes cmem[0]
+ptxas info    : Compile time = 6.584 ms
+ptxas info    : Compiling entry function 'rattle_clb_fp32_merge_f32_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_fp32_merge_f32_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 0 barriers, 384 bytes cmem[0]
+ptxas info    : Compile time = 1.420 ms
+ptxas info    : Compiling entry function 'rattle_clb_fp32_merge_bf16_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_fp32_merge_bf16_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 12 registers, used 0 barriers, 384 bytes cmem[0]
+ptxas info    : Compile time = 1.424 ms
+ptxas info    : Compiling entry function 'rattle_clb_int4_merge_f32_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_int4_merge_f32_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 20 registers, used 0 barriers, 384 bytes cmem[0]
+ptxas info    : Compile time = 2.510 ms
+ptxas info    : Compiling entry function 'rattle_clb_int4_merge_bf16_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_int4_merge_bf16_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 0 barriers, 384 bytes cmem[0]
+ptxas info    : Compile time = 2.617 ms
+ptxas info    : Compiling entry function 'rattle_clb_fp32_stats_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_fp32_stats_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 0 barriers, 404 bytes cmem[0]
+ptxas info    : Compile time = 4.157 ms
+ptxas info    : Compiling entry function 'rattle_clb_int4_stats_sm87' for 'sm_87'
+ptxas info    : Function properties for rattle_clb_int4_stats_sm87
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 0 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 6.720 ms

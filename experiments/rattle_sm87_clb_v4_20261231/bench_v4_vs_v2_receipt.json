@@ -1,0 +1,57 @@
+{
+  "ts": "2026-12-31T07:16:52Z",
+  "schema": {
+    "tensors": 163,
+    "params": 151470604,
+    "int4_tensors": 85,
+    "fp32_tensors": 78
+  },
+  "coverage": {
+    "v2_rattle_tensors": 84,
+    "v2_cpu_fallback_tensors": 79,
+    "v4_rattle_tensors": 163,
+    "v4_cpu_fallback_tensors": 0
+  },
+  "parity": {
+    "wire_snapshot_163_bit_exact": true,
+    "score_dot_rel_err": 2e-08,
+    "score_norm_w_rel_err": 1e-08,
+    "score_norm_jet_rel_err": 3e-08,
+    "score_align_cos_abs_err": 0.0,
+    "merge_master_sum_max_rel_err": 3.9e-08,
+    "merge_weight_bit_exact_tensors": "160/163",
+    "dual_consensus_163_of_163_ok": true,
+    "nan_in_n6_fp32_rejected": true
+  },
+  "quality_strict_sign_gate": {
+    "positive_tensors": 101,
+    "opposing_tensors_filtered": 62,
+    "unfiltered_dot_sum": 1.892036,
+    "strict_sign_dot_sum": 2.599685,
+    "dot_gain_ratio": 1.374
+  },
+  "latency_ms_median_3rounds": {
+    "v2_score_and_merge_ms": 187.89,
+    "v4_score_and_merge_ms": 39.65,
+    "score_and_merge_speedup": 4.74,
+    "v2_snapshot_ms": 426.09,
+    "v4_snapshot_ms": 22.25,
+    "snapshot_speedup": 19.15,
+    "v2_full_cycle_ms": 609.89,
+    "v4_full_cycle_ms": 61.9,
+    "full_cycle_speedup": 9.85,
+    "raw_v2_full_ms": [
+      1882.4,
+      609.89,
+      605.88
+    ],
+    "raw_v4_full_ms": [
+      82.49,
+      61.9,
+      61.65
+    ]
+  },
+  "cuda_peak_gb": 3.14,
+  "rattle_v4_cubin_sha256": "26a867b53844cb395c3aff4ab24525a9ca43a7d25d5018f979021e3bb648a5c3",
+  "rattle_v4_launches": 3361
+}

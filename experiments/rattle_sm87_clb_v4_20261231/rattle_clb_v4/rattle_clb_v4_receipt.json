@@ -1,0 +1,80 @@
+{
+  "ts": "2026-12-31T07:14:27Z",
+  "arch": "sm_87",
+  "version": "rattle-clb-v4-163-of-163-gpu",
+  "cubin": "/mnt/jetson-ssd/agillm3-700m-looped-pretrain/multinode_dblock_v4_rattle/rattle_clb_v4/rattle_clb_v4_sm87.sm87.cubin",
+  "cubin_bytes": 45864,
+  "cubin_sha256": "26a867b53844cb395c3aff4ab24525a9ca43a7d25d5018f979021e3bb648a5c3",
+  "ptx_sha256": "58e7c5753b7868681a066eb7f11d20ca90553f2ee425e7a3fb5730d38f22fba1",
+  "rt_sha256": "bc45dca91723eaaac139b999ceaeafa30fdcc56fa0df85a64771cd598054ef6d",
+  "antt_clean_rc": 0,
+  "antt_holes": 0,
+  "antt_axioms": 0,
+  "antt_mutants_rejected": "14/14",
+  "total_register_spills": 0,
+  "kernel_regs": {
+    "rattle_clb_int4_stats_sm87": 28,
+    "rattle_clb_fp32_stats_sm87": 16,
+    "rattle_clb_int4_merge_bf16_sm87": 22,
+    "rattle_clb_int4_merge_f32_sm87": 20,
+    "rattle_clb_fp32_merge_bf16_sm87": 12,
+    "rattle_clb_fp32_merge_f32_sm87": 14,
+    "rattle_clb_int4_peer_dot_sm87": 18,
+    "rattle_clb_fp32_peer_dot_sm87": 18,
+    "rattle_clb_int4_dual_merge_bf16_sm87": 23,
+    "rattle_clb_int4_dual_merge_f32_sm87": 25,
+    "rattle_clb_fp32_dual_merge_bf16_sm87": 14,
+    "rattle_clb_fp32_dual_merge_f32_sm87": 16,
+    "rattle_clb_snapshot_master_fp16_sm87": 22,
+    "rattle_clb_snapshot_master_f32_sm87": 10,
+    "rattle_clb_pack_bf16_to_fp16_sm87": 16
+  },
+  "silicon_verified": {
+    "int4_stats_rel_err": 3.60188378521967e-07,
+    "int4_merge_bf16_bit_exact": true,
+    "int4_merge_f32_max_err": 2.3283064365386963e-10,
+    "fp32_arbitrary_n": {
+      "6": {
+        "stats_rel_err": 0.0,
+        "peer_dot_rel_err": 0.0,
+        "bf16_bit_exact": true
+      },
+      "1024": {
+        "stats_rel_err": 3.91e-07,
+        "peer_dot_rel_err": 0.0,
+        "bf16_bit_exact": true
+      },
+      "1536": {
+        "stats_rel_err": 1.77e-07,
+        "peer_dot_rel_err": 1.67e-07,
+        "bf16_bit_exact": true
+      },
+      "4096": {
+        "stats_rel_err": 8.26e-07,
+        "peer_dot_rel_err": 1.27e-07,
+        "bf16_bit_exact": true
+      }
+    },
+    "nonfinite_nan_inf_detected": true,
+    "snapshot_master_anc_bit_exact": true,
+    "snapshot_master_fp16_bit_exact": true,
+    "pack_bf16_to_fp16_bit_exact": true
+  },
+  "kernels": [
+    "rattle_clb_int4_stats_sm87",
+    "rattle_clb_fp32_stats_sm87",
+    "rattle_clb_int4_merge_bf16_sm87",
+    "rattle_clb_int4_merge_f32_sm87",
+    "rattle_clb_fp32_merge_bf16_sm87",
+    "rattle_clb_fp32_merge_f32_sm87",
+    "rattle_clb_int4_peer_dot_sm87",
+    "rattle_clb_fp32_peer_dot_sm87",
+    "rattle_clb_int4_dual_merge_bf16_sm87",
+    "rattle_clb_int4_dual_merge_f32_sm87",
+    "rattle_clb_fp32_dual_merge_bf16_sm87",
+    "rattle_clb_fp32_dual_merge_f32_sm87",
+    "rattle_clb_snapshot_master_fp16_sm87",
+    "rattle_clb_snapshot_master_f32_sm87",
+    "rattle_clb_pack_bf16_to_fp16_sm87"
+  ]
+}
