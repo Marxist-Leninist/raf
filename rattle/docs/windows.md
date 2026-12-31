@@ -1,8 +1,17 @@
 # Rattle on Windows
 
-> This fork adds [`cargo-rattle prove-windows`](../../win-model/proof/README.md) for named x86-64 Windows machine-code contracts. Use the script in this checkout. Its scoped receipt is separate from the compiler's Linux verdict. The ordinary Windows build has no whole-program guarantee.
+> This fork adds [`cargo-rattle prove-windows`](../../win-model/proof/README.md) for named x86-64 Windows machine-code contracts (scoped PE receipt) alongside `rattle verdict --target x86_64-windows`, `cargo rattle prove --target x86_64-windows [--link-exe]`, and `--verdict FILE` linking.
 
-This page says how to get the Rattle compiler onto a Windows machine today, how to build and run a first program with it, and what does not work yet. Every step comes from a script or test in this repository, and each one names it. Read [What is missing](#what-is-missing) before you start.
+This page says how to get the Rattle compiler onto a Windows machine today, how to build, prove, and run a first program with it, and what is still missing. Every step comes from a script or test in this repository, and each one names it. Read [What is missing](#what-is-missing) before you start.
+
+### What is proved for Windows today
+
+- **MIR verdicts for `x86_64-windows`** (`rattle verdict --target x86_64-windows`, `cargo rattle prove --target x86_64-windows`, and `rattle/bootstrap/windows_prove.py`): checks a program's MIR against `main`'s contract using `rattle/logic/windows/{calls,host}` (`RattleWindows`, `RattleWindowsHost`), supporting both 0-axiom pure-Rattle crates and `extern "win64"` crates with explicit `--axiom` contracts (`rattle/tests/windows/proved/{winapi,sum}`).
+- **Named x86-64 Windows machine-code contract receipts** (`cargo-rattle prove-windows`, [`win-model/proof/README.md`](../../win-model/proof/README.md)): checks executable-specific WinLoad/x86 constraints, `WinCall.FileArguments`, and restricted scalar translation validation bound to the `.exe`.
+- **Machine-checked PE32+ loader & image proofs**: [`win-model/win-load/antt/WinLoad/MappedImage.antt`](../../win-model/win-load/antt/WinLoad/MappedImage.antt) proves W^X, section ordering, guard pages, 64 KiB stack alignment, import-table sealing, and fault rejection for Rattle's 5-section PE layout alongside [`rattle/compiler/backend/pe`](../compiler/backend/pe/README.md) (`mapped_image` + `pe_hash`).
+- **Machine-checked Win64 ABI bridge proofs**: [`win-model/win-call/antt/WinCall/AbiBridge.antt`](../../win-model/win-call/antt/WinCall/AbiBridge.antt) proves `_start`/`FRAME_BYTES = 40` RSP alignment, 32-byte shadow space, no red zone, Win64 nonvolatile register preservation (`rbx, rbp, rdi, rsi, r12..r15`, `xmm6..15`), and 7-argument `CreateFileW` stack calling convention on top of `WinLoad` + `WinUser`.
+- **Linking `.exe` with a checked verdict**: `rattle build --target x86_64-windows --verdict <FILE>` and `link_windows link --target x86_64-windows --verdict <FILE>` verify that `<FILE>` is a matching `x86_64-windows` MIR verdict for the root crate, link the PE `.exe` without `--unproved`, and write `<output>.verdict.txt` beside it. Builds without `--verdict` still require `--unproved`.
+- **Honest soundness boundary**: Whole-program `backend/windows` x86-64 codegen and runtime simulation (`IsCompiledFrom` / `IsBuiltFrom`, [#30](https://github.com/rattle-foundation/rattle/issues/30)) is not yet mechanized, so the `.verdict.txt` sidecar states this boundary explicitly.
 
 Short version:
 
