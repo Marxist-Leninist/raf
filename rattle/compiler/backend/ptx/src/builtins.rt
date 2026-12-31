@@ -69,6 +69,12 @@ pub enum Builtin {
     FmaRnF32,
     /// `rattle_gpu_div_rn_f32(a: f32, b: f32) -> f32`, IEEE-754 round-to-nearest-even `div.rn.f32`.
     DivRnF32,
+    /// `rattle_gpu_min_f32(a: f32, b: f32) -> f32`, IEEE-754 `minNum` (`min.f32`, non-NaN if one input is NaN).
+    MinF32,
+    /// `rattle_gpu_max_f32(a: f32, b: f32) -> f32`, IEEE-754 `maxNum` (`max.f32`, non-NaN if one input is NaN).
+    MaxF32,
+    /// `rattle_gpu_clamp_f32(x: f32, lo: f32, hi: f32) -> f32`, NaN-sanitizing hardware clamp (`max.f32` then `min.f32`).
+    ClampF32,
     /// `rattle_gpu_prmt_b32(a: u32, b: u32, sel: u32) -> u32`, 32-bit byte permute (`prmt.b32`).
     PrmtB32,
     /// `rattle_gpu_f32_from_bits(bits: u32) -> f32`, raw 32-bit register reinterpretation (`mov.b32`).
@@ -111,6 +117,9 @@ impl Builtin {
             "rattle_gpu_ex2_approx_f32" => Some(Builtin::Ex2ApproxF32),
             "rattle_gpu_fma_rn_f32" => Some(Builtin::FmaRnF32),
             "rattle_gpu_div_rn_f32" => Some(Builtin::DivRnF32),
+            "rattle_gpu_min_f32" => Some(Builtin::MinF32),
+            "rattle_gpu_max_f32" => Some(Builtin::MaxF32),
+            "rattle_gpu_clamp_f32" => Some(Builtin::ClampF32),
             "rattle_gpu_prmt_b32" => Some(Builtin::PrmtB32),
             "rattle_gpu_f32_from_bits" => Some(Builtin::F32FromBits),
             "rattle_gpu_f32_to_bits" => Some(Builtin::F32ToBits),
@@ -339,6 +348,30 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                     && given[1] == Class::Float(Format::Binary32) =>
             {
                 self.instruction(&format!("div.rn.f32 {to}, {}, {}", values[0].text, values[1].text));
+            }
+            (Builtin::MinF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 2
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Float(Format::Binary32) =>
+            {
+                self.instruction(&format!("min.f32 {to}, {}, {}", values[0].text, values[1].text));
+            }
+            (Builtin::MaxF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 2
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Float(Format::Binary32) =>
+            {
+                self.instruction(&format!("max.f32 {to}, {}, {}", values[0].text, values[1].text));
+            }
+            (Builtin::ClampF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 3
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Float(Format::Binary32)
+                    && given[2] == Class::Float(Format::Binary32) =>
+            {
+                let lower = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("max.f32 {lower}, {}, {}", values[0].text, values[1].text));
+                self.instruction(&format!("min.f32 {to}, {lower}, {}", values[2].text));
             }
             (Builtin::PrmtB32, Some((to, Class::Int(IntTy::U32))))
                 if given.len() == 3
