@@ -1,0 +1,19 @@
+error: these generic arguments don't fit
+  --> arguments_on_unsized_self.rs:23:9
+   |
+23 |         Self::<3>::size()
+   |         ^^^^
+
+error: these generic arguments don't fit
+  --> arguments_on_unsized_self.rs:27:9
+   |
+27 |         Self::<N = 3>::size()
+   |         ^^^^
+
+error: these generic arguments don't fit
+  --> arguments_on_unsized_self.rs:31:9
+   |
+31 |         Self::<u8>::LEAST
+   |         ^^^^
+
+found 3 errors

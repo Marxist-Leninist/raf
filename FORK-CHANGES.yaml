@@ -273,7 +273,7 @@ files:
   - {"path": "rattle/compiler/syntax/expand/src/fragment.rt", "change": "edited", "why": "Share the literal check with inert attribute erasure (#101)"}
   - {"path": "rattle/compiler/syntax/expand/tests/src/lib.rt", "change": "edited", "why": "Register regression tests for inert attribute values (#101); register the tests of `Configuration::settings` (#1151)"}
   - {"path": "rattle/compiler/syntax/expand/src/splice/marks.rt", "change": "edited", "why": "In a macro's arguments, `total_if` and `panics_only_if` are refused only where they start a clause, and neither they nor `prove!` are refused in a `.rs` file, which has no contracts (#112)"}
-  - {"path": "rattle/compiler/syntax/expand/tests/src/nesting.rt", "change": "edited", "why": "Test which clause words a macro takes in a `.rs` and in a `.rt` file (#112)"}
+  - {"path": "rattle/compiler/syntax/expand/tests/src/nesting.rt", "change": "edited", "why": "Test which clause words a macro takes in a `.rs` and in a `.rt` file (#112); `m<u8>!(A)` is an error now, so the test of calls in any position writes `m!(A)`, and a new test has the refusals"}
   - {"path": "rattle/tests/dialect/scopes/src/words.rs", "change": "edited", "why": "Test clause words as names in a macro's arguments (#112)"}
   - {"path": "rattle/tests/language/errors/macro_contracts.rt", "change": "edited", "why": "Test that a macro takes no impl with a clause, and takes a clause word that starts none (#112)"}
   - {"path": "rattle/tests/language/errors/macro_contracts.stderr", "change": "edited", "why": "Expected output for that test (#112)"}
@@ -608,7 +608,7 @@ files:
   - {"path": "rattle/compiler/backend/object/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/x86/encode/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/mir/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
-  - {"path": "rattle/compiler/syntax/expand/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/syntax/expand/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291); the error for generic arguments on a macro's path"}
   - {"path": "rattle/compiler/types/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/abi/layout/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/ir/low_pairs/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
@@ -795,8 +795,8 @@ files:
   - {"path": "rattle/compiler/resolve/src/headers/type_definition/repr.rt", "change": "edited", "why": "`repr(C)` on an enum whose variants have no fields: an `i32` tag (#229); `is_fieldless` is a loop, whose goals the default tactic proves; `repr(C)` on any enum, `repr(packed)` and `repr(packed(N))` on a struct, and what each asks of the layout (#229)"}
   - {"path": "rattle/tests/language/tags/src/main.rt", "change": "edited", "why": "Test `repr(C)` and `repr(C, u8)` enums without fields (#229)"}
   - {"path": "rattle/compiler/resolve/src/macros/whereabouts.rt", "change": "edited", "why": "Carry each `include_bytes!` file's bytes to expansion and write them as a `b\"...\"` literal (#231)"}
-  - {"path": "rattle/compiler/syntax/expand/src/splice.rt", "change": "edited", "why": "The `Bytes` question that `include_bytes!` asks (#231)"}
-  - {"path": "rattle/compiler/syntax/expand/src/splice/eager.rt", "change": "edited", "why": "Expand `include_bytes!` eagerly into a `b\"...\"` literal with `\\xNN` escapes (#231)"}
+  - {"path": "rattle/compiler/syntax/expand/src/splice.rt", "change": "edited", "why": "The `Bytes` question that `include_bytes!` asks (#231); a macro's path takes no generic arguments"}
+  - {"path": "rattle/compiler/syntax/expand/src/splice/eager.rt", "change": "edited", "why": "Expand `include_bytes!` eagerly into a `b\"...\"` literal with `\\xNN` escapes (#231); a macro's path takes no generic arguments"}
   - {"path": "rattle/compiler/syntax/expand/src/writers.rt", "change": "edited", "why": "Name `include_bytes` as a built-in macro (#231)"}
   - {"path": "rattle/library/core/src/prelude.rt", "change": "edited", "why": "Export `include_bytes!` from the prelude (#231)"}
   - {"path": "rattle/library/std/src/lib.rt", "change": "edited", "why": "Re-export `include_bytes!` (#231)"}
@@ -862,6 +862,7 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "A `...` parameter has no name or pattern (#879)"}
   - {"path": "rattle/compiler/proving/descriptions/src/built_in.rt", "change": "edited", "why": "Give a function pointer's Fn witness the impl and call members used by the proof"}
   - {"path": "rattle/compiler/proving/descriptions/src/named.rt", "change": "edited", "why": "Describe a function pointer that binds a lifetime, such as `fn(&u8)`, where a bound asks for its Fn witness"}
+  - {"path": "rattle/compiler/proving/descriptions/src/witnesses.rt", "change": "edited", "why": "Describe the `Output` of such a function pointer where a future's type mentions it (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/terms.rt", "change": "edited", "why": "Name the logic's `no_regions`, for that witness"}
   - {"path": "rattle/compiler/proving/statements/src/callable.rt", "change": "edited", "why": "Don't count a lifetime that only a function pointer's Fn witness has as one of the function's"}
   - {"path": "rattle/compiler/proving/proof-terms/src/callees/higher_ranked.rt", "change": "edited", "why": "Don't count a lifetime that only a function pointer's Fn witness has as one that a call picks"}
@@ -937,7 +938,7 @@ files:
   - {"path": "antt/crates/antt-elab/src/scope/layers.rs", "change": "edited", "why": "Check fixity clashes for the same global on operator names that take a fixity, not only across constructors (E172)"}
   - {"path": "antt/crates/antt-elab/src/session/prelude.rs", "change": "edited", "why": "Propagate unreadable path and unparseable mount-parent errors instead of treating them as absent (E291); `prelude_over` in two halves, of which the second can run on a thread of its own"}
   - {"path": "antt/crates/antt-elab/src/session/tree.rs", "change": "edited", "why": "Propagate unreadable path errors and reject vanished outside links in module tree discovery (E291)"}
-  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121); `#[kernel]` is an attribute of functions; `packed` and `packed(N)` in a `repr` (#229)"}
+  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121); `#[kernel]` is an attribute of functions; `packed` and `packed(N)` in a `repr` (#229); the paths of a `derive` and a `derive_where` take no generic arguments"}
   - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Export `function_abi` for pointer types (#294); A `static mut X: T` is a static of type `UnsafeCell<T>` (#227); export `own_layout` (#229)"}
   - {"path": "rattle/compiler/resolve/src/headers/function.rt", "change": "edited", "why": "Destructure `Foreign::Function` with `..` for its new field (#294)"}
   - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "What `emit_ptx` and a GPU add to what is trusted"}
@@ -955,7 +956,7 @@ files:
   - {"path": "rattle/compiler/typeck/proofs/Invariants.antt", "change": "edited", "why": "Takes the invariants of the check of repeated `const` blocks"}
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/ArrayPatterns.antt", "change": "edited", "why": "The invariants of `take_apart` and `release_in_order`"}
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/ArrayPatterns.antt", "change": "edited", "why": "Answers the goals of the order in which the parts are released"}
-  - {"path": "rattle/compiler/resolve/src/steps/derived.rt", "change": "edited", "why": "A derived `clone` copies only if `Copy` is derived in the same attribute or an earlier one, and a `PartialOrd` that is derived before `Ord` is refused; a derive that runs a macro is refused if its name is imported for another trait that can be derived"}
+  - {"path": "rattle/compiler/resolve/src/steps/derived.rt", "change": "edited", "why": "A derived `clone` copies only if `Copy` is derived in the same attribute or an earlier one, and a `PartialOrd` that is derived before `Ord` is refused; a derive that runs a macro is refused if its name is imported for another trait that can be derived; a derive takes no generic arguments"}
   - {"path": "rattle/compiler/types/src/item/generics.rt", "change": "edited", "why": "`has_type_parameter`"}
   - {"path": "rattle/compiler/types/src/items.rt", "change": "edited", "why": "A type with const parameters can have a `clone` that copies"}
   - {"path": "rattle/compiler/elaborate/src/derived.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
@@ -1255,8 +1256,8 @@ files:
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "A type with its own `nth` can't become a `dyn Iterator`"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `nth` on a `dyn`, which the compiler refuses now (test added)"}
   - {"path": "rattle/compiler/resolve/src/definitions/members.rt", "change": "edited", "why": "`find_member` can leave out the type's own members, to find only a trait's function for it (test added)"}
-  - {"path": "rattle/compiler/resolve/src/body/value.rt", "change": "edited", "why": "`<&str>::name` and `<&Path>::name` name a trait's function for the reference, and the target's member only where no trait has one"}
-  - {"path": "rattle/compiler/resolve/src/body/sizes.rt", "change": "edited", "why": "The same for a reference to an unsized type, and the calls of `find_member` that give its new argument"}
+  - {"path": "rattle/compiler/resolve/src/body/value.rt", "change": "edited", "why": "`<&str>::name` and `<&Path>::name` name a trait's function for the reference, and the target's member only where no trait has one; `Self` as a value or in a pattern takes no generic arguments"}
+  - {"path": "rattle/compiler/resolve/src/body/sizes.rt", "change": "edited", "why": "The same for a reference to an unsized type, and the calls of `find_member` that give its new argument; `Self::name` takes no generic arguments after `Self` where that has no size"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `<&str>::name`, which is fixed (test added)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Take out the two gotchas about `<&str>::len` and `<&str>::cmp`, which are fixed (test added); Link the type_id gotcha bullet to the new test; link the first Gotchas-in-lookup bullet to the new test"}
   - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "The assertions bind `left_val` and `right_val`, Rust's names, and not `left` and `right`, which a caller's constant can have (test added)"}
@@ -1427,7 +1428,8 @@ files:
   - {"path": "antt/kernels/judge/src/run.rs", "change": "edited", "why": "A borrow of the machine's stack covers committed words only"}
   - {"path": "rattle/compiler/proving/prover/src/theorem/misread.rt", "change": "edited", "why": "Comments in clauses are read as antt reads them"}
   - {"path": "rattle/compiler/proving/descriptions/src/clauses/misread.rt", "change": "edited", "why": "Comments in clauses are read as antt reads them"}
-  - {"path": "rattle/compiler/proving/descriptions/src/futures.rt", "change": "edited", "why": "Pass the laws of a returned future at the witnesses given to the async function (#1097)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/futures.rt", "change": "edited", "why": "Pass the laws of a returned future at the witnesses given to the async function (#1097), say how long each of its arguments lives as the statement does, and keep the caller's lifetimes in them (#1379)"}
+  - {"path": "rattle/compiler/proving/descriptions/proofs/Answers/Futures.antt", "change": "edited", "why": "`outliving` has one loop more, so the answer for its last one names its step anew (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/values.rt", "change": "edited", "why": "Keep the witness that each law is about (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics.rt", "change": "edited", "why": "Record the witness of each Unconditional call (#1097)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/assuming.rt", "change": "edited", "why": "Find a future’s law witnesses without recursively describing its header (#1097)"}
@@ -2258,3 +2260,5 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/generics/by_lifetimes.rt", "change": "edited", "why": "Restore the list of lifetime families when passing over a bound whose witness is fixed"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/wrapping.rt", "change": "edited", "why": "Avoid binding a second family in an async pick for a bound supplied by an earlier route"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/lives.rt", "change": "edited", "why": "Name the lifetime of an associated type once when two bounds inherit it"}
+  - {"path": "rattle/compiler/syntax/expand/src/splice/appending.rt", "change": "edited", "why": "A macro's path takes no generic arguments"}
+  - {"path": "rattle/tests/dialect/inferred_operands/src/main.rs", "change": "edited", "why": "Test an empty `<>` after `Self` in a value, in a pattern and before a member of a type with no size, and `<Self>::width::<u32>()` there"}

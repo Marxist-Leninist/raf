@@ -149,8 +149,9 @@ echo '{"coefficients":[1,0,0,0,1],"bits":12}' | ./target/prove/bin/poly_roots so
 ```
 
 Unit tests (`cargo-rattle test --offline`) include explicit regression coverage
-for one forged certificate against each check of `verify` that is in no
-contract, multi-limb coefficients above `2^64`, denominator-sensitive `exact_det_sign`
+for one forged certificate for each of four properties that `verify` checks and no
+contract states (the winding numbers, the product of the factors, the root bound, and
+that no root is missing), multi-limb coefficients above `2^64`, denominator-sensitive `exact_det_sign`
 cases across four distinct prime denominators, forged duplicate-box and
 oversized-box certificates, degenerate boxes in `verify_contour`, oversized
 factor degrees rejected before GCD, large-coefficient root bounds
