@@ -1,0 +1,238 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- Formal zero-axiom Rattle (AnTT) Proof: AGILLM-3 700M Loop-Uncollapse Policy & SM87 Kernel Contracts.
+-- Zero axioms, zero holes. Proves universally over ℕ and Bool:
+--   1. Per-token ReLU hinge (mode=1) is strictly forbidden for ALL mode : ℕ;
+--      only pure CE (mode=0) or zero-selection-bias sequence-mean hinge (mode=2) is admitted.
+--   2. Projected-Adam gate clamp (`projected_clamp_loop_gates_master_bf16`):
+--      universally bounded in [gMin, gMax], strictly in (0, 1000) milli-units, NaN-sanitized to gMin.
+--   3. Projected-Adam boundary momentum sign guard:
+--      interior (boundary=0) preserves ALL momentum signs; lower floor clears downward m;
+--      upper ceiling clears upward m; inward escape momentum is always preserved.
+--   4. Sequence-mean monotonic weight kernel (`seq_mono_weights_f32`):
+--      universally >= 1000 (1.0x CE floor) and <= 1000 + lamScaled when valid; exact 0 when invalid;
+--      exact 1000 (zero hinge penalty) whenever sequence mean loss improves by >= margin.
+--   5. Safe trunk LR cap (0 < lr <= 90 in 1e-6 units), scalar gate LR cap (<= 40 in 1e-4 units),
+--      schedule core-pass budget (<= 26), and clean SmartMix v2/v3 admission (rejecting email-heavy v1).
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use refl, ◌≡◌
+
+-- ============================================================================
+-- 1. Monotonic Hinge Mode Admission (0=pure CE, 1=per-token [FORBIDDEN], 2=seq-mean)
+-- ============================================================================
+pub validMonoMode : ℕ → Bool
+validMonoMode mode = cond (eqb mode 0) true (eqb mode 2)
+
+pub thm_pure_ce_admitted : validMonoMode 0 ≡ true
+unfolding validMonoMode
+thm_pure_ce_admitted = refl
+
+pub thm_seq_mean_admitted : validMonoMode 2 ≡ true
+unfolding validMonoMode
+thm_seq_mean_admitted = refl
+
+pub thm_per_token_hinge_forbidden : validMonoMode 1 ≡ false
+unfolding validMonoMode
+thm_per_token_hinge_forbidden = refl
+
+pub thm_admitted_mode_never_per_token :
+    (mode : ℕ) → validMonoMode mode ≡ true → eqb mode 1 ≡ false
+unfolding validMonoMode
+thm_admitted_mode_never_per_token mode h = grind
+
+-- ============================================================================
+-- 2. NaN-Sanitizing Gate Clamp (mirrors `projected_clamp_loop_gates_master_bf16`)
+--    Units: milli-units (60 = 0.06, 650 = 0.65, 1000 = 1.0).
+-- ============================================================================
+pub clampNat : ℕ → ℕ → ℕ → ℕ
+clampNat x lo hi = cond (ltb x lo) lo (cond (ltb hi x) hi x)
+
+pub uncollapseClampGate : Bool → ℕ → ℕ → ℕ → ℕ
+uncollapseClampGate isNan raw gMin gMax =
+    cond isNan gMin (clampNat raw gMin gMax)
+
+pub unfolding GateComputes = (clampNat, uncollapseClampGate)
+
+pub thm_gate_ge_min :
+    (isNan : Bool) (raw gMin gMax : ℕ) → gMin ≤ gMax →
+    gMin ≤ uncollapseClampGate isNan raw gMin gMax
+unfolding GateComputes
+thm_gate_ge_min isNan raw gMin gMax hord = grind
+
+pub thm_gate_le_max :
+    (isNan : Bool) (raw gMin gMax : ℕ) → gMin ≤ gMax →
+    uncollapseClampGate isNan raw gMin gMax ≤ gMax
+unfolding GateComputes
+thm_gate_le_max isNan raw gMin gMax hord = grind
+
+pub thm_gate_strictly_positive :
+    (isNan : Bool) (raw gMin gMax : ℕ) → 0 < gMin → gMin ≤ gMax →
+    0 < uncollapseClampGate isNan raw gMin gMax
+unfolding GateComputes
+thm_gate_strictly_positive isNan raw gMin gMax hpos hord = grind
+
+pub thm_gate_strictly_below_unit :
+    (isNan : Bool) (raw gMin gMax : ℕ) → gMin ≤ gMax → gMax < 1000 →
+    uncollapseClampGate isNan raw gMin gMax < 1000
+unfolding GateComputes
+thm_gate_strictly_below_unit isNan raw gMin gMax hord hlt = grind
+
+pub thm_gate_nan_resets_to_floor :
+    (raw gMin gMax : ℕ) →
+    uncollapseClampGate true raw gMin gMax ≡ gMin
+unfolding GateComputes
+thm_gate_nan_resets_to_floor raw gMin gMax = grind
+
+pub validGateBounds : ℕ → ℕ → Bool
+validGateBounds gMin gMax = ltb 0 gMin && ltb gMin gMax && ltb gMax 1000
+
+pub thm_gates_valid : validGateBounds 60 650 ≡ true
+unfolding validGateBounds
+thm_gates_valid = refl
+
+pub thm_gates_zero_min_rejected : validGateBounds 0 650 ≡ false
+unfolding validGateBounds
+thm_gates_zero_min_rejected = refl
+
+-- ============================================================================
+-- 3. Projected-Adam Boundary Momentum Guard
+--    boundary: 0 = interior, 1 = lower floor, 2 = upper ceiling
+--    mSign:    0 = zero, 1 = positive (downward), 2 = negative (upward)
+-- ============================================================================
+pub projectedMomentumSign : ℕ → ℕ → ℕ
+projectedMomentumSign boundary mSign =
+    cond (eqb boundary 1) (cond (eqb mSign 1) 0 mSign)
+      (cond (eqb boundary 2) (cond (eqb mSign 2) 0 mSign) mSign)
+
+pub thm_floor_clears_downward_m : projectedMomentumSign 1 1 ≡ 0
+unfolding projectedMomentumSign
+thm_floor_clears_downward_m = refl
+
+pub thm_floor_keeps_upward_m : projectedMomentumSign 1 2 ≡ 2
+unfolding projectedMomentumSign
+thm_floor_keeps_upward_m = refl
+
+pub thm_ceil_clears_upward_m : projectedMomentumSign 2 2 ≡ 0
+unfolding projectedMomentumSign
+thm_ceil_clears_upward_m = refl
+
+pub thm_ceil_keeps_downward_m : projectedMomentumSign 2 1 ≡ 1
+unfolding projectedMomentumSign
+thm_ceil_keeps_downward_m = refl
+
+pub thm_interior_preserves_all_m :
+    (mSign : ℕ) → projectedMomentumSign 0 mSign ≡ mSign
+unfolding projectedMomentumSign
+thm_interior_preserves_all_m mSign = grind
+
+pub thm_projected_sign_bounded :
+    (boundary mSign : ℕ) → mSign ≤ 2 →
+    projectedMomentumSign boundary mSign ≤ 2
+unfolding projectedMomentumSign
+thm_projected_sign_bounded boundary mSign hle = grind
+
+-- ============================================================================
+-- 4. Sequence-Mean Monotonic Weight Kernel (mirrors `seq_mono_weights_f32`)
+--    Scaled by 1000 (1000 = 1.0x CE; lamScaled = 550 for lambda_seq_mono=0.55).
+--    If valid: weight = 1000 + lamScaled when (lossK + margin > lossRef), else 1000.
+--    If invalid (zero valid tokens): weight = 0.
+-- ============================================================================
+pub seqMonoWeight : Bool → ℕ → ℕ → ℕ → ℕ → ℕ
+seqMonoWeight isValid lossK lossRef margin lamScaled =
+    cond isValid
+      (cond (ltb lossRef (lossK + margin)) (1000 + lamScaled) 1000)
+      0
+
+pub thm_seq_mono_invalid_zero :
+    (lossK lossRef margin lamScaled : ℕ) →
+    seqMonoWeight false lossK lossRef margin lamScaled ≡ 0
+unfolding seqMonoWeight
+thm_seq_mono_invalid_zero lossK lossRef margin lamScaled = grind
+
+pub thm_seq_mono_valid_ge_ce :
+    (lossK lossRef margin lamScaled : ℕ) →
+    1000 ≤ seqMonoWeight true lossK lossRef margin lamScaled
+unfolding seqMonoWeight
+thm_seq_mono_valid_ge_ce lossK lossRef margin lamScaled = grind
+
+pub thm_seq_mono_valid_le_cap :
+    (lossK lossRef margin lamScaled : ℕ) →
+    seqMonoWeight true lossK lossRef margin lamScaled ≤ 1000 + lamScaled
+unfolding seqMonoWeight
+thm_seq_mono_valid_le_cap lossK lossRef margin lamScaled = grind
+
+pub thm_seq_mono_improving_no_penalty :
+    (lossK lossRef margin lamScaled : ℕ) →
+    lossK + margin ≤ lossRef →
+    seqMonoWeight true lossK lossRef margin lamScaled ≡ 1000
+unfolding seqMonoWeight
+thm_seq_mono_improving_no_penalty lossK lossRef margin lamScaled himp = grind
+
+-- ============================================================================
+-- 5. Safe Trunk LR, Gate LR, Schedule Core-Pass Budget & Clean SmartMix v2/v3
+-- ============================================================================
+pub safeTrunkLr : ℕ → Bool
+safeTrunkLr lr = ltb 0 lr && leb lr 90
+
+pub thm_lr31_safe : safeTrunkLr 31 ≡ true
+unfolding safeTrunkLr
+thm_lr31_safe = refl
+
+pub thm_lr140_rejected : safeTrunkLr 140 ≡ false
+unfolding safeTrunkLr
+thm_lr140_rejected = refl
+
+pub thm_safe_trunk_lr_bounded :
+    (lr : ℕ) → safeTrunkLr lr ≡ true → lr ≤ 90
+unfolding safeTrunkLr
+thm_safe_trunk_lr_bounded lr h = grind
+
+pub safeGateLr : ℕ → Bool
+safeGateLr glr = leb glr 40
+
+pub thm_gate_lr12_safe : safeGateLr 12 ≡ true
+unfolding safeGateLr
+thm_gate_lr12_safe = refl
+
+pub thm_gate_lr100_rejected : safeGateLr 100 ≡ false
+unfolding safeGateLr
+thm_gate_lr100_rejected = refl
+
+pub validScheduleBudget : ℕ → Bool
+validScheduleBudget passes = ltb 0 passes && leb passes 26
+
+pub thm_fast2_admitted : validScheduleBudget 19 ≡ true
+unfolding validScheduleBudget
+thm_fast2_admitted = refl
+
+pub thm_fast2_k6_admitted : validScheduleBudget 23 ≡ true
+unfolding validScheduleBudget
+thm_fast2_k6_admitted = refl
+
+pub thm_deep2_admitted : validScheduleBudget 26 ≡ true
+unfolding validScheduleBudget
+thm_deep2_admitted = refl
+
+pub thm_heavy_schedule_rejected : validScheduleBudget 28 ≡ false
+unfolding validScheduleBudget
+thm_heavy_schedule_rejected = refl
+
+pub validCleanSmartMix : ℕ → Bool
+validCleanSmartMix ver = cond (eqb ver 2) true (eqb ver 3)
+
+pub thm_smartmix_v3_admitted : validCleanSmartMix 3 ≡ true
+unfolding validCleanSmartMix
+thm_smartmix_v3_admitted = refl
+
+pub thm_smartmix_v1_rejected : validCleanSmartMix 1 ≡ false
+unfolding validCleanSmartMix
+thm_smartmix_v1_rejected = refl
+
+pub thm_clean_smartmix_never_v1 :
+    (ver : ℕ) → validCleanSmartMix ver ≡ true → eqb ver 1 ≡ false
+unfolding validCleanSmartMix
+thm_clean_smartmix_never_v1 ver h = grind

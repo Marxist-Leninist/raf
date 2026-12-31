@@ -1,0 +1,211 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Native SM 8.7 (Jetson AGX Orin) PTX kernels for AGILLM-3 700M Loop-Uncollapse:
+//   1. projected_clamp_loop_gates_master_bf16 : NaN-safe clamp on FP32 master + BF16 param
+//      AND projected-Adam boundary first-moment clearing (zeros outward m at floor/ceiling,
+//      preserves inward escape momentum).
+//   2. seq_mono_weights_f32 : Single-launch block-reduced sequence-mean monotonic hinge
+//      token weights (uniform per sequence -> zero per-token selection bias!).
+// Formally verified by LoopUncollapsePolicy (antt_proj/src/Lib.antt).
+// Assemble: /usr/local/cuda/bin/ptxas -O3 -arch=sm_87 -v
+
+.version 8.0
+.target sm_87
+.address_size 64
+
+.visible .entry projected_clamp_loop_gates_master_bf16(
+    .param .u64 p_master,
+    .param .u64 p_bf16,
+    .param .u64 p_mom,
+    .param .f32 p_lo,
+    .param .f32 p_hi,
+    .param .u32 p_n
+)
+{
+    .reg .pred %p<8>;
+    .reg .u32 %r<8>;
+    .reg .u64 %rd<10>;
+    .reg .f32 %f<12>;
+    .reg .b16 %h<2>;
+
+    ld.param.u64 %rd0, [p_master];
+    ld.param.u64 %rd1, [p_bf16];
+    ld.param.u64 %rd2, [p_mom];
+    ld.param.f32 %f0,  [p_lo];
+    ld.param.f32 %f1,  [p_hi];
+    ld.param.u32 %r0,  [p_n];
+
+    mov.u32 %r1, %ctaid.x;
+    mov.u32 %r2, %ntid.x;
+    mul.lo.u32 %r3, %r1, %r2;
+    mov.u32 %r4, %tid.x;
+    add.u32 %r5, %r3, %r4;
+    setp.ge.u32 %p0, %r5, %r0;
+    @%p0 bra L_DONE;
+
+    cvt.u64.u32 %rd3, %r5;
+    shl.b64 %rd4, %rd3, 2;
+    shl.b64 %rd5, %rd3, 1;
+
+    add.u64 %rd6, %rd0, %rd4;
+    ld.global.f32 %f2, [%rd6];
+
+    // NaN guard: if v is NaN, reset to lo
+    setp.neu.f32 %p1, %f2, %f2;
+    selp.f32 %f2, %f0, %f2, %p1;
+
+    // Boundary checks with 1e-6 tolerance (0f358637bd = 1e-6f)
+    add.f32 %f3, %f0, 0f358637bd;
+    sub.f32 %f4, %f1, 0f358637bd;
+    setp.le.f32 %p2, %f2, %f3;   // at_lo
+    setp.ge.f32 %p3, %f2, %f4;   // at_hi
+
+    // Clamp master -> [lo, hi] and write master + bf16
+    max.f32 %f5, %f2, %f0;
+    min.f32 %f6, %f5, %f1;
+    st.global.f32 [%rd6], %f6;
+
+    cvt.rn.bf16.f32 %h0, %f6;
+    add.u64 %rd7, %rd1, %rd5;
+    st.global.b16 [%rd7], %h0;
+
+    // Optional projected Adam first-moment update (skip if p_mom == 0)
+    setp.eq.u64 %p4, %rd2, 0;
+    @%p4 bra L_DONE;
+
+    add.u64 %rd8, %rd2, %rd4;
+    ld.global.f32 %f7, [%rd8];
+    // NaN guard on m
+    setp.neu.f32 %p5, %f7, %f7;
+    selp.f32 %f7, 0f00000000, %f7, %p5;
+
+    // Clear m > 0 when at_lo; clear m < 0 when at_hi
+    setp.gt.f32 %p6, %f7, 0f00000000;
+    and.pred %p6, %p2, %p6;
+    selp.f32 %f8, 0f00000000, %f7, %p6;
+
+    setp.lt.f32 %p7, %f8, 0f00000000;
+    and.pred %p7, %p3, %p7;
+    selp.f32 %f9, 0f00000000, %f8, %p7;
+
+    st.global.f32 [%rd8], %f9;
+
+L_DONE:
+    ret;
+}
+
+// One block per sequence b in [0, B); blockDim.x = 256.
+// Computes exact sequence-mean delta = mean_t(nll_k[b,t] - nll_ref[b,t]),
+// sets uniform multiplier = (delta > -margin) ? (1 + lam) : 1.0,
+// writes out_w[b,t] = tw[b,t] * multiplier * inv_N.
+.visible .entry seq_mono_weights_f32(
+    .param .u64 p_out_w,
+    .param .u64 p_tw,
+    .param .u64 p_nll_k,
+    .param .u64 p_nll_ref,
+    .param .u32 p_T,
+    .param .f32 p_lam,
+    .param .f32 p_margin,
+    .param .f32 p_inv_N
+)
+{
+    .shared .f32 smem[256];
+    .shared .f32 s_scale;
+
+    .reg .pred %p<6>;
+    .reg .u32 %r<14>;
+    .reg .u64 %rd<14>;
+    .reg .f32 %f<14>;
+
+    ld.param.u64 %rd0, [p_out_w];
+    ld.param.u64 %rd1, [p_tw];
+    ld.param.u64 %rd2, [p_nll_k];
+    ld.param.u64 %rd3, [p_nll_ref];
+    ld.param.u32 %r0,  [p_T];
+    ld.param.f32 %f0,  [p_lam];
+    ld.param.f32 %f1,  [p_margin];
+    ld.param.f32 %f2,  [p_inv_N];
+
+    mov.u32 %r1, %ctaid.x;   // b
+    mov.u32 %r2, %tid.x;     // tid in [0, 255]
+    mov.u32 %r3, %ntid.x;    // 256
+    mul.lo.u32 %r4, %r1, %r0; // base_idx = b * T
+
+    mov.f32 %f3, 0f00000000; // thread partial sum of (nll_k - nll_ref)
+    mov.u32 %r5, %r2;
+
+L_SUM:
+    setp.ge.u32 %p0, %r5, %r0;
+    @%p0 bra L_SUM_DONE;
+    add.u32 %r6, %r4, %r5;
+    cvt.u64.u32 %rd4, %r6;
+    shl.b64 %rd5, %rd4, 2;
+    add.u64 %rd6, %rd2, %rd5; ld.global.f32 %f4, [%rd6];
+    add.u64 %rd7, %rd3, %rd5; ld.global.f32 %f5, [%rd7];
+    sub.f32 %f6, %f4, %f5;
+    add.f32 %f3, %f3, %f6;
+    add.u32 %r5, %r5, %r3;
+    bra L_SUM;
+
+L_SUM_DONE:
+    shl.b32 %r7, %r2, 2;
+    mov.u64 %rd8, smem;
+    cvt.u64.u32 %rd9, %r7;
+    add.u64 %rd10, %rd8, %rd9;
+    st.shared.f32 [%rd10], %f3;
+    bar.sync 0;
+
+    // Parallel reduction in smem[0..255]
+    mov.u32 %r8, 128;
+L_RED:
+    setp.eq.u32 %p1, %r8, 0;
+    @%p1 bra L_RED_DONE;
+    setp.lt.u32 %p2, %r2, %r8;
+    @!%p2 bra L_RED_NEXT;
+    add.u32 %r9, %r2, %r8;
+    shl.b32 %r10, %r9, 2;
+    cvt.u64.u32 %rd11, %r10;
+    add.u64 %rd12, %rd8, %rd11;
+    ld.shared.f32 %f7, [%rd10];
+    ld.shared.f32 %f8, [%rd12];
+    add.f32 %f7, %f7, %f8;
+    st.shared.f32 [%rd10], %f7;
+L_RED_NEXT:
+    bar.sync 0;
+    shr.u32 %r8, %r8, 1;
+    bra L_RED;
+
+L_RED_DONE:
+    setp.ne.u32 %p3, %r2, 0;
+    @%p3 bra L_WAIT_SCALE;
+    ld.shared.f32 %f9, [smem];
+    cvt.rn.f32.u32 %f10, %r0;
+    div.rn.f32 %f11, %f9, %f10;     // mean_diff = mean(nll_k - nll_ref)
+    neg.f32 %f12, %f1;              // -margin
+    setp.gt.f32 %p4, %f11, %f12;    // active = mean_diff > -margin
+    add.f32 %f13, 0f3f800000, %f0;  // 1.0 + lam
+    selp.f32 %f13, %f13, 0f3f800000, %p4;
+    mul.f32 %f13, %f13, %f2;        // mult * inv_N
+    st.shared.f32 [s_scale], %f13;
+
+L_WAIT_SCALE:
+    bar.sync 0;
+    ld.shared.f32 %f13, [s_scale];
+
+    mov.u32 %r5, %r2;
+L_WRITE:
+    setp.ge.u32 %p5, %r5, %r0;
+    @%p5 bra L_EXIT;
+    add.u32 %r6, %r4, %r5;
+    cvt.u64.u32 %rd4, %r6;
+    shl.b64 %rd5, %rd4, 2;
+    add.u64 %rd6, %rd1, %rd5; ld.global.f32 %f4, [%rd6];
+    mul.f32 %f5, %f4, %f13;
+    add.u64 %rd7, %rd0, %rd5; st.global.f32 [%rd7], %f5;
+    add.u32 %r5, %r5, %r3;
+    bra L_WRITE;
+
+L_EXIT:
+    ret;
+}
