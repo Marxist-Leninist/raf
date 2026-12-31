@@ -100,8 +100,6 @@ def find_antt(explicit: str | None) -> str:
     for cand in (
         os.environ.get("ANTT"),
         shutil.which("antt"),
-        "/home/a/SSD/Builds/rattle-antt/release/antt",
-        "/mnt/geth-vol1/agy-rattle-upgrade-20261229/toolchain/preview4-linux/rattle-x86_64-linux/antt",
         "/usr/local/bin/antt",
     ):
         if cand and Path(cand).is_file():
@@ -157,15 +155,17 @@ def main() -> int:
             if cand.is_file():
                 src_path = cand
                 break
-    assert src_path is not None and src_path.is_file(), "source .antt not found"
+    if src_path is None or not src_path.is_file():
+        raise ValueError("source .antt not found")
 
     lib = args.lib
     if lib is None:
-        for cand in (HERE.parents[2] / "antt/lib", HERE.parents[1] / "antt/lib", Path("/home/a/rattle/antt/lib")):
+        for cand in (HERE.parents[2] / "antt/lib", HERE.parents[1] / "antt/lib"):
             if cand.is_dir():
                 lib = cand
                 break
-    assert lib is not None and lib.is_dir(), "antt/lib not found"
+    if lib is None or not lib.is_dir():
+        raise ValueError("antt/lib not found")
     lib = lib.resolve(strict=True)
 
     source = src_path.read_text(encoding="utf-8")

@@ -3,8 +3,13 @@
 
 exports_files([
     "README.md",
+    "manifest.json",
+    "check_release.py",
     "check_device.py",
     "check_proof.py",
+    "certified_gates.py",
+    "test_driver.py",
+    "test_gates.py",
     "rattle_loopgain_driver.py",
     "sm_87.ptx",
     "src/lib.rt",

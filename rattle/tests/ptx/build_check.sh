@@ -241,6 +241,9 @@ for target in sm_80 sm_87 sm_90; do
     grep -Fq 'cvt.rn.bf16x2.f32 ' jetson_loopgain.ptx
     grep -Fq 'max.f32 ' jetson_loopgain.ptx
     grep -Fq 'min.f32 ' jetson_loopgain.ptx
+    if [[ "$target" == sm_87 ]]; then
+        cmp "$here/../../examples/jetson_loopgain/sm_87.ptx" jetson_loopgain.ptx
+    fi
 done
 for target in sm_70 sm_75; do
     cp kernels.ptx jetson_loopgain.ptx

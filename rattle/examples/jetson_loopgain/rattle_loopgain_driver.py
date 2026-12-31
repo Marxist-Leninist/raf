@@ -9,12 +9,32 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import math
-import subprocess
 import threading
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 import torch
+
+if __package__:
+    from .certified_gates import verify_certified_arm64_gates
+else:
+    from certified_gates import verify_certified_arm64_gates
+
+
+def _require(valid, why):
+    if not valid:
+        raise ValueError(why)
+
+
+def _bounds(lo, hi):
+    _require(0.0 <= lo <= hi < 1.0, "expected finite ordered gate bounds in [0, 1)")
+
+
+def _count(n, *tensors):
+    count = tensors[0].numel() if n is None else n
+    _require(type(count) is int and 0 <= count < (1 << 32), "invalid kernel count")
+    _require(all(t.numel() >= count for t in tensors), "count exceeds tensor length")
+    return count
 
 KERNELS = (
     "clamp_loop_gates_f32",
@@ -43,6 +63,7 @@ class RattleLoopGainDriver:
         if expected_sha256 and self.cubin_sha256 != expected_sha256:
             raise RuntimeError(f"CUBIN sha256 mismatch: got {self.cubin_sha256}, expected {expected_sha256}")
 
+        self.device = torch.cuda.current_device()
         cuda = ctypes.CDLL("libcuda.so.1")
         cuda.cuInit.argtypes = [ctypes.c_uint]; cuda.cuInit.restype = ctypes.c_int
         cuda.cuCtxGetCurrent.argtypes = [ctypes.POINTER(ctypes.c_void_p)]; cuda.cuCtxGetCurrent.restype = ctypes.c_int
@@ -58,26 +79,34 @@ class RattleLoopGainDriver:
         ]
         cuda.cuLaunchKernel.restype = ctypes.c_int
 
-        assert cuda.cuInit(0) == 0
+        _require(cuda.cuInit(0) == 0, 'expected cuda.cuInit(0) == 0')
         _ = torch.zeros(1, device="cuda")
         self._ctx = ctypes.c_void_p()
-        assert cuda.cuCtxGetCurrent(ctypes.byref(self._ctx)) == 0 and self._ctx.value
+        _require(cuda.cuCtxGetCurrent(ctypes.byref(self._ctx)) == 0 and self._ctx.value, 'expected cuda.cuCtxGetCurrent(ctypes.byref(self._ctx)) == 0 and self._ctx.value')
         self._tls = threading.local()
         self._buf = ctypes.create_string_buffer(raw, len(raw))
         self._mod = ctypes.c_void_p()
-        assert cuda.cuModuleLoadData(ctypes.byref(self._mod), ctypes.cast(self._buf, ctypes.c_void_p)) == 0
+        _require(cuda.cuModuleLoadData(ctypes.byref(self._mod), ctypes.cast(self._buf, ctypes.c_void_p)) == 0, 'expected cuda.cuModuleLoadData(ctypes.byref(self._mod), ctypes.cast(self._buf, ctypes.c_void_p)) == 0')
         for name in KERNELS:
             fn = ctypes.c_void_p()
-            assert cuda.cuModuleGetFunction(ctypes.byref(fn), self._mod, name.encode("ascii")) == 0, f"missing {name}"
+            _require(cuda.cuModuleGetFunction(ctypes.byref(fn), self._mod, name.encode("ascii")) == 0, f"missing {name}")
             self.fns[name] = fn
         self.cuda = cuda
         self.use_cubin = True
+
+    def _inputs(self, *tensors):
+        _require(self.use_cubin and self.device == torch.cuda.current_device(), "no active SM87 driver for current device")
+        for x in tensors:
+            _require(x.is_cuda and x.device.index == self.device and x.is_contiguous(), "wrong device or layout")
+            _require(not x.is_conj() and not x.is_neg(), "materialize lazy views first")
+            _require(x.dtype != torch.bfloat16 or x.numel() == 0 or x.data_ptr() % 4 == 0,
+                     "unaligned packed BF16 input")
 
     def _launch(self, name: str, gx: int, bx: int, args: list) -> None:
         if gx <= 0:
             return
         if not getattr(self._tls, "bound", False):
-            self.cuda.cuCtxSetCurrent(self._ctx)
+            _require(self.cuda.cuCtxSetCurrent(self._ctx) == 0, "cannot set CUDA context")
             self._tls.bound = True
         arr = (ctypes.c_void_p * len(args))(*[ctypes.addressof(a) for a in args])
         stream = ctypes.c_void_p(torch.cuda.current_stream().cuda_stream)
@@ -89,8 +118,10 @@ class RattleLoopGainDriver:
 
     @torch.no_grad()
     def clamp_loop_gates_f32(self, logits: torch.Tensor, gamma_min: float = 0.06, gamma_max: float = 0.65, n: Optional[int] = None) -> None:
-        assert logits.is_cuda and logits.dtype == torch.float32 and logits.is_contiguous()
-        count = int(logits.numel() if n is None else n)
+        _require(logits.is_cuda and logits.dtype == torch.float32 and logits.is_contiguous(), 'expected logits.is_cuda and logits.dtype == torch.float32 and logits.is_contiguous()')
+        self._inputs(logits)
+        _bounds(gamma_min, gamma_max)
+        count = _count(n, logits)
         if count <= 0:
             return
         lo = float(math.atanh(gamma_min))
@@ -106,9 +137,14 @@ class RattleLoopGainDriver:
     def clamp_loop_gates_master_bf16(
         self, master: torch.Tensor, bf16_out: torch.Tensor, gamma_min: float = 0.06, gamma_max: float = 0.65, n: Optional[int] = None
     ) -> None:
-        assert master.is_cuda and master.dtype == torch.float32 and master.is_contiguous()
-        assert bf16_out.is_cuda and bf16_out.dtype == torch.bfloat16 and bf16_out.is_contiguous()
-        count = int(master.numel() if n is None else n)
+        _require(master.is_cuda and master.dtype == torch.float32 and master.is_contiguous(), 'expected master.is_cuda and master.dtype == torch.float32 and master.is_contiguous()')
+        _require(bf16_out.is_cuda and bf16_out.dtype == torch.bfloat16 and bf16_out.is_contiguous(), 'expected bf16_out.is_cuda and bf16_out.dtype == torch.bfloat16 and bf16_out.is_contiguous()')
+        self._inputs(master, bf16_out)
+        _bounds(gamma_min, gamma_max)
+        count = _count(n, master, bf16_out)
+        if count:
+            a, b = master.data_ptr(), bf16_out.data_ptr()
+            _require(a + count * 4 <= b or b + count * 2 <= a, "gate buffers overlap")
         if count <= 0:
             return
         lo = float(math.atanh(gamma_min))
@@ -137,8 +173,11 @@ class RattleLoopGainDriver:
     ) -> torch.Tensor:
         hp = h_prev.contiguous()
         hn = h_new.contiguous()
-        assert hp.is_cuda and hn.is_cuda and hp.dtype == torch.bfloat16 and hn.dtype == torch.bfloat16
-        assert hp.numel() == hn.numel() and (hp.numel() % 2 == 0)
+        self._inputs(hp, hn)
+        _bounds(gamma_min, gamma_max)
+        _require(hp.shape == hn.shape and hp.numel() // 2 < 1 << 32, "invalid residual shape")
+        _require(hp.is_cuda and hn.is_cuda and hp.dtype == torch.bfloat16 and hn.dtype == torch.bfloat16, 'expected hp.is_cuda and hn.is_cuda and hp.dtype == torch.bfloat16 and hn.dtype == torch.bfloat16')
+        _require(hp.numel() == hn.numel() and (hp.numel() % 2 == 0), 'expected hp.numel() == hn.numel() and (hp.numel() % 2 == 0)')
         out = torch.empty_like(hp)
         pairs = hp.numel() // 2
         if pairs > 0:
@@ -169,11 +208,14 @@ class RattleLoopGainDriver:
         hp = h_pre.contiguous()
         hr = h_rec.contiguous()
         cc = cond.contiguous()
-        assert hp.is_cuda and hr.is_cuda and cc.is_cuda
-        assert hp.dtype == torch.bfloat16 and hr.dtype == torch.bfloat16 and cc.dtype == torch.bfloat16
+        self._inputs(hp, hr, cc)
+        _require(hp.shape == hr.shape and hp.numel() // 2 < 1 << 32, "invalid loop shape")
+        _require(cc.numel() // 2 < 1 << 32, "invalid condition mask")
+        _require(hp.is_cuda and hr.is_cuda and cc.is_cuda, 'expected hp.is_cuda and hr.is_cuda and cc.is_cuda')
+        _require(hp.dtype == torch.bfloat16 and hr.dtype == torch.bfloat16 and cc.dtype == torch.bfloat16, 'expected hp.dtype == torch.bfloat16 and hr.dtype == torch.bfloat16 and cc.dtype == torch.bfloat16')
         d = int(cc.numel())
-        assert d > 0 and (d % 2 == 0) and ((d // 2) & ((d // 2) - 1) == 0), "cond pairs must be power of two"
-        assert hp.numel() == hr.numel() and (hp.numel() % d == 0)
+        _require(d > 0 and (d % 2 == 0) and ((d // 2) & ((d // 2) - 1) == 0), "cond pairs must be power of two")
+        _require(hp.numel() == hr.numel() and (hp.numel() % d == 0), 'expected hp.numel() == hr.numel() and (hp.numel() % d == 0)')
         out = torch.empty_like(hp)
         total_pairs = hp.numel() // 2
         d_pairs_mask = (d // 2) - 1
@@ -210,9 +252,13 @@ class RattleLoopGainDriver:
         bw_c = base_w.contiguous()
         mw_c = mono_w.contiguous()
         y_c = targets.contiguous()
-        n = int(nll_c.numel())
-        assert nll_c.dtype == torch.float32 and ref_c.dtype == torch.float32
-        assert bw_c.dtype == torch.float32 and mw_c.dtype == torch.float32 and y_c.dtype == torch.int64
+        self._inputs(nll_c, ref_c, bw_c, mw_c, y_c)
+        n = _count(None, nll_c, ref_c, bw_c, mw_c, y_c)
+        _require(all(t.shape == nll_c.shape for t in (ref_c, bw_c, mw_c, y_c)), "unaligned loss rows")
+        _require(math.isfinite(margin) and math.isfinite(grad_scale) and margin >= 0 and grad_scale >= 0,
+                 "expected finite nonnegative margin and gradient scale")
+        _require(nll_c.dtype == torch.float32 and ref_c.dtype == torch.float32, 'expected nll_c.dtype == torch.float32 and ref_c.dtype == torch.float32')
+        _require(bw_c.dtype == torch.float32 and mw_c.dtype == torch.float32 and y_c.dtype == torch.int64, 'expected bw_c.dtype == torch.float32 and mw_c.dtype == torch.float32 and y_c.dtype == torch.int64')
         out_eff_w = torch.empty((n,), device=nll_c.device, dtype=torch.float32)
         out_loss = torch.empty((n,), device=nll_c.device, dtype=torch.float32)
         if n > 0:
@@ -234,21 +280,3 @@ class RattleLoopGainDriver:
                 ],
             )
         return out_eff_w, out_loss
-
-
-def verify_certified_arm64_gates(base_dir: Path) -> Dict[str, object]:
-    """Run the zero-axiom rattle-cert ARM64 gate binaries and verify exit codes + SHA-256."""
-    checks = [
-        ("schedule_gate", base_dir / "cert_schedule/program", 31),
-        ("serving_gate", base_dir / "cert_serving/program", 1),
-    ]
-    out: Dict[str, object] = {}
-    for label, path, expected_rc in checks:
-        if not path.is_file():
-            raise RuntimeError(f"missing certified ARM64 gate binary: {path}")
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        res = subprocess.run([str(path)], check=False, timeout=5)
-        if res.returncode != expected_rc:
-            raise RuntimeError(f"certified gate {label} returned {res.returncode}, expected {expected_rc}")
-        out[label] = {"exit_code": res.returncode, "sha256": digest}
-    return out

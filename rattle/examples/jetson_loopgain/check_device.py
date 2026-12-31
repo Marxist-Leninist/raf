@@ -33,9 +33,12 @@ def assemble_ptx(ptx_path: Path, cubin_path: Path, ptxas: str) -> dict:
         check=True,
     )
     info = proc.stderr + proc.stdout
+    spill_reports = 0
     for line in info.splitlines():
         if "spill stores" in line or "spill loads" in line or "stack frame" in line:
             verify("0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads" in line, f"non-zero spill: {line}")
+            spill_reports += 1
+    verify(spill_reports == 5, "expected a resource report for each of the five kernels")
     raw = cubin_path.read_bytes()
     verify(raw.startswith(b"\x7fELF"), "ptxas output is not ELF CUBIN")
     return {
@@ -56,13 +59,14 @@ def run_silicon_tests(drv: RattleLoopGainDriver) -> dict:
     # 1. clamp_loop_gates_f32: collapsed, NaN, -inf, +inf, healthy identity, canary
     raw_vals = [0.0, -5.0, float("nan"), float("-inf"), float("inf"), 0.12, 0.45, 2.5, 99.0, 99.0]
     t = torch.tensor(raw_vals, dtype=torch.float32, device="cuda")
+    orig_healthy_bits = t[5:7].view(torch.int32).clone()
     drv.clamp_loop_gates_f32(t, gamma_min=gmin, gamma_max=gmax, n=8)
     expected = [lo, lo, lo, lo, hi, 0.12, 0.45, hi, 99.0, 99.0]
     got = t.cpu().tolist()
     for i, (g, e) in enumerate(zip(got, expected)):
         verify(math.isfinite(g) and abs(g - e) < 1e-6, f"clamp_loop_gates_f32[{i}]: got {g}, expected {e}")
-    # Healthy values [5, 6] must be BIT-EXACT (zero Step-0 discontinuity)
-    verify(got[5] == 0.12 and got[6] == 0.45, "healthy gates modified!")
+    # Compare the original FP32 bit patterns, including both numbers that round in FP32.
+    verify(torch.equal(t[5:7].view(torch.int32), orig_healthy_bits), "healthy gates modified!")
 
     # 2. clamp_loop_gates_master_bf16: master + bf16 atomic sync + NaN sanitize + canary
     master = torch.tensor([0.0, float("nan"), 0.25, float("inf"), 0.10, -9.0, 77.0, 77.0], dtype=torch.float32, device="cuda")
@@ -170,10 +174,13 @@ def main() -> None:
     ap.add_argument("--cert-dir", type=Path, default=None)
     args = ap.parse_args()
 
+    verify(not args.cubin.exists() and not args.cubin.is_symlink(), "choose a new output path")
     asm = assemble_ptx(args.ptx, args.cubin, args.ptxas)
     drv = RattleLoopGainDriver(args.cubin, expected_sha256=asm["cubin_sha256"])
     verify(drv.use_cubin, "driver failed to load SM87 CUBIN")
     silicon = run_silicon_tests(drv)
+    from test_driver import device_controls
+    silicon["refused_launches"] = device_controls(drv)
     report = {"assembly": asm, "silicon": silicon}
     if args.cert_dir:
         report["certified_arm64_gates"] = verify_certified_arm64_gates(args.cert_dir)
