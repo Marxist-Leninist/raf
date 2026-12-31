@@ -12,3 +12,4 @@ pub mod VectorAdd
 pub mod Tests
 pub mod JetsonSM87
 pub mod LoopGainRecurrence
+pub mod LoopGateMath
