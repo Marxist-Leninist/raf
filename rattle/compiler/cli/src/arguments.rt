@@ -105,6 +105,9 @@ options:
   --export-output FILE      where the bodies step also writes what `export` would
   --image FILE              what the system's linker made of the imports, foreign code and libc; for
                             link_windows, the DLL that holds the foreign code (a PE file for x86-64)
+  --verdict FILE            attach a checked x86_64-windows MIR verdict to `build` or `link`
+                            with `--target x86_64-windows`, linking an `.exe` without `--unproved`
+                            and writing `<output>.verdict.txt` beside it
   --axiom PATH              let a verdict with an --image take the contracts of the foreign
                             functions in a crate or MODULE::*, or of this one, as axioms
   --axiom MODULE.NAME       let proofs use Prim.Axiom.lem, Prim.Axiom.ac or an axiom of a --logic;
@@ -201,13 +204,16 @@ options of link and verdict:
   --stack-size BYTES   the stack size to use when `ulimit -s` is too large (default: 8 MiB)
   --table-space BYTES  room for the tables that generic code builds (default: 256 MiB)
 
-option of the steps that read source and write no proof (interface, codegen-interface, shims,
-mir, bodies, expand, test-list, contract-list, and object with --baseline or -O3), and of link:
+option of the steps that read source (interface, codegen-interface, shims, mir, bodies, expand,
+test-list, contract-list, contracts, theorem, and object with --baseline or -O3), and of typing,
+verdict and link:
   --target NAME     x86_64-linux (default), or x86_64-windows, for which a file NAME.windows.rt
-                    takes the place of NAME.rt where both are there. A step that makes or checks
-                    a proof refuses it, since nothing models Windows yet. build takes it only in a
-                    rattle that runs on Windows, with --unproved and either --baseline or -O3, and says
-                    that no proof covers the program. `link` takes it only through the program
+                    takes the place of NAME.rt where both are there. A verdict for it is about
+                    the program's MIR alone. It assumes the contract of each Windows function that
+                    the program calls (if any), writes those and what is not proved to --output,
+                    and makes no executable. build takes it only in a
+                    rattle that runs on Windows, with either --verdict FILE (after `verdict --target
+                    x86_64-windows`) or --unproved, and either --baseline or -O3. `link` takes it only through the program
                     `link_windows` (compiler/cli/link_windows), which writes a PE executable with no
                     theorem. With an `--image` it is a DLL, whose functions the program calls in C's
                     convention. The other programs refuse the target. For object -O3 it only makes
@@ -283,6 +289,7 @@ pub struct Arguments<'a> {
     pub codegen_output: Option<&'a str>,
     pub export_output: Option<&'a str>,
     pub image: Option<&'a str>,
+    pub verdict: Option<&'a str>,
     pub axioms: Vec<&'a str>,
     /// Their names have dots, unlike a foreign function's path.
     pub logic_axioms: Vec<&'a str>,
@@ -363,6 +370,7 @@ impl<'a> Arguments<'a> {
             codegen_output: None,
             export_output: None,
             image: None,
+            verdict: None,
             axioms: Vec::new(),
             logic_axioms: Vec::new(),
             logic: Vec::new(),
@@ -468,7 +476,7 @@ impl<'a> Arguments<'a> {
         if arguments.profile.is_some() && !matches!(arguments.level(), Level::O3) {
             return Err(String::from("error: only -O3 takes a `--profile`"));
         }
-        check_unproved(arguments.step, allows_unproved)?;
+        check_unproved(arguments.step, allows_unproved, arguments.is_windows, arguments.verdict.is_some(), arguments.is_unchecked)?;
         let checks_proofs = matches!(
             arguments.step,
             Step::Logic | Step::Contracts | Step::Theorem | Step::Typing | Step::Verdict
@@ -734,11 +742,32 @@ impl<'a> Arguments<'a> {
         }
     }
 
-    /// A step that makes or checks a proof refuses Windows, so that no Windows source stands behind a verdict. A
-    /// step that reads no source has nothing for the target to change, so it refuses it too, except `link`, which
-    /// is parsed so that `link_windows` can take it (the other programs refuse it when they link), with or without an
-    /// `--image`, which for Windows is a DLL.
+    /// The steps that make or check a proof take Windows for a verdict about a program's MIR alone
+    /// (`check_windows_proof`). A step that reads no source has nothing for the target to change, so it refuses the
+    /// others too, except `link`, which is parsed so that `link_windows` can take it (the other programs refuse it
+    /// when they link), with or without an `--image`, which for Windows is a DLL.
     fn check_target(&self, links_windows: bool) -> Result<(), String> {
+        if !self.is_windows {
+            return Ok(());
+        }
+        if matches!(self.step, Step::Build) {
+            self.check_windows_build(links_windows)?;
+            return Ok(());
+        }
+        if matches!(self.step, Step::Link) {
+            return Ok(());
+        }
+        if matches!(
+            self.step,
+            Step::Contracts | Step::Theorem | Step::Typing | Step::Verdict
+        ) {
+            return self.check_windows_proof();
+        }
+        if matches!(self.step, Step::Logic) {
+            return Err(String::from(
+                "error: the logic is the same for each target, so this step takes no `--target x86_64-windows`",
+            ));
+        }
         let reads_source = match self.step {
             Step::Build
             | Step::Interface
@@ -761,19 +790,8 @@ impl<'a> Arguments<'a> {
             | Step::Typing
             | Step::Verdict => false,
         };
-        if self.is_windows && matches!(self.step, Step::Build) {
-            self.check_windows_build(links_windows)?;
-        }
-        if !self.is_windows || reads_source || matches!(self.step, Step::Link) {
+        if reads_source {
             return Ok(());
-        }
-        if matches!(
-            self.step,
-            Step::Logic | Step::Contracts | Step::Theorem | Step::Typing | Step::Verdict
-        ) {
-            return Err(String::from(
-                "error: this step makes or checks a proof, and no model of Windows or proof of how it relates to Rattle exists yet, so it refuses `--target x86_64-windows`",
-            ));
         }
         if matches!(self.step, Step::Object) {
             return Err(String::from(
@@ -783,6 +801,38 @@ impl<'a> Arguments<'a> {
         Err(String::from(
             "error: this step reads no source, so it takes no `--target x86_64-windows`",
         ))
+    }
+
+    /// No theorem reaches a Windows executable, so a verdict for Windows is about the MIR alone, and writes only its
+    /// text. It refuses whatever says how to make an executable, or that would tie the verdict to one.
+    fn check_windows_proof(&self) -> Result<(), String> {
+        if self.uses_avx512 {
+            return Err(String::from(
+                "error: a proof for `--target x86_64-windows` takes no `--processor` yet",
+            ));
+        }
+        if !matches!(self.step, Step::Verdict) {
+            return Ok(());
+        }
+        let refused = [
+            ("--image", self.image.is_some()),
+            ("--mir", self.writes_mir),
+            ("--bodies", !self.bodies.is_empty()),
+            ("--profile", self.profile.is_some()),
+            ("--fuel", self.fuel.is_some()),
+            ("-O3` or `--baseline", self.level.is_some()),
+            ("--no-fallback", self.refuses_fallback),
+            ("--stack-size", self.stack_size != limits::DEFAULT_STACK_BYTES),
+            ("--table-space", self.table_space != limits::DEFAULT_TABLE_SPACE_BYTES),
+        ];
+        for &(option, is_given) in &refused {
+            if is_given {
+                return Err(format!(
+                    "error: a verdict for `--target x86_64-windows` is about the program's MIR alone and makes no executable, so it takes no `{option}`"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// `build` makes a Windows program only with `--unproved` (which `check_unproved` has seen), in a `rattle` that
@@ -877,10 +927,11 @@ impl<'a> Arguments<'a> {
             return Err(String::from("error: only `link` and `verdict` take an `--image`"));
         }
         if !self.axioms.is_empty()
-            && (self.image.is_none() || !matches!(self.step, Step::Verdict))
+            && (self.image.is_none() && !self.is_windows
+                || !matches!(self.step, Step::Verdict))
         {
             return Err(String::from(
-                "error: only a verdict with an `--image` takes an `--axiom` for foreign code",
+                "error: only a verdict with an `--image`, or for Windows, takes an `--axiom` for foreign code",
             ));
         }
         Ok(())
@@ -900,6 +951,7 @@ impl<'a> Arguments<'a> {
             || has_name(&self.records, path)
             || has_name(&self.bodies, path)
             || matches!(self.image, Some(it) if it == path)
+            || matches!(self.verdict, Some(it) if it == path)
             || matches!(self.logic_hashes, Some(it) if it == path)
             || matches!(self.profile, Some(it) if it == path)
     }
@@ -1014,6 +1066,7 @@ impl<'a> Arguments<'a> {
             "--codegen-output" => return Err(format!("error: {value} doesn't end in `.rtc`")),
             "--if-io-tests" => self.if_io_tests.push(value),
             "--image" => self.image = Some(value),
+            "--verdict" => self.verdict = Some(value),
             "--axiom" if value.contains(".") => self.logic_axioms.push(value),
             "--axiom" => self.axioms.push(value),
             "--logic" => self.logic.push(value),
@@ -1075,7 +1128,31 @@ fn set_effort(it: &mut EffortConfig, option: &str, value: &str) -> Result<(), St
     Ok(())
 }
 
-fn check_unproved(step: Step, is_allowed: bool) -> Result<(), String> {
+fn check_unproved(
+    step: Step,
+    is_allowed: bool,
+    is_windows: bool,
+    has_verdict: bool,
+    is_unchecked: bool,
+) -> Result<(), String> {
+    if has_verdict {
+        if !writes_unproved(step) || !is_windows {
+            return Err(String::from(
+                "error: `--verdict` is only for `build` or `link` with `--target x86_64-windows`",
+            ));
+        }
+        if is_allowed {
+            return Err(String::from(
+                "error: pass either `--verdict` or `--unproved`, not both",
+            ));
+        }
+        if is_unchecked {
+            return Err(String::from(
+                "error: `--verdict` cannot be combined with `--unchecked`",
+            ));
+        }
+        return Ok(());
+    }
     match (writes_unproved(step), is_allowed) {
         (true, false) => Err(String::from(
             "error: this step's executable has no verdict, so it needs `--unproved`",
