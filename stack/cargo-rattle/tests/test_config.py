@@ -130,6 +130,28 @@ class ConfigTests(unittest.TestCase):
                                             "Nothing was sent"])
         self.assertEqual(sorted(os.listdir(self.dir)), [".rattle", "private"])
 
+    def test_submit_is_refused_for_another_address_before_anything_happens(self):
+        def never(*_a, **_k):
+            raise AssertionError("something was asked or sent")
+
+        with mock.patch.object(cargo_rattle, "run_gh", never), \
+                mock.patch.object(cargo_rattle, "fetch", never), \
+                mock.patch.object(cargo_rattle, "IndexSource", never):
+            for argv in (["publish"], ["yank", "secret", "0.1.0", "broken"], ["unyank", "secret", "0.1.0"],
+                         ["owners", "secret", "--add", "1000003=alice"], ["move", "secret", "github.com/someone/new"]):
+                with self.subTest(argv=argv):
+                    self.refused(*argv, "--index", "https://index.example/", "--submit",
+                                 words=["--submit opens a pull request on", "the index here is https://index.example/",
+                                        "Nothing was sent"])
+            public = cargo_rattle.INDEX
+            for near in (public + "../../../someone/index/main/", public.replace("main", "other"), public.replace("//", "//me@"),
+                         public.replace(".com", ".com.example"), public.replace(".com", ".com:444"), public + "?private"):
+                self.refused("publish", "--index", near, "--submit", words=["the index here is https://", "Nothing was sent"])
+            for public in (public, public.rstrip("/"), public.replace("raw", "RAW").replace(".com", ".com:443"),
+                           public.replace("/main/", "/refs/heads/main")):  # this one it may ask
+                with self.assertRaisesRegex(AssertionError, "asked or sent"):
+                    self.run_in("yank", "secret", "0.1.0", "broken", "--index", public, "--submit")
+
     # --- what a project may not do
 
     def two_indexes(self):
@@ -471,6 +493,25 @@ class ProjectIndexGetsNoTokenTests(unittest.TestCase):
             self.assertNotIn(self.SECRET, address + repr(headers))
         self.assertTrue(self.gh.calls)
         self.assertEqual([c for c in self.gh.calls if c != ["api", "user"]], [])
+
+    def test_what_is_for_another_index_is_not_told_to_go_to_the_public_one(self):
+        self.serve()
+        make_package(self.dir / "parser", name="parser", version="0.1.0")
+        url = "https://github.com/someone/parser/releases/download/v0.1.0/parser-0.1.0.zip"
+        self.config(self.dir, '[registries.x]\nindex = "%s"\n' % self.THEIRS)
+        for argv in (["publish", "parser", "--license", "Apache-2.0", "--url", url], ["yank", "tiny", "0.1.0", "broken", "--owner", "1000001=someone"]):
+            for chosen, name in ((["--index", self.THEIRS], self.THEIRS), (["--registry", "x"], 'the registry "x" (%s)' % self.THEIRS)):
+                with self.subTest(argv=argv, chosen=chosen), _cwd(self.dir):
+                    code, out, err = run_cargo_rattle(*argv, *chosen)
+                    self.assertEqual(code, 0, out + err)
+                    self.assertIn("Nothing was sent: this is for %s. Add it there yourself." % name, out)
+                    self.assertNotIn("--submit", out)
+                    self.assertNotIn(cargo_rattle.INDEX_REPO, out)
+            for address in (self.THEIRS, self.THEIRS.rstrip("/")):
+                with mock.patch.object(cargo_rattle, "INDEX", self.THEIRS), _cwd(self.dir):
+                    out = run_cargo_rattle(*argv, "--index", address)[1]
+                self.assertIn("To send it by hand: fork %s, " % cargo_rattle.INDEX_REPO, out)
+                self.assertNotIn("of your own", out)
 
 
 if __name__ == "__main__":

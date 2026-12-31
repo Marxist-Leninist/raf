@@ -288,7 +288,7 @@ class StatusTests(ProveBase):
         text = self.status()
         for name in ("from_a_doc", "from_a_comment", "from_a_string", "it_runs"):
             self.assertNotIn(name, text)
-        self.assertIn("1 #[test] function is not counted", text)
+        self.assertIn("\n1 function only for tests (`#[test]` or `#[cfg(test)]`) is not counted\n", text)
 
     def test_the_listing_never_says_a_function_was_only_tested(self):
         self.program()
@@ -1124,6 +1124,44 @@ class StatusTests(ProveBase):
                            ["good", "main", "outer", "outer-block-1-nested"])
         self.assertEqual(sorted(states), ["app::good", "app::main", "app::outer"])
 
+    def test_a_file_is_named_from_the_folder_of_the_manifest(self):
+        files = {"crates/one/src/lib.rt": "mod m;\npub fn one() {}\n", "crates/one/src/m.rt": FOREIGN,
+                 "crates/one/src/io.windows.rt": "pub fn f() {}\n", "crates/two/src/lib.rt": "mod gone;\npub fn two() {}\n",
+                 "src/main.rt": "fn main() {}\n"}
+        write_package(self.dir, {"app": {"path": ".", "deps": ["one", "two", "std"]}, "one": {"path": "crates/one"},
+                                 "two": {"path": "crates/two"}}, files)
+        report = self.report()
+        self.assertEqual({f["name"]: f["file"] for c in report["crates"] for f in c["functions"]}, {
+            "app::main": "src/main.rt", "one::one": "crates/one/src/lib.rt", "one::m::getpid": "crates/one/src/m.rt",
+            "two::two": "crates/two/src/lib.rt"})
+        crates = {c["name"]: c for c in report["crates"]}
+        self.assertEqual(crates["one"]["unproved_files"], ["crates/one/src/io.windows.rt"])
+        self.assertIn("crates/two/src/lib.rt:1: ", crates["two"]["problems"][0])
+        self.assertEqual([a["file"] for a in report["assumptions"]], ["crates/one/src/m.rt"])
+        text = self.status()
+        for place in ("one::one  crates/one/src/lib.rt:2", "crates/one/src/io.windows.rt (file for",
+                      "(crates/one/src/m.rt:2, extern", "not read: crates/two/src/lib.rt:1"):
+            self.assertIn(place, text)
+
+    def test_watch_finds_the_functions_of_a_crate_with_a_folder_of_its_own(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["one", "std"]}, "one": {"path": "crates/one"}},
+                      {"crates/one/src/lib.rt": "pub fn one() {}\n", "src/main.rt": "fn main() {}\n"})
+        project = cargo_rattle.load_project(argparse.Namespace(manifest_path=str(self.dir / "Rattle.json"), package=None))
+        hashes = cargo_rattle._function_hashes(project, self.report())
+        self.assertEqual(sorted(hashes), ["app::main", "one::one"])
+
+    def test_a_file_of_a_package_elsewhere_has_its_whole_path(self):
+        write_package(self.dir.parent / "dep", {"dep": {"path": "."}}, {"src/lib.rt": "pub fn f() {}\n"})
+        write_package(self.dir, {"app": {"path": ".", "deps": ["dep", "std"]}}, {"src/main.rt": "fn main() {}\n"})
+        for folder, change in ((self.dir.parent / "dep", {"name": "dep"}),
+                               (self.dir, {"packages": {"dep": {"version": "0.1.0", "path": "../dep"}}})):
+            data = json.loads((folder / "Rattle.json").read_text(encoding="utf-8"))
+            (folder / "Rattle.json").write_text(json.dumps({**data, **change}), encoding="utf-8")
+        report = json.loads(self.status("--json", "--all"))
+        files = {f["name"]: f["file"] for c in report["crates"] for f in c["functions"]}
+        self.assertEqual(files["app::main"], "src/main.rt")
+        self.assertTrue(Path(files["dep::f"]).samefile(self.dir.parent / "dep" / "src" / "lib.rt"), files)
+
     def test_a_trait_method_with_and_without_an_override_an_unused_impl_and_an_uncalled_generic(self):
         # real run: all of these were named, and a wrong override or a false generic contract was refused
         text = (self.GOOD + "mod inner {\n    #[total]\n    pub fn one() -> u8 ensures { result \u2261 1 } { 1 }\n}\n"
@@ -1141,6 +1179,118 @@ class StatusTests(ProveBase):
             "app::generic": "proved", "app::main": "no-contract"})
         notes = {f["name"]: f["notes"] for c in self.report()["crates"] for f in c["functions"]}
         self.assertIn("trait's impl", " ".join(notes["app::Used::over"]))
+
+    def test_impl_spellings_match_compiler_for_lifetimes_generics_paths_levels_and_duplicates(self):
+        # Matches `rattle/compiler/resolve/src/collect/impl_name.rt` and `fresh_path`:
+        # lifetimes, generic/const params, trait paths, `as Name`, `where`/`logic` clauses,
+        # `level` argument elision, polarity `!`, and repeated impl headers in one module.
+        cases = [
+            (["impl", "<", "'", "a", ">", "Parser", "<", "'", "a", ">"], "impl-Parser-a"),
+            (["impl", "<", "T", ">", "Boxed", "<", "T", ">", "where", "T", ":", "Copy"], "impl-Boxed-T"),
+            (["impl", "<", "T", ",", "const", "N", ":", "usize", ">", "Drop", "for", "[", "T", ";", "N", "]"],
+             "impl-Drop-for-T-N"),
+            (["impl", "crate", "::", "fmt", "::", "Debug", "for", "Declined"],
+             "impl-crate-fmt-Debug-for-Declined"),
+            (["impl", "Ord", "for", "Point", "as", "ByX", "where", "Point", ":", "Copy"],
+             "impl-Ord-for-Point-as-ByX"),
+            (["impl", "<", "level", "a", ",", "level", "b", ">", "Has", "for", "Two", "<", "a", ",", "b", ">",
+              "where", "b", ">=", "a", "+", "1"], "impl-Has-for-Two"),
+            (["impl", "<", "level", "l", ",", "T", ">", "Owns", "for", "Owner", "<", "T", ">", "logic", "l"],
+             "impl-Owns-for-Owner-T"),
+            (["impl", "<", "'", "a", ",", "level", "m", ",", "T", ">", "Drop", "<", "m", ">", "for",
+              "MutSlice", "<", "'", "a", ",", "T", ">"], "impl-Drop-for-MutSlice-a-T"),
+            (["impl", "!", "Send", "for", "Cell"], "impl-Send-for-Cell"),
+            (["impl", "&", "'", "_", "Foo"], "impl-Foo"),
+        ]
+        for head, expected in cases:
+            with self.subTest(head=head):
+                self.assertEqual(cargo_rattle._impl_spelling(head), expected)
+
+        text = (
+            self.GOOD
+            + "mod inner {\n"
+            + "    pub struct Parser<'a> { pub bytes: &'a [u8] }\n"
+            + "    impl<'a> Parser<'a> {\n"
+            + "        #[total]\n"
+            + "        pub fn len(&self) -> usize ensures { result \u2261 0 } { 0 }\n"
+            + "    }\n"
+            + "    pub struct Pair<T> { pub x: T }\n"
+            + "    impl<T> Pair<T> where T: Copy {\n"
+            + "        #[total]\n"
+            + "        pub fn first(&self) -> T ensures { result \u2261 self.x } { self.x }\n"
+            + "    }\n"
+            + "    #[cfg(test)]\n"
+            + "    impl<T> Pair<T> {\n"
+            + "        fn test_only(&self) -> usize { 0 }\n"
+            + "    }\n"
+            + "    impl<T> Pair<T> {\n"
+            + "        #[total]\n"
+            + "        pub fn second(&self) -> T ensures { result \u2261 self.x } { self.x }\n"
+            + "    }\n"
+            + "    pub trait Tr { #[total] fn m(&self) -> u8 ensures { result \u2261 1 } { 1 } }\n"
+            + "    impl inner::Tr for Pair<u8> as Custom where u8: Copy {\n"
+            + "        fn m(&self) -> u8 { 1 }\n"
+            + "    }\n"
+            + "}\n"
+            + "#[unconfined]\nfn main() {}\n"
+        )
+        states = self.trap(
+            {"src/main.rt": text},
+            [
+                "good",
+                "main",
+                "inner-impl-Parser-a-len",
+                "inner-impl-Pair-T-first",
+                "inner-impl-Pair-T-2-second",
+                "inner-Tr-m",
+                "inner-impl-inner-Tr-for-Pair-u8-as-Custom-m",
+            ],
+        )
+        self.assertEqual(
+            states,
+            {
+                "app::good": "proved",
+                "app::main": "no-contract",
+                "app::inner::Parser::len": "proved",
+                "app::inner::Pair::first": "proved",
+                "app::inner::Pair::second": "proved",
+                "app::inner::Tr::m": "proved",
+                "app::inner::Pair::m": "no-contract",
+            },
+        )
+        # Missing the `-a` suffix must NOT falsely claim `proved`.
+        stale = self.trap(
+            {"src/main.rt": text},
+            ["good", "main", "inner-impl-Parser-len"],
+        )
+        self.assertEqual(stale["app::inner::Parser::len"], "unproved")
+
+    def numbered(self, between, first, listed):
+        """The states of the two `len`s of `impl Foo<u8>` and `impl Foo<(u8,)>`, with FIRST before them."""
+        method = "{ #[total] pub fn len(&self) -> u8 ensures { result \u2261 0 } { 0 } }\n"
+        text = (self.GOOD + "pub struct Foo<T> { x: T }\n" + between + first
+                + "impl Foo<u8> " + method + "impl Foo<(u8,)> " + method + "#[unconfined]\nfn main() {}\n")
+        self.trap({"src/main.rt": text}, ["good", "main"] + listed)
+        return [f["state"] for c in self.report()["crates"] for f in c["functions"] if f["name"].endswith("::len")]
+
+    def test_an_impl_under_a_cfg_leaves_the_numbers_of_its_spelling_open(self):
+        states = self.numbered("", '#[cfg(feature = "wide")]\nimpl Foo<&u8> {}\n', ["impl-Foo-u8-2-len"])
+        self.assertEqual(len(states), 2)
+        self.assertNotIn("proved", states)
+        both = ["impl-Foo-u8-len", "impl-Foo-u8-2-len"]
+        states = self.numbered("", '#[cfg(feature = "wide")]\nimpl Foo<&u8> {}\n', both)
+        self.assertNotIn("proved", states)
+
+    def test_a_macro_call_leaves_the_numbers_of_a_repeated_spelling_open(self):
+        states = self.numbered("macro_rules! make { () => {} }\n", "make!();\n",
+                               ["impl-Foo-u8-len", "impl-Foo-u8-2-len"])
+        self.assertEqual(len(states), 2)
+        self.assertNotIn("proved", states)
+
+    def test_the_number_of_an_impl_does_not_say_which_of_its_spelling_it_is(self):
+        self.assertEqual(self.numbered("", "", ["impl-Foo-u8-len", "impl-Foo-u8-2-len"]), ["proved", "proved"])
+        for one in (["impl-Foo-u8-len"], ["impl-Foo-u8-2-len"]):
+            self.assertEqual(self.numbered("", "", one), ["unproved", "unproved"])
 
     def test_the_names_that_the_proof_gave_are_part_of_the_record_and_a_bad_list_is_damage(self):
         self.stand()
@@ -1276,6 +1426,46 @@ class StatusTests(ProveBase):
         notes = {f["name"]: f["notes"] for c in report["crates"] for f in c["functions"]}
         self.assertTrue(any("cfg(any(test," in n for n in notes["app::m::checks::no_contract"]), notes)
         self.assertTrue(any("cfg(any(test," in n for n in notes["app::inner_mod::inner_fn"]), notes)
+
+    def test_a_function_under_a_cfg_test_of_its_own_is_only_for_tests(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": (
+            "fn main() {}\n"
+            "#[cfg(test)]\nfn helper() {}\n"
+            "#[cfg(test)]\n#[total]\npub(crate) fn with_a_contract() {}\n"
+            "#[cfg(all(test, unix))]\nfn on_unix() {}\n"
+            '#[cfg(test)]\nextern "C" fn callback() {}\n'
+            "struct S;\nimpl S {\n    #[cfg(test)]\n    fn method() {}\n    fn kept() {}\n}\n"
+            "#[cfg(test)]\n#[test]\nfn a_test() {}\n"
+            "fn after() {}\n"
+            '#[cfg(any(test, feature = "x"))]\nfn either() {}\n'
+            "#[cfg(not(test))]\nfn never() {}\n"
+            "// #[cfg(test)]\nfn after_a_comment() {}\n"
+            "/* #[cfg(test)] */\nfn after_a_block() {}\n"
+            'const A: &str = "#[cfg(test)]";\nfn after_a_string() {}\n'
+            'const B: &str = r#"#[cfg(test)]"#;\nfn after_a_raw_string() {}\n')})
+        listed = ["main", "S::kept", "after", "either", "never", "after_a_comment", "after_a_block", "after_a_string",
+                  "after_a_raw_string"]
+        self.assertEqual(self.states(), {"app::" + name: "no-contract" for name in listed})
+        summary = self.report()["summary"]
+        self.assertEqual((summary["tests"], summary["no-contract"], summary["unproved"]), (6, len(listed), 0))
+        self.assertIn("\n6 functions only for tests (`#[test]` or `#[cfg(test)]`) are not counted\n", self.status())
+
+    def test_a_trailing_comma_does_not_change_the_cfg_of_a_function(self):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rs": (
+            "fn main() {}\n"
+            "#[cfg(test,)]\nfn helper() {}\n"
+            "#[cfg(all(test, unix),)]\nfn on_unix() {}\n"
+            "#[cfg(any(test, unix),)]\nfn either() {}\n"
+            "#[cfg(not(test),)]\nfn normal() {}\n")})
+        self.assertEqual(set(self.states()), {"app::main", "app::either", "app::normal"})
+        self.assertEqual(self.report()["summary"]["tests"], 2)
+
+    def test_a_proved_program_has_nothing_unproved_when_a_helper_of_its_tests_has_a_contract(self):
+        # the proof of the program is made without its tests, so its list doesn't name the helper
+        states = self.trap({"src/main.rt": self.main_with("#[cfg(test)]\n#[total]\nfn helper() {}")}, ["good", "main"])
+        self.assertNotIn("app::helper", states)
+        summary = self.report()["summary"]
+        self.assertEqual((summary["unproved"], summary["tests"]), (0, 1), states)
 
     def test_cfg_is_test_only_boolean_combinations(self):
         # `cfg(all(test, ...))` and equivalent forms remain test-only; `any(test, ...)` and

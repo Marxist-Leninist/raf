@@ -10,11 +10,15 @@ import queue
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 
 from build import HERE, build
 from test import browser
+
+sys.path.insert(0, str(HERE.parent))
+from chrome import stop  # noqa: E402
 
 MARKER = b"Settings chunk 5e1d"
 
@@ -56,7 +60,8 @@ try {
     if (await requests() !== 1) throw new Error("settings.wasm fetched " + await requests() + " times");
     // Plain HTML can write any src: all but a relative .wasm path is refused.
     const bad = [location.origin + "/settings.wasm", "//" + location.host + "/settings.wasm",
-        "data:application/wasm;base64,AGFzbQEAAAA=", "x/../settings.wasm", "settings.wasm?x", ""];
+        "data:application/wasm;base64,AGFzbQEAAAA=", "x/../settings.wasm", "settings.wasm?x", "",
+        "data:application/wasm,x.wasm", String.raw`\\\\${location.host}\\settings.wasm`];
     const refused = [];
     addEventListener("unhandledrejection", event => refused.push(event.reason.message));
     for (const src of bad) {
@@ -90,6 +95,11 @@ class Counting(SimpleHTTPRequestHandler):
         if self.path == "/settings.wasm":
             Counting.chunks += 1
         super().do_GET()
+
+    def end_headers(self):
+        # Without this, the browser's own cache can answer the second visit, and the count is 1 whatever lazy.js keeps.
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
 
     # Set for each run. Only the browser that the run starts is told it.
     token = None
@@ -141,8 +151,7 @@ def run(directory):
         except queue.Empty:
             result = "no result within 60 seconds"
         finally:
-            chrome.kill()
-            chrome.wait()
+            stop(chrome)
             server.shutdown()
     if result != "passed":
         raise SystemExit(result)

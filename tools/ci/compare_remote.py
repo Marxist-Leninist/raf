@@ -7,9 +7,10 @@
     python3 tools/ci/compare_remote.py run.log
 
 Both print Bazel's summary line for each test, `//pkg:name   PASSED in 1.2s` (or `(cached) PASSED`, FAILED, TIMEOUT, FLAKY, ...).
-The first side is the job `rattle-remote`, the second the jobs `Rattle tests, shard N of M` and `Rattle proofs, shard N of M`; a run
-that had `BUILDBUDDY_COMPARE=on` has both. The report lists the targets that only one side ran and the targets whose verdicts
-differ. Exit status 0 only when there is nothing to list and both sides ran at least one target.
+The first side is the job `rattle-remote`, the second the jobs `Rattle tests, shard N of M`, `Rattle proofs, shard N of M`
+and `Rattle proofs with the libraries, shard N of M`; a run that had `BUILDBUDDY_COMPARE=on` has both. The report lists the
+targets that only one side ran and the targets whose verdicts differ. Exit status 0 only when there is nothing to list and both
+sides ran at least one target.
 
 Standard library only.
 """
@@ -17,7 +18,7 @@ import re
 import sys
 
 REMOTE = "Rattle, the same targets on BuildBuddy"
-GITHUB = ("Rattle tests, shard", "Rattle proofs, shard")
+GITHUB = ("Rattle tests, shard", "Rattle proofs, shard", "Rattle proofs with the libraries, shard")
 LINE = re.compile(r"(//[^\s:]+:[^\s]+)\s+(?:\(cached\)\s+)?(PASSED|FAILED|TIMEOUT|FLAKY|NO STATUS|SKIPPED|INCOMPLETE)\b")
 
 

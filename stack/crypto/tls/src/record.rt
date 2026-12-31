@@ -336,6 +336,10 @@ impl Sealer {
             → (result ≡ Err types.SequenceExhausted) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
             × (self.new.next ≡ None)
         }
+        ensures too_long_named {
+            (content_type ≢ types.ChangeCipherSpec) → (length content.now ≡ 0 → content_type ≡ types.ApplicationData)
+            → 16385 < length content.now + 1 + padding → result ≡ Err types.TooLong
+        }
     {
         let type_byte = content_type.to_u8();
         if type_byte == CHANGE_CIPHER_SPEC {
@@ -390,6 +394,37 @@ impl Opener {
                 record.now ≡ specs.seal_record self.old.key self.old.iv (take 2 (drop 1 record.now)) n
                     (specs.inner o.content 23 o.padding))
         }
+        ensures short_record {
+            self.old.failed ≡ false → length record.now < 5 → result ≡ Err types.Malformed
+        }
+        ensures misfit {
+            self.old.failed ≡ false → 5 ≤ length record.now
+            → item record.now 3 * 256 + item record.now 4 ≢ length record.now - 5
+            → result ≡ Err types.Malformed
+        }
+        ensures unprotected {
+            self.old.failed ≡ false → 5 ≤ length record.now
+            → item record.now 3 * 256 + item record.now 4 ≡ length record.now - 5 → item record.now 0 ≢ 23
+            → result ≡ Err types.NotProtected
+        }
+        ensures oversized {
+            self.old.failed ≡ false → 5 ≤ length record.now
+            → item record.now 3 * 256 + item record.now 4 ≡ length record.now - 5 → item record.now 0 ≡ 23
+            → 16640 < length record.now - 5 → result ≡ Err types.RecordOverflow
+        }
+        ensures exhausted {
+            self.old.failed ≡ false → 5 ≤ length record.now
+            → item record.now 3 * 256 + item record.now 4 ≡ length record.now - 5 → item record.now 0 ≡ 23
+            → length record.now - 5 ≤ 16640
+            → self.old.next ≡ None → (result ≡ Err types.SequenceExhausted) × (self.new.next ≡ None)
+        }
+        ensures tagless {
+            (n : ℕ) → self.old.failed ≡ false → 5 ≤ length record.now
+            → item record.now 3 * 256 + item record.now 4 ≡ length record.now - 5 → item record.now 0 ≡ 23
+            → length record.now - 5 ≤ 16640
+            → self.old.next ≡ Some n → length record.now < 21
+            → (result ≡ Err types.BadRecordMac) × (self.new.next ≡ self.old.next)
+        }
     {
         if self.failed {
             return Err(OpenError::Closed);
@@ -430,6 +465,34 @@ impl Opener {
             × (o.content_type ≡ types.ApplicationData →
                 record.now ≡ specs.seal_record self.old.key self.old.iv (take 2 (drop 1 record.now)) n
                     (specs.inner o.content 23 o.padding))
+        }
+        ensures short_record {
+            length record.now < 5 → result ≡ Err types.Malformed
+        }
+        ensures misfit {
+            5 ≤ length record.now → item record.now 3 * 256 + item record.now 4 ≢ length record.now - 5
+            → result ≡ Err types.Malformed
+        }
+        ensures unprotected {
+            5 ≤ length record.now → item record.now 3 * 256 + item record.now 4 ≡ length record.now - 5
+            → item record.now 0 ≢ 23
+            → result ≡ Err types.NotProtected
+        }
+        ensures oversized {
+            5 ≤ length record.now → item record.now 3 * 256 + item record.now 4 ≡ length record.now - 5
+            → item record.now 0 ≡ 23
+            → 16640 < length record.now - 5 → result ≡ Err types.RecordOverflow
+        }
+        ensures exhausted {
+            5 ≤ length record.now → item record.now 3 * 256 + item record.now 4 ≡ length record.now - 5
+            → item record.now 0 ≡ 23 → length record.now - 5 ≤ 16640
+            → self.old.next ≡ None → (result ≡ Err types.SequenceExhausted) × (self.new.next ≡ None)
+        }
+        ensures tagless {
+            (n : ℕ) → 5 ≤ length record.now → item record.now 3 * 256 + item record.now 4 ≡ length record.now - 5
+            → item record.now 0 ≡ 23 → length record.now - 5 ≤ 16640
+            → self.old.next ≡ Some n → length record.now < 21
+            → (result ≡ Err types.BadRecordMac) × (self.new.next ≡ self.old.next)
         }
     {
         if record.len() < HEADER_LEN {

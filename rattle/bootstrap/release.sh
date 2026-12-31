@@ -42,6 +42,11 @@ compiler=${RATTLE:-$here/build/rattle}
 out=${out:-$here/build/release}
 rounds=${ROUNDS:-2}
 [ "$rounds" -ge 1 ] || fail "ROUNDS has to be at least 1"
+[ -z "${RATTLE_IMAGE_CACHE:-}" ] || fail "RATTLE_IMAGE_CACHE is set, and a release takes the image of ./bootstrap.sh made fresh, never a kept one"
+# Beside the path that was given and beside the file it leads to: RATTLE can name a link to a compiler of another checkout.
+for kept in "$compiler.kept-image" "$(realpath -m "$compiler").kept-image"; do
+  [ ! -e "$kept" ] || fail "$kept is there: ./bootstrap.sh ran with RATTLE_IMAGE_CACHE set, so the compiler may carry a kept image. A release takes the image of a build made fresh: run ./bootstrap.sh without the switch"
+done
 
 # 1. Inputs, all named at once.
 missing=()

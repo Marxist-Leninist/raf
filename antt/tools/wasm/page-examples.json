@@ -1,0 +1,29 @@
+[
+  {
+    "id": "true",
+    "expect": "accepted",
+    "text": "from Prim.Native.Nat use ℕ, ◌≤◌\nfrom native.Bool use leb\nfrom std.Bool use cond\n\n-- fn larger(a: u32, b: u32) -> u32 { if a <= b { b } else { a } }\nlarger : ℕ → ℕ → ℕ\nlarger a b = cond (leb a b) b a\n\n-- For every a and b, the result is at least both.\nlarger_is : (a b : ℕ) → (a ≤ larger a b) × (b ≤ larger a b)\nunfolding larger\nlarger_is a b = grind\n"
+  },
+  {
+    "id": "false",
+    "expect": "refused",
+    "text": "from Prim.Native.Nat use ℕ\nfrom std.Path use ◌≡◌\nfrom native.Bool use leb\nfrom std.Bool use cond\n\n-- fn larger(a: u32, b: u32) -> u32 { if a <= b { b } else { a } }\nlarger : ℕ → ℕ → ℕ\nlarger a b = cond (leb a b) b a\n\n-- Wrong: the result is always a.\nlarger_is : (a b : ℕ) → larger a b ≡ a\nunfolding larger\nlarger_is a b = grind\n",
+    "says": "the goal fails"
+  },
+  {
+    "id": "hole",
+    "expect": "unfinished",
+    "text": "from Prim.Native.Nat use ℕ, ◌≤◌\nfrom native.Bool use leb\nfrom std.Bool use cond\n\n-- fn larger(a: u32, b: u32) -> u32 { if a <= b { b } else { a } }\nlarger : ℕ → ℕ → ℕ\nlarger a b = cond (leb a b) b a\n\n-- Replace ?proof with grind, then check again.\nlarger_is : (a b : ℕ) → (a ≤ larger a b) × (b ≤ larger a b)\nunfolding larger\nlarger_is a b = ?proof\n",
+    "says": "?proof"
+  },
+  {
+    "id": "induction",
+    "expect": "accepted",
+    "text": "from Prim.Native.Nat use ℕ, ◌+◌\nfrom native.Nat use add_assoc, zero-add\nfrom std.List use List, [], ◌++◌, ◌∷◌\nfrom std.Path use sym, ◌≡◌\n\n-- sum is a loop over the list, written as a recursive function.\nsum : List ℕ → ℕ\nsum = elim [ [] ↦ 0 | x ∷ (r → ih) ↦ x + ih ]\n\n-- Summing two lists joined end to end gives the two sums added.\n-- Induction is recursion: the second clause uses the proof for the shorter list.\nsum-append : (xs ys : List ℕ) → sum (xs ++ ys) ≡ sum xs + sum ys\nunfolding sum\nsum-append [] ys = sym (zero-add (sum ys))\nsum-append (x ∷ xs) ys = simp (sum-append xs ys, add_assoc)\n"
+  },
+  {
+    "id": "index",
+    "expect": "accepted",
+    "text": "from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌\n\n-- v[len - 1 - i] is inside v when i is.\nmirror-index : (len i : ℕ) → i < len → len - 1 - i < len\nmirror-index len i h = omega\n"
+  }
+]

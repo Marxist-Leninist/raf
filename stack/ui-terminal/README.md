@@ -1,6 +1,6 @@
 # ui-terminal
 
-Shows a [`ui-state`](../ui-state/README.md) app in a terminal, tracked in [#39](https://github.com/rattle-foundation/rattle/issues/39). The app is the same one that runs in a browser: its view is an element tree, and keys, mouse and pastes reach it as the same events.
+Shows a [`ui-state`](../ui-state/README.md) app in a terminal, tracked in [#35](https://github.com/rattle-foundation/rattle/issues/35). The app is the same one that runs in a browser: its view is an element tree, and keys, mouse and pastes reach it as the same events.
 
 | File | Owns |
 |---|---|

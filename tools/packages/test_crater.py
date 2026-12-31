@@ -82,7 +82,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class FetchTests(unittest.TestCase):
     def setUp(self):
         self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.base = "http://127.0.0.1:%d/idx/" % self.server.server_port
         Handler.seen = []
         good, other = b"archive of good", b"archive of other"

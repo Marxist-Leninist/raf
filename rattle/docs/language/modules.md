@@ -1,6 +1,6 @@
 # Modules, paths and visibility
 
-A module groups items under a name, and `pub` decides which of them other modules can see. Modules, paths, `use` and visibility work as in Rust, so this page lists what a program may rely on and what the compiler refuses. A whole crate and the packages that join crates are in [the guide](../REFERENCE.md#a-crate), since they are about builds more than about the language. [One program](../../tests/language/reference/modules/main.rt) with [a module in its own file](../../tests/language/reference/modules/helper.rt) shows them running, and [a folder of refusals](../../tests/errors/reference) shows the errors.
+A module groups items under a name, and `pub` decides which of them other modules can see. Modules, paths, `use` and visibility work as in Rust, so this page lists what a program may rely on and what the compiler refuses. What one crate sees of another is on [the page on crates](crates.md). [One program](../../tests/language/reference/modules/main.rt) with [a module in its own file](../../tests/language/reference/modules/helper.rt) shows them running, and [a folder of refusals](../../tests/errors/reference) shows the errors.
 
 ## Modules
 
@@ -38,4 +38,4 @@ r[module.reexport]
 ## Constants and statics
 
 r[module.consts]
-A `const` is a value that is inlined where it is used, and a `static` is one place in memory that every use shares. [The page on `unsafe`](unsafe.md) says what a `static mut` needs.
+A `const` is a value that is inlined where it is used, and a `static` is one place in memory that every use shares. [The page on constants](constants.md) says what each may hold, and [the page on `unsafe`](unsafe.md) says what a `static mut` needs.

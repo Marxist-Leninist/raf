@@ -3,7 +3,11 @@
 | You want | Go to |
 |---|---|
 | What Rattle is, and to try it | [README](../README.md), then [the guide](../rattle/docs/GUIDE.md) |
-| To write a first proof | [Your first proof](../antt/docs/first-proof.md), then [the primer](../antt/docs/primer.md) |
+| To prove a first Rattle function | [Your first proof in Rattle](../rattle/docs/FIRST-PROOF.md), then [ten small proofs](../rattle/examples/learn/README.md) |
+| To write a first proof in AnTT, the proof language | [Your first proof in AnTT](../antt/docs/first-proof.md), then [the primer](../antt/docs/primer.md) |
+| What a construct of the language does | [The language reference](../rattle/docs/language/README.md) |
+| To make a package, use one or publish one | [Packages: a guide](../stack/cargo-rattle/GUIDE.md) |
+| To call a proved function from Rust | [Calling a proved Rattle function from Rust](../rattle/docs/RUST.md) |
 | What works on which system | [Platforms and proof levels](platforms.md), [the roadmap](../ROADMAP.md) |
 | Whether to use it for real work | [Using Rattle for real work](production.md) |
 | What is trusted, and the known holes | [Threat model](../rattle/docs/THREAT_MODEL.md) |

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use crate::links::{Links, Place};
@@ -529,4 +530,66 @@ fn a_folder_that_is_there_is_left_alone() {
     assert!(first.join("theirs").is_file() && !second.join("theirs").exists());
     std::fs::remove_dir_all(&first).unwrap();
     std::fs::remove_dir_all(&second).unwrap();
+}
+
+/// A reader that goes, or a disk that is full, once it has `left` more bytes. With `late` it only says so at the flush.
+struct Ends {
+    left: usize,
+    late: bool,
+    kind: ErrorKind,
+}
+
+impl Write for Ends {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let taken = bytes.len().min(self.left);
+        self.left -= taken;
+        if taken > 0 || self.late { Ok(if self.late { bytes.len() } else { taken }) } else { Err(self.kind.into()) }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if self.late { Err(self.kind.into()) } else { Ok(()) }
+    }
+}
+
+#[test]
+fn only_a_reader_that_has_gone_is_no_error() {
+    let mut out = Vec::new();
+    run::print("two\nlines\n", &mut out).unwrap();
+    assert_eq!(out, b"two\nlines\n");
+    for left in 0..10 {
+        for late in [false, true] {
+            assert_eq!(run::print("two\nlines\n", &mut Ends { left, late, kind: ErrorKind::BrokenPipe }), Ok(()), "gone after {left} bytes");
+            let full = run::print("two\nlines\n", &mut Ends { left, late, kind: ErrorKind::StorageFull }).unwrap_err();
+            assert!(full.starts_with("can't write to standard output: "), "full after {left} bytes: {full}");
+        }
+    }
+}
+
+// The program itself, with nobody at the other end of what it writes. Rattle's std can't start a program.
+#[test]
+#[cfg(all(unix, panic = "unwind"))]
+fn the_program_ends_well_when_its_readers_have_gone() {
+    use std::process::Command;
+    let here = std::path::Path::new(file!()).parent().unwrap();
+    let library = std::env::current_exe().unwrap().with_file_name("libdocs.rlib");
+    let work = folder("gone");
+    let program = work.join("docs");
+    let built = Command::new("rustc")
+        .args(["--edition", "2024", "--crate-name", "docs", "-o"])
+        .arg(&program)
+        .arg("--extern")
+        .arg(format!("docs={}", library.display()))
+        .arg(here.join("main.rs"))
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    fs::create_dir(work.join("src")).unwrap();
+    fs::write(work.join("src/lib.rs"), "//! A.\npub fn ok() {}\n").unwrap();
+    for (words, status) in [(&["--help"][..], 0), (&[".", "out"], 0), (&["gone"], 1), (&[], 2)] {
+        let gone = || std::io::pipe().unwrap().1;
+        let ended = Command::new(&program).args(words).current_dir(&work).stdout(gone()).stderr(gone()).status().unwrap();
+        assert_eq!(ended.code(), Some(status), "{words:?}");
+    }
+    assert!(work.join("out/index.html").exists());
+    fs::remove_dir_all(&work).unwrap();
 }

@@ -409,6 +409,22 @@ class TestUnconfinedAndWithoutContract(ContractLintBase):
         # No unconfined or without-contract note
         self.assertNotIn("without a contract", err.lower())
 
+    def test_a_function_under_a_cfg_test_of_its_own_is_not_counted(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {
+            "src/lib.rt": (
+                "fn no_contract() {}\n"
+                "#[cfg(test)]\n"
+                "fn helper() {}\n"
+                "#[cfg(test)]\n"
+                "#[unconfined]\n"
+                "fn prints() {}\n"
+            ),
+        })})
+        status, out, err = self.prove(pkg)
+        self.assertEqual(status, 0, err)
+        self.assertIn("1 function without a contract of its own", err)
+        self.assertNotIn("unconfined", err.lower())
+
     def test_json_reports_unconfined_and_without_contract(self):
         pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {
             "src/lib.rt": (

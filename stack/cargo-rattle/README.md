@@ -119,7 +119,8 @@ ends in `Proved` at once ([Prove a package](#prove-a-package)). `new PATH --lib`
 are there (it writes `proofs/Lib.antt` only where it also writes the source, and never over a `proofs/` that exists): without `--bin` or `--lib` it goes by `src/` (a lone `lib.rt` or `lib.rs` makes a
 library, a lone `main.*` or neither file a program, both is refused). A package name is lowercase letters, digits, `-` and `_`, starting with a letter (`--name` gives one
 when the folder's name is not). The crate of `my-app` is `my_app`, as in Cargo.
-The compiler reserves `crate`, `extern`, `self`, `super` and `use`. In a folder called
+The compiler reserves `crate`, `extern`, `self`, `super` and `use`, and no `.rt` file could name the crate
+of a package called as another keyword is, such as `match`. In a folder called
 `use`, for example, run `cargo rattle init --name use-tools`.
 
 **For coding agents.** `new` and `init` also write `AGENTS.md` (what Rattle is, the loop `check`, `prove`, `status`,
@@ -198,12 +199,15 @@ itself, never followed. While a `prove` runs with that `target`, `clean` says so
 
 A folder that a command creates, writes or deletes below `target` goes through one check (`guard`), which
 refuses a link, or on Windows a junction, in any part of the path below the project's folder, and names it:
-`build`, `check` and `run` (`target`, the profile folder and its `.fingerprint`), `prove` (`target/prove`,
+`build`, `check`, `run` and `test` (`target`, the profile folder and its `.fingerprint`), `prove` (`target/prove`,
 and its `recheck`), the `packages` folder of a download, `bench` (`target/rattle-bench`) and `fuzz`
 (`target/rattle-fuzz`). A link is also looked for inside the profile folder: there it is removed
 itself, and what it leads to is left alone. These are the person's own choice and are not checked: a
-folder named with `--target-dir` (or `vendor --out`, `new`, `init`, `pack`'s output and the `install` root), since the person
-named it. `test` and `install` have no target folder.
+folder named with `--target-dir`, the one that `new` or `init` gets, the one that `pack` writes into, and the
+`install` root. A link is refused in the PATH of `vendor` when that is below the project's folder or the current one,
+at `src` for `init`, and at the archive's own name for `pack`. A package's `test` uses the target folder too, but its
+doc tests are built in a temporary folder, and a package that is downloaded for them goes into `target/packages`,
+whatever `--target-dir` says. A Bazel `test` and `install` use Bazel's output tree.
 
 **A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
@@ -227,8 +231,8 @@ was proved. The C compiler is looked for as the Rattle compiler is: only in the 
 `PATH`, never in the project's folder. With none, the build stops with a message that says what is
 missing and how to install it. Only libc is linked: another C library (`-lsqlite3`) and a C source file
 need a place in `Rattle.json`, which is not decided, so a program that needs one stops in the C linker,
-and the message says so. `test`, `bench`, `fuzz` and doc tests have no such step yet, and Windows has
-none for `build` (the message says so).
+and the message says so. `test` does the same for `#[test]` functions. `bench`, `fuzz` and doc tests have no
+such step yet, and Windows has none at all (`build` and `test` say so).
 
 **Nothing is proved.** The compiler packages hold no proofs of the standard library, so every build is
 `--unproved`: no contract is checked, and the compiler has no way to say otherwise. After each build the
@@ -270,8 +274,9 @@ feature set is another program). A feature selects optional dependencies and `cf
 in `.rs` files only: `.rt` files take only `cfg(test)`, and adding `cfg(feature)` to `.rt` files
 would change the language and needs an RFC.
 
-Not yet: other C libraries and C sources for a program that calls foreign code, `remove` and `fix`, `test_deps`, workspaces for `build`, a cache across crates (each build compiles the crates below the program
-again; for a small program that is 0.3 seconds), and a dependency's `requires`.
+Not yet: other C libraries and C sources for a program that calls foreign code, `fix`, `test_deps`,
+workspaces for `build`, and reuse of separately built dependencies when rebuilding a program.
+An unchanged program is reused. When it changes, `rattle build` takes the sources of the program and its dependencies together.
 
 A package with both `src/lib` and `src/main` is two crates, as in Cargo: the library `NAME`, and the program `NAME_main`
 above it, which reads the same `src/` ([GUIDE.md](GUIDE.md) says what each command does with it).
@@ -711,6 +716,11 @@ A `fixed` or a `loose` counts only once a trial proof of just its helpers succee
 `False` to prove are refused. The compiler prints only the first 100 errors; when it leaves some out, the command asks
 again in smaller portions.
 
+When trying concrete inputs and outcomes, `strength` tries small integers and numbers from the function's
+own clauses. For instance, `requires { status ≡ Some 73 }` suggests trying `Some(73)` even if another
+function lists a dozen other numbers first. The search is bounded; finding no such input isn't a proof
+that the preconditions are impossible.
+
 **Examples.** For an integer result, `--examples` looks for up to three allowed answers and one that the
 contract rules out, all on the same input. For example, `x ≤ result` and `result ≤ 7` allow 5, 6 and 7 at
 `x = 5`. To rule out 0, a caller has to **prove** that the result cannot be 0. Failing to prove that 0 is
@@ -769,7 +779,9 @@ sees whether the proof notices.
 ## Add
 
 `cargo rattle add` writes one entry into the `packages` of `Rattle.json` in the current
-folder (it makes the file if there is none). It takes one of three things.
+folder, or in the nearest folder above it that has one, as for `build` (it makes the file here
+if there is none). A Bazel module with no `Rattle.json` doesn't use one above it: there `add` makes
+the file, and `remove`, `update` and `vendor` say that there is none. It takes one of three things.
 
 - **A URL** (`https://` or `file:///`): it downloads the archive, takes its sha256, reads
   the manifest inside, and writes the entry for that package and version.
@@ -868,8 +880,9 @@ the graph. Here one command does both, because `packages` of `Rattle.json` is th
 whole graph: a package has one entry, whoever uses it. So there is no `[patch]` table. The
 folder needs its own `Rattle.json`, with `name`, `version` and `crates`, and the entry holds the
 path from the program's folder. A fork is replaced the same way: clone it and give its folder.
-The version is the folder's, and `cargo rattle tree` shows the graph with it. Do not commit such
-an entry unless the folder is in the repository too.
+The version is the folder's, and `cargo rattle tree` shows the graph with it. When the version in
+the folder changes, run the same command again: until then a build, `lock` and `update` stop and
+say so. Do not commit such an entry unless the folder is in the repository too.
 
 ## Publishing to the index
 
@@ -939,7 +952,7 @@ matches any earlier version (with a note when `repository_id` changes or is omit
 since the bot holds that for a maintainer); that each `requires` exists and is not
 yanked (but a manifest with `requires`, or a `deps` entry naming a crate of another
 package, is refused for now: `crates.bzl` refuses both until step 3 of the RFC for
-packages, so no one could build the package). What only the bot can check is left to
+packages, so no one could build the package with Bazel). What only the bot can check is left to
 it, and `publish` says so: the contents of the zip beyond its names, a name's likeness
 to others when the index is an address, and what the URL serves for the bot. Neither
 `publish` nor the bot yet checks that an archive's files match the stated `commit`,
@@ -949,7 +962,7 @@ to others when the index is an address, and what the URL serves for the bot. Nei
 
 `cargo rattle status` lists each function of the package and says what stands behind it. It reads the source and the files that `prove` left in `target/prove`, starts no compiler, and reads the source of a crate of ten thousand functions in well under a second. When a verdict is there to check, it also checks the compiler and the proof kit: the first time by their hashes, which takes a second or two, and later by the size and times of their files, from a seal that it keeps in your own folder (so it does not read them again; `cargo rattle prove --check-kit` and `doctor` read every file). Windows has no such seal, so there it reads them each time. `--all` adds the crates of dependencies, `--json` prints the same with `"format": 1`, and `cargo rattle build` ends with three lines that sum it up.
 
-The report starts with the proof target, which is always `x86_64-linux` (`--json`: `proof_target`). It also lists the files that replace a module for another target, which no verdict covers (`--json`: `unproved_files` of each crate). They are found by their ending (`.windows.rt`, `.arm64-macos.rt`, `.aarch64-linux.rt`), so a module that only such a file declares is not in the list.
+The report starts with the proof target, which is always `x86_64-linux` (`--json`: `proof_target`). It also lists the files that replace a module for another target, which no verdict covers (`--json`: `unproved_files` of each crate). They are found by their ending (`.windows.rt`, `.arm64-macos.rt`, `.aarch64-linux.rt`), so a module that only such a file declares is not in the list. Every file is named from the folder of `Rattle.json`, and one of a package elsewhere (`--all`) by its whole path.
 
 | Word | Meaning |
 |---|---|
@@ -964,7 +977,7 @@ Every proof rests on the compiler, the proof checker and the standard library's 
 
 `prove` asks the compiler which functions are foreign. `status` starts no compiler: it finds them by reading the source, which can miss some, and says so (`--json`: `assumptions_found_by` is `"source scan"`).
 
-What it cannot see, it says: a function that a macro writes is not listed (the crate's line counts the macros), and `#[test]` functions are counted apart. It does not say which functions the tests run, because nothing here runs them to find out.
+What it cannot see, it says: a function that a macro writes is not listed (the crate's line counts the macros), and functions only for tests (`#[test]`, or under a `#[cfg(test)]`) are counted apart. It does not say which functions the tests run, because nothing here runs them to find out.
 
 **When a verdict still stands.** File times lie (`cp -p`, `tar x`, `git stash`, `touch`, a clock that went back, an edit within one tick), so `status` never looks at them. When `prove` has made every verdict, it keeps a record in your own folder (`$CARGO_RATTLE_HOME/proved`, else `$XDG_CACHE_HOME/cargo-rattle/proved`, `%LOCALAPPDATA%\cargo-rattle\proved` on Windows, `~/.cache/cargo-rattle/proved`), under a name made from the project's absolute path, with the SHA-256 of each verdict, of every file that the proof read (the `.rt`, `.rs` and `.antt` files of `src/`, `specs/`, `lemmas/` and `proofs/` of each crate below the program, as the copies that the steps read held them, and the `Rattle.json` that names the crates, their dependencies and settings), of the compiler, and of the proof kit's `KIT.json`, which lists the sum of each file of the kit. `status` calls a program proved only if the record is whole and every one of those sums is the same now, with no file added or removed, if Linux finds `Rattle.json` and the folders by the names that they have now (a disk that ignores case still finds `proofs` once it is `Proofs`), and if the compiler and kit found (`--compiler DIR`, as for `prove`) are the ones that made the verdict. Otherwise the program is `unproved` and the line names the first thing that differs. A missing, cut or damaged record means `unproved`. A file edited and changed back to the same bytes still stands, whatever its time. `target/prove/record.json` is a copy for people to read and never counts, and neither does any record that came with a project: a project cannot say that it is proved. The kept record is refused if its folder or file is a link, belongs to another user, can be written by others or leads into the project. So a project that was cloned, copied or moved to another path, or proved on another machine or by another user, is `unproved` with "not proved here: run `cargo rattle prove`". Where there is no home folder (a container run as a user without one), `prove` still proves and says that `status` has no place to remember it: set `CARGO_RATTLE_HOME` there too. CI that wants a proof to stand across jobs sets `CARGO_RATTLE_HOME` to a folder outside the project that its jobs share.
 
@@ -974,7 +987,8 @@ What it cannot see, it says: a function that a macro writes is not listed (the c
 $ cargo rattle remove NAME... [-p MEMBER] [--dry-run] [--archives DIR]
 ```
 
-`remove` takes packages out of the `Rattle.json` in this folder, as `cargo remove` does:
+`remove` takes packages out of the `Rattle.json` in this folder, or in the nearest folder above it
+that has one (the one that `add` takes), as `cargo remove` does:
 each `NAME` out of `packages`, and out of the program's own `requires` if it is there. It
 reads local files only.
 
@@ -1156,13 +1170,14 @@ cargo rattle: Rattle.lock.json is up to date
   by the old lock file if that has the same version and sha256, else it is an error naming
   the package. On `build`, `check`, `run`, `prove` and `vendor`, a missing `https://` archive
   fails instead of downloading. On `test` and `install`, `--nofetch` is passed to Bazel.
-- **Not done.** `audit`; reading the lock file in Bazel, which would change `crates.bzl`.
+- **Not done.** Reading the lock file in Bazel, which would change `crates.bzl`.
   Feature flags are not part of this. For a workspace, see "Workspaces" below.
 
 ## Vendor
 
 `cargo rattle vendor [PATH]` copies the source of every package in the `packages` of
-`Rattle.json` into `PATH` (default: `vendor`), one folder for each package, so that a build
+`Rattle.json` into `PATH` (default: `vendor` beside that `Rattle.json`, or in the current folder
+with `--manifest-path`), one folder for each package, so that a build
 needs no network. It does what `cargo vendor` does: the folder is written, the messages go
 to stderr, and what to change in the build goes to stdout.
 
@@ -1189,7 +1204,8 @@ stdout in place of the one in Rattle.json, and the build needs no network
   `sha256` (a mismatch is refused, and so is a wrong archive in `--archives`, which is not
   replaced by a download), and it must pass the rules `publish` applies: one top folder
   `NAME-VERSION`, names that no system reads differently, no link, a manifest with that name
-  and version. All packages are checked and unpacked in a scratch folder first, and the
+  and version. The folder of a `path` entry that has a `Rattle.json` must hold the package of that
+  name and version, also if the entry is `optional`: a build that uses it would refuse it. All packages are checked and unpacked in a scratch folder first, and the
   command lists every package that failed. If one did, the vendor folder is not touched.
 - **Where an archive comes from.** A `file:///` url; else `NAME-VERSION.zip` in `--archives
   DIR`; else a download from the `https://` url, as `add` does. `--offline` allows no
@@ -1221,7 +1237,7 @@ stdout in place of the one in Rattle.json, and the build needs no network
 $ cargo rattle update [NAME...] [--precise VERSION] [--recursive] [--dry-run] [--manifest-path FILE] [--index INDEX]
 ```
 
-`update` takes newer versions of the packages in the `packages` of `Rattle.json` and
+`update` takes newer versions of the packages in the `packages` of `Rattle.json` (the nearest one, as for `add`) and
 writes `Rattle.lock.json` again. `Rattle.json` is the lock that a build reads (the RFC
 for packages: "`Rattle.json` is the lock file as well"), so the entries that move are
 rewritten there: `version`, `url` and `sha256`, as the index's record gives them. Every
@@ -1265,7 +1281,7 @@ Where it differs, and why:
   stays and a note names it.
 - A `path` package, a package that the index does not have, and an entry whose `sha256` is
   not the index's for its version are left as they are, and the line says why. `cargo rattle audit`
-  (planned in the RFC) is for the last one.
+  is for the last one.
 - A yanked version that is locked is kept and never moved to another yanked one.
 - There is no `--workspace`, `--locked`, `--offline` or `--frozen`. Path packages and members
   never move, so `--workspace` would have nothing to do, and `--index` may be a folder, which
@@ -1321,8 +1337,9 @@ with a clone:
   refused. `add`, `search` and `update` have no default when this file names none
   ([Choosing an index](#choosing-an-index)).
 - **`--submit` works for the public index only.** With another registry, by flag or by default,
-  it is refused before anything is read or sent, so a private package is not shown to everyone.
-  Without `--submit` you get the line to add to your index.
+  or with another address after `--index`, it is refused before anything is read or sent, so a private package is not shown to everyone.
+  Without `--submit` you get the line to add to your index. A folder is taken for a checkout of the
+  public index, so don't pass `--submit` for a folder that is your own index.
 
 A command reads one index: a dependency cannot say which registry it is from, because
 `Rattle.json` has no key for it. There are no tokens. A build reads no settings: it takes the
@@ -1445,6 +1462,8 @@ Where it differs from Cargo, and why:
   name, so a name that breaks the rule above, or a version with a slash, a space
   or a control character, is refused with a message. Whether the version is three numbers is
   the index's rule, and `publish` says so (`vers-form`).
+- **`pack` says when `add` would refuse the archive**, for a version such as `1.0` or a file name such as
+  `café.txt` or `com1.rt`. It is written all the same, with a note on stderr, and the exit status is 0.
 - **`pack` synthesises a manifest** from `rattle.toml` + `BUILD.bazel` when no
   `Rattle.json` is present, so an existing repo can be packed today without
   first adopting the new format. If no crate there fits the repo's name (a repo `rattle-json` with
@@ -1523,7 +1542,7 @@ $ cargo rattle test [FILTER] [-r] [--lib] [--bin NAME] [--test NAME] [--no-run] 
 
 The compiler does the work: `--tests` keeps a crate's tests (without it they are erased), `test-list`
 names them, and a harness like [the one of the Bazel rules](../../rattle/bazel/harness) calls one.
-What is built is in `target/debug/test/`.
+What is built is in `target/debug/test/`, or in `target/debug/test.d/` if a local crate is named `test`.
 
 ### In a Bazel module
 
@@ -1620,8 +1639,8 @@ takes. A benchmark is a whole program with a `fn main`, and it names the package
 their crate names (`tiny::add`), as the doc tests do. It is built with the same command as a doc
 test, `rattle build --unproved`, against every library crate of the package; the compiler is a
 folder with `rattle` and `std/`, named by `--compiler` or `$RATTLE_COMPILER`. Benchmarks and no
-compiler is a refusal (exit 1), also with `--no-run`. The compiler has one build mode and no
-optimization switch, so there is no `--release` to choose. Nothing is proved here.
+compiler is a refusal (exit 1), also with `--no-run`. There is no `--release`
+yet: what is timed is built without the `-O3` of `cargo rattle build --release`. Nothing is proved here.
 
 ```console
 $ cargo rattle bench
@@ -1639,10 +1658,9 @@ Found 1 outlier among 20 measurements (5.00%)
 `time.perf_counter` of this command from the start of the process to its end. That includes the
 loading of the program and its start-up; the time in `fn main` is not separated out. So `bench` fits programs that run for milliseconds or longer; it cannot tell you the cost of
 one call of a function, as criterion does by repeating a closure, and a benchmark that wants that
-loops inside `main` itself. A clock inside the program is not used: `std::time::Instant` reads
-`clock_gettime`, which the standard library has for Linux only, and a program that timed itself
-would have to be written for it. The program's standard output is dropped; its standard error is
-shown if it fails. It runs with the package folder as its working directory, as Cargo runs a
+loops inside `main` itself. A clock inside the program is not used: a program that
+timed itself with `std::time::Instant` would have to be written for it. The program's standard
+output is dropped; its standard error is shown if it fails. It runs with the package folder as its working directory, as Cargo runs a
 bench target, and with no input.
 
 The numbers follow criterion's user guide ("Command-Line Output", "Analysis Process"), with the
@@ -1675,8 +1693,8 @@ differences named here:
 The programs and samples are written into `target/` of the package, and `pack` leaves that
 folder out of an archive, as `cargo package` does.
 
-Not there: `--save-baseline`, `--baseline`, throughput, plots, benchmarks that need a crate of
-another package (refused, as for the doc tests), `#[bench]` functions inside a library, and
+Not there: `--save-baseline`, `--baseline`, throughput, plots, benchmarks of a package
+whose library needs a crate of another package (refused), `#[bench]` functions inside a library, and
 benchmarks of a package that is not a folder with a `Rattle.json`.
 
 ## Installing a program

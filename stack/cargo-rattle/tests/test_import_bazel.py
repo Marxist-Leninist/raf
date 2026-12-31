@@ -133,6 +133,17 @@ open("touched", "w").close()
         self.assertEqual(set(crates), {"use_tools"})
         self.assertIn("//other:use", err)
 
+    def test_a_name_that_no_crate_can_have_is_skipped_with_its_reason(self):
+        for name, reason in (("match", "is a keyword of Rattle"), ("core", "is a crate of the standard library")):
+            with self.subTest(name=name):
+                self.library("word", 'rattle_library(name="%s")' % name)
+                self.library("draw", 'rattle_library(name="draw", deps=["//word:%s"])' % name)
+                self.library("keep", 'rattle_library(name="matches")')
+                crates, err = self.preview()
+                self.assertEqual(set(crates), {"matches"}, err)
+                self.assertIn("//word:%s: `%s` %s" % (name, name, reason), err)
+                self.assertIn("//draw:draw: //word:%s is not an imported library" % name, err)
+
     def test_a_package_in_a_folder_called_target_is_named(self):
         self.library("real", 'rattle_library(name="real")')
         self.library("tools/target", 'rattle_library(name="hidden")')

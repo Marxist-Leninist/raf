@@ -14,6 +14,7 @@ Scripts for working on this repository: checks to run before a pull request, git
 | [`packages/`](packages) | Fetches the newest version of every package of a public index slowly and once, checks, builds and proves each in a container with no network, and compares two runs. `nightly-packages.yml` runs it weekly on GitHub's free runners. |
 | [`library/`](library) | Compares the stable items of Rust's `core`, `alloc` and `std` with ours, and writes a table of what is missing. Also runs the tests of Rust's library with ours. |
 | [`tasks/`](tasks) | The bot behind `/claim` and `/split` on issues, and two scripts for you: `free.py` lists the free tasks, `who.py PATH` says who is working on a path. See [`docs/tasks.md`](../docs/tasks.md). |
+| [`unicode/`](unicode) | Writes `core`'s tables of Unicode from what a `rustc`'s library says of each character. |
 | [`sync/`](sync) | Merges the main branch of a related project into this one, after moving its files to our layout. Maintainers use it; see [`docs/project/SYNC.md`](../docs/project/SYNC.md). |
 
 The checks themselves live in [`.github/scripts`](../.github/scripts). The tools of each part have their own folder: [`antt/tools`](../antt/tools) and [`rattle/tools`](../rattle/tools).
@@ -53,6 +54,16 @@ The first two commands query Bazel without building. The last queries again and 
 It needs `rattle/build/rattle`. The comparison is with the exact commit you name. It includes staged and unstaged changes
 and untracked files that Git does not ignore. Save your edits first. As with any Bazel run, don't change the checkout
 underneath it.
+
+Before running a nonempty list, `--run` asks `rattle/build/rattle --version` which commit the compiler was
+built from. It compares that commit (not `--base`) with the compiler inputs on disk. An edit under
+`rattle/library/` can still be tested with the base compiler; the command says when that compiler itself
+has the earlier library. Other changed inputs, including new files Git doesn't ignore, stop the run.
+A dirty or unknown build, or a commit missing from a shallow clone, can't be compared. Fetch the missing
+commit or commit your compiler edits and rebuild from a clean checkout. A listing needs no compiler.
+
+This is a local check against the commit the executable reports, not proof of its origin. Use a trusted
+build with the right `RATTLE_COMMIT`; don't override it to make a different build look current.
 
 Selection follows packages, not individual functions. It includes the tests, manual compiler proofs and stack builds
 that CI selects, and builds affected library proof crates even if no test uses them. A change to `core` can reach most

@@ -1,6 +1,6 @@
 # ui-state
 
-Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [RFC 0058](../../rfcs/0058-front-end.md), tracked in [#38](https://github.com/rattle-foundation/rattle/issues/38). It builds on [`ui`](../ui/README.md).
+Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [RFC 0058](../../rfcs/0058-front-end.md), tracked in [#35](https://github.com/rattle-foundation/rattle/issues/35). It builds on [`ui`](../ui/README.md).
 
 | File | Owns |
 |---|---|
@@ -817,8 +817,9 @@ components get a destroy call.
 
 Implement `Route` on a page enum. In the [example](src/tests/router/pages.rs),
 `["blog", id]` parses the second segment as a `u32` for `Page::Post`.
-`Location::parse` accepts rooted paths. Routes ignore the query and fragment
-unless they implement `with_params`. Unknown paths go to `Route::not_found`.
+`Location::parse` accepts rooted paths, and `/a/` is the page of `/a`. Routes
+ignore the query and fragment unless they implement `with_params`. Unknown
+paths go to `Route::not_found`.
 A route whose page cannot be shown (a deleted post, a page the visitor may
 not see) overrides `render` to return a `PageError` with a status from 400
 to 599, and `error_view` to draw its own error page. `Location::page` gives

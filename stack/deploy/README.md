@@ -1,6 +1,6 @@
 # deploy
 
-Deploy files for common container hosts, written from one description of the app: Fly.io's `fly.toml`, a Cloud Run service, an Azure Container Apps app and a Kubernetes Deployment with its Service. Pair it with the image from [`cloud`](../cloud/README.md). Tracking: [#37](https://github.com/rattle-foundation/rattle/issues/37).
+Deploy files for common container hosts, written from one description of the app: Fly.io's `fly.toml`, a Cloud Run service, an Azure Container Apps app and a Kubernetes Deployment with its Service. Pair it with the image from [`cloud`](../cloud/README.md). Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 Set `STACK_OUT` first. Without it, `test.sh` builds into a new temporary folder, and `$STACK_OUT/deploy` is not found.
 
@@ -19,6 +19,8 @@ $STACK_OUT/deploy eventbridge nightly "0 2 * * *" LAMBDA_ARN ROLE_ARN > schedule
 $STACK_OUT/deploy cloudfront docs > site.json && aws cloudformation deploy --template-file site.json --stack-name docs   # then copy the site into the BucketName output
 $STACK_OUT/deploy ecs notes IMAGE /data > task.json   # the notes image writes its database: an empty volume at /data (also iac-aws, kubernetes)
 ```
+
+The `cloudfront` site answers a page `about/index.html` at `/about`, the link that `ui_server::site` writes, and at `/about/`, through a CloudFront function in the template. It leaves every address in `/.well-known/` as it is. Elsewhere it takes a last part with a dot for a file and one without for a page, so it can't answer a file named `LICENSE`, nor `/v1.2` for the page `v1.2/index.html`.
 
 On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level `healthCheck` is omitted. The `ecs` and `iac-aws` files make no load balancer either, so they check no health path. For health checks, add an ALB and point its target group at the app's health path. Use `ecs::task_definition_json_with_logs(&app, execution_role_arn)` when enabling `awslogs`.
 

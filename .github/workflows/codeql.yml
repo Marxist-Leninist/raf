@@ -14,11 +14,29 @@ on:
       - "**/*.py"
   push:
     branches: [main]
-    paths-ignore:
-      - "**/*.md"
-      - "**/*.antt"
-      - "**/*.stderr"
-      - "**/*.stdout"
+    # What the four scanners read. A merge that changes none of it gives the scan before it over again; the
+    # weekly run scans everything either way.
+    paths:
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - "**/rust-toolchain.toml"
+      - "**/*.py"
+      - "**/*.js"
+      - "**/*.cjs"
+      - "**/*.mjs"
+      - "**/*.jsx"
+      - "**/*.ts"
+      - "**/*.tsx"
+      - "**/*.mts"
+      - "**/*.cts"
+      - "**/*.html"
+      - "**/*.htm"
+      - "**/*.vue"
+      - "**/*.json"
+      - "**/*.yml"
+      - "**/*.yaml"
+      - ".github/**"
   schedule:
     - cron: "41 3 * * 0"
   workflow_dispatch:
@@ -37,6 +55,11 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    env:
+      # No saved databases for JavaScript. A scan of main saves one for pull requests to build on (about 20 MB a push, 1.7 GB of
+      # the 10 GB of Actions cache on 30 December 2026), and no pull request scans JavaScript. An empty value leaves the
+      # action's own choice, which Python keeps.
+      CODEQL_OVERLAY_DATABASE_MODE: ${{ matrix.language == 'javascript-typescript' && 'none' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +73,8 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
+          # Without the saved database the action would cache what it extracts instead, which main never reads back.
+          trap-caching: ${{ matrix.language == 'javascript-typescript' && 'false' || '' }}
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}

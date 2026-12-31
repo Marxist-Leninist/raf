@@ -4,7 +4,7 @@
 //! Running the C compiler: once for the header's text, and once so that it
 //! checks what was understood of it.
 
-use std::io::Read;
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
@@ -215,4 +215,13 @@ fn check(compiler: &str, options: &Options, assertions: &str) -> Result<(), Stri
         return Ok(());
     }
     Err(format!("{compiler} doesn't agree with what was read, so nothing is written:\n{}", said(&done.stderr)))
+}
+
+/// Writes `text` to `out`. A reader that has gone, such as `head` when it has its lines, has what it
+/// wanted: that is no error.
+pub fn print(text: &str, out: &mut impl Write) -> Result<(), String> {
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(format!("can't write to standard output: {error}")),
+        _ => Ok(()),
+    }
 }

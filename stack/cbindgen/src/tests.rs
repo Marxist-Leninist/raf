@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 #[cfg(all(unix, panic = "unwind"))]
 use std::process::Command;
@@ -702,4 +703,67 @@ fn a_field_that_takes_no_place_takes_no_name() {
     // Both names are `_` in C, and only the second is written.
     let source = "#[repr(C)] pub struct S { pub é: core::marker::PhantomData<u8>, pub ü: u8 }\n#[unsafe(no_mangle)]\npub extern \"C\" fn f(s: S) {}\n";
     has(&header(source), "uint8_t _;");
+}
+
+/// A reader that goes, or a disk that is full, once it has `left` more bytes. With `late` it only says so at the flush.
+struct Ends {
+    left: usize,
+    late: bool,
+    kind: ErrorKind,
+}
+
+impl Write for Ends {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let taken = bytes.len().min(self.left);
+        self.left -= taken;
+        if taken > 0 || self.late { Ok(if self.late { bytes.len() } else { taken }) } else { Err(self.kind.into()) }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if self.late { Err(self.kind.into()) } else { Ok(()) }
+    }
+}
+
+#[test]
+fn only_a_reader_that_has_gone_is_no_error() {
+    let mut out = Vec::new();
+    run::print("two\nlines\n", &mut out).unwrap();
+    assert_eq!(out, b"two\nlines\n");
+    for left in 0..10 {
+        for late in [false, true] {
+            assert_eq!(run::print("two\nlines\n", &mut Ends { left, late, kind: ErrorKind::BrokenPipe }), Ok(()), "gone after {left} bytes");
+            let full = run::print("two\nlines\n", &mut Ends { left, late, kind: ErrorKind::StorageFull }).unwrap_err();
+            assert!(full.starts_with("can't write to standard output: "), "full after {left} bytes: {full}");
+        }
+    }
+}
+
+// The program itself, with nobody at the other end of what it writes. Rattle's std can't start a program.
+#[test]
+#[cfg(all(unix, panic = "unwind"))]
+fn the_program_ends_well_when_its_readers_have_gone() {
+    use std::process::Command;
+    let here = std::path::Path::new(file!()).parent().unwrap();
+    let library = std::env::current_exe().unwrap().with_file_name("libcbindgen.rlib");
+    let work = folder("gone");
+    let program = work.join("cbindgen");
+    let built = Command::new("rustc")
+        .args(["--edition", "2024", "--crate-name", "cbindgen", "-o"])
+        .arg(&program)
+        .arg("--extern")
+        .arg(format!("cbindgen={}", library.display()))
+        .arg(here.join("main.rs"))
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let exports = "#[unsafe(no_mangle)] pub extern \"C\" fn ok() {}\n#[unsafe(no_mangle)] pub fn left() {}\n";
+    fs::write(work.join("src/lib.rs"), exports).unwrap();
+    for (words, status) in [(&["--help"][..], 0), (&["."], 0), (&[".", "-o", "a.h"], 0), (&["gone"], 1), (&[], 2)] {
+        let gone = || std::io::pipe().unwrap().1;
+        let ended = Command::new(&program).args(words).current_dir(&work).stdout(gone()).stderr(gone()).status().unwrap();
+        assert_eq!(ended.code(), Some(status), "{words:?}");
+    }
+    // It has something to say about `left`, and nobody to say it to: the file is written all the same.
+    assert!(fs::read_to_string(work.join("a.h")).unwrap().contains("ok("));
+    fs::remove_dir_all(&work).unwrap();
 }

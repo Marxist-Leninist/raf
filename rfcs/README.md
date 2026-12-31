@@ -9,7 +9,7 @@ Big changes start as an RFC (request for comments): a short design document that
 | A new target, OS model or processor model | Yes |
 | A new language feature, or a change to what a contract means | Yes |
 | A change to the trusted base that changes what is trusted | Yes |
-| GPU, accelerator or Python/PyTorch design (#22, #24, #26) | Yes: each starts with a design note |
+| GPU, accelerator or Python/PyTorch design ([#41](https://github.com/rattle-foundation/rattle/issues/41), [#43](https://github.com/rattle-foundation/rattle/issues/43)) | Yes: each starts with a design note |
 | Bug fixes, proofs, tests, docs, refactors | No: open a PR |
 | Not sure | Ask on the issue |
 
@@ -25,9 +25,11 @@ An RFC may be written by a person, an agent, or both. The rules in [CONTRIBUTING
 
 ## Index
 
+Some of the older notes have bare numbers in their text that don't fit the issues here: `#16` in the one on Windows is meant for Windows, and our #16 is about proving a large crate. The links below are to ours.
+
 | RFC | Subject | Tracking issue |
 |---|---|---|
-| [0058-front-end](0058-front-end.md) | A front end and UI library | [#38](https://github.com/rattle-foundation/rattle/issues/38) |
+| [0058-front-end](0058-front-end.md) | A front end and UI library | [#35](https://github.com/rattle-foundation/rattle/issues/35) |
 | [0672-target-identity](0672-target-identity.md) | What a proof covers on each target | [#661](https://github.com/rattle-foundation/rattle/issues/661) |
 | [0000-antt-agent-tools](0000-antt-agent-tools.md) | AnTT run reports for editors and agents, over MCP | None yet |
 | [0000-diagnostic-index](0000-diagnostic-index.md) | A versioned index of the diagnostics of one AnTT run | None yet |
@@ -35,8 +37,8 @@ An RFC may be written by a person, an agent, or both. The rules in [CONTRIBUTING
 | [0000-gpu-compute](0000-gpu-compute.md) | GPU compute: kernels, contracts, what a proof covers | [#41](https://github.com/rattle-foundation/rattle/issues/41) |
 | [0000-https](0000-https.md) | HTTPS with TLS 1.3, in small steps | [#35](https://github.com/rattle-foundation/rattle/issues/35) |
 | [0000-llvm-backend](0000-llvm-backend.md) | An unproved LLVM backend, for more targets | [#34](https://github.com/rattle-foundation/rattle/issues/34) |
-| [0000-macos-target](0000-macos-target.md) | macOS on Apple silicon, as host and target | [#32](https://github.com/rattle-foundation/rattle/issues/32) |
-| [0000-ml-accelerators](0000-ml-accelerators.md) | TPU, Trainium and Inferentia, through StableHLO | [#42](https://github.com/rattle-foundation/rattle/issues/42) |
+| [0000-macos-target](0000-macos-target.md) | macOS on Apple silicon, as host and target | [#787](https://github.com/rattle-foundation/rattle/issues/787) |
+| [0000-ml-accelerators](0000-ml-accelerators.md) | TPU, Trainium and Inferentia, through StableHLO | [#41](https://github.com/rattle-foundation/rattle/issues/41) |
 | [0000-package-index](0000-package-index.md) | An index of packages | [#28](https://github.com/rattle-foundation/rattle/issues/28) |
 | [0000-packages](0000-packages.md) | `cargo rattle` and packages | None yet |
 | [0000-ptx-backend](0000-ptx-backend.md) | Compiling kernels to PTX | [#41](https://github.com/rattle-foundation/rattle/issues/41) |

@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import stat
 import sys
 import tempfile
@@ -212,6 +213,50 @@ class Running(unittest.TestCase):
         self.assertIn("error: test failed, to rerun pass `--lib`", err)
         self.assertIn("nothing was proved", err)
 
+    def test_a_program_named_test_and_its_tests_have_room_for_each_other(self):
+        where = self.package / "target" / "debug"
+        self.assertIn("(target/debug/test/harness_lib_tiny)", self.run_tests("good")[2])
+        dep = self.package.parent / "dep"  # the program `test` of another package is not built here
+        write(dep, {"Rattle.json": json.dumps({"name": "dep", "version": "0.1.0", "crates": {
+            "dep": {"path": ".", "deps": []}, "test": {"path": "t", "deps": []}}}),
+            "src/lib.rt": "", "t/src/main.rt": "fn main() {}\n"})
+        with_dep = json.loads(MANIFEST)
+        with_dep["packages"] = {"dep": {"version": "0.1.0", "path": "../dep"}}
+        write(self.package, {"Rattle.json": json.dumps(with_dep)})
+        self.assertIn("(target/debug/test/harness_lib_tiny)", self.run_tests("good")[2])
+        write(self.package, {"Rattle.json": MANIFEST.replace("tiny", "test"), "src/main.rt": "fn main() {}\n",
+                             "src/test.list": "132 test::tests::good\n"})
+        code, out, err = self.run_tests()  # with a library too, and then `build` calls the program `test_main`
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("(target/debug/test.d/harness_lib_test)", err)
+        (self.package / "src" / "lib.rt").unlink()
+        for first in ("build", "test"):  # each of them came first once
+            shutil.rmtree(self.package / "target")
+            with self.subTest(first=first), _cwd(self.package):
+                for command in (first, "test", "build", "test"):
+                    code, out, err = run_cargo_rattle(command, "--compiler", str(self.compiler))
+                    self.assertEqual(code, 0, out + err)
+                self.assertTrue((where / "test").is_file())
+                self.assertIn("(target/debug/test.d/harness_bin_test)", err)
+                self.assertIn("test tests::good ... ok", out)
+
+    def test_adding_or_removing_a_library_keeps_the_program_and_harness_apart(self):
+        write(self.package, {"Rattle.json": MANIFEST.replace("tiny", "test"), "src/main.rt": "fn main() {}\n",
+                             "src/test.list": "132 test::tests::good\n"})
+        lib = self.package / "src/lib.rt"
+        for first in (True, False):
+            shutil.rmtree(self.package / "target", ignore_errors=True)
+            with self.subTest(library_first=first), _cwd(self.package):
+                for library in (first, not first):
+                    if library:
+                        lib.write_text("pub fn f() {}\n")
+                    elif lib.exists():
+                        lib.unlink()
+                    for command in ("build", "test"):
+                        code, out, err = run_cargo_rattle(command, "--compiler", str(self.compiler))
+                        self.assertEqual(code, 0, out + err)
+                    self.assertIn("test tests::good ... ok", out)
+
     def test_a_filter_that_leaves_passing_tests_exits_0_and_json_says_that_nothing_was_proved(self):
         code, out, err = self.run_tests("good", "--json")
         self.assertEqual(code, 0, out + err)
@@ -377,6 +422,17 @@ class WithTheRealCompiler(unittest.TestCase):
         if "no run-time checks" not in err:
             self.assertEqual(code, 0, out + err)
             self.assertIn("1 passed", out)
+
+    def test_manifest_path_also_selects_the_doc_tests_after_the_unit_tests(self):
+        named = self.package.parent / "named"
+        write(named, {"Rattle.json": MANIFEST, "src/lib.rt": (
+            "/// ```\n/// assert!(false);\n/// ```\npub fn example() {}\n"
+            "#[test]\nfn unit() {}\n")})
+        with _cwd(self.package):
+            code, out, err = run_cargo_rattle("test", "--compiler", REAL, "--manifest-path", "../named/Rattle.json")
+        self.assertIn("test unit ... ok", out)
+        self.assertIn("example (line 1) ... FAILED", out)
+        self.assertEqual(code, 101, out + err)
 
     def test_a_test_can_start_its_own_program_again(self):
         write(self.package, {"tests/again.rt": """\

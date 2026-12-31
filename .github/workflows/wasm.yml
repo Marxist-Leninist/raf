@@ -61,6 +61,11 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "4"
           CARGO_PROFILE_RELEASE_STRIP: symbols
         run: ./tools/wasm/build.sh --locked
+      - name: The examples of the web page's checker, on the module
+        working-directory: antt
+        env:
+          ANTT_WASM: target/wasm32-wasip1/release/antt.wasm
+        run: node --test tools/wasm/page-examples.test.mjs
       - name: The native antt
         working-directory: antt
         run: cargo build --release -p antt --locked

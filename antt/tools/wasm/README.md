@@ -5,6 +5,7 @@ This builds `antt` for a browser: the same program as on the command line, with 
 | File | What it is |
 |---|---|
 | `build.sh` | Builds the module, with the flags in `../cfg/wasm.toml` |
+| `page-examples.mjs`, `page-examples.json` | Checks the examples of the page's checker on the module: each gets the verdict that the page announces. The texts are a copy, so change them with the page's (`.github/workflows/wasm.yml`) |
 | `fixtures.mjs` | Runs the fixtures on the module and on a native `antt`, and compares status and text |
 | `known-differences.txt` | The fixtures on which the module meets a limit of its own. A fixture that the module accepts and native doesn't can't be excused there |
 | `pr-fixtures.txt` | The fixtures that a pull request runs. The night runs all of them (`.github/workflows/wasm.yml`) |

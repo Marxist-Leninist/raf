@@ -35,11 +35,11 @@ Borrowed from Rust's target tiers: a tier is a promise about what CI checks.
 | Linux ARM64 | A3. First, the target gets a name end to end with the same x86 bytes as before (stage S1), then a processor model that runs beside real `ubuntu-24.04-arm` runners (S2), then stages S3 to S7 | [#31](https://github.com/rattle-foundation/rattle/issues/31) |
 | WebAssembly and WASI | A2. It has a formal specification, no weak memory in a single thread, and it runs on free runners | [#34](https://github.com/rattle-foundation/rattle/issues/34) |
 | Linux RISC-V (RV64GC) | A3 | [#34](https://github.com/rattle-foundation/rattle/issues/34) |
-| macOS on Apple silicon; libraries for iOS and iPadOS | A2 on macOS, A1 for the libraries | [#32](https://github.com/rattle-foundation/rattle/issues/32) |
+| macOS on Apple silicon; libraries for iOS and iPadOS | A2 on macOS, A1 for the libraries | [#787](https://github.com/rattle-foundation/rattle/issues/787), [#34](https://github.com/rattle-foundation/rattle/issues/34) |
 | Windows x86-64 and ARM64 | A2 | [#30](https://github.com/rattle-foundation/rattle/issues/30) |
 | Android (`.so` with JNI) | A2 | [#34](https://github.com/rattle-foundation/rattle/issues/34) |
 | Python and PyTorch: proved Rattle code in wheels and custom operators | A1 | [#43](https://github.com/rattle-foundation/rattle/issues/43) |
-| Browser: JS and DOM calls, a UI library | A1: browser and system calls are trusted | [#38](https://github.com/rattle-foundation/rattle/issues/38) |
+| Browser: JS and DOM calls, a UI library | A1: browser and system calls are trusted | [#35](https://github.com/rattle-foundation/rattle/issues/35) |
 
 macOS, Windows, iOS and Android have no stable system-call ABI, so their models describe library calls (`libSystem`, `ntdll`, `kernel32`). That is why A2 is as far as they go: the machine code is proved, and what those library calls do is assumed.
 
@@ -60,7 +60,7 @@ No free runner has a GPU, so CI runs nothing on a GPU or an AI chip. For StableH
 | PTX | NVIDIA GPUs through NVIDIA's driver. CUDA-compatible, not a CUDA clone | [#41](https://github.com/rattle-foundation/rattle/issues/41) |
 | SPIR-V | Vulkan and OpenCL drivers: AMD, Intel, Arm, mobile. Apple Metal only through a translation layer | [#41](https://github.com/rattle-foundation/rattle/issues/41) |
 | AMD HIP / ROCm | AMD GPUs | [#41](https://github.com/rattle-foundation/rattle/issues/41) |
-| StableHLO | Google TPU and AWS Trainium and Inferentia, through their compilers. The chips' own instruction sets are not public | [#42](https://github.com/rattle-foundation/rattle/issues/42) |
+| StableHLO | Google TPU and AWS Trainium and Inferentia, through their compilers. The chips' own instruction sets are not public | [#41](https://github.com/rattle-foundation/rattle/issues/41) |
 
 All of these are A1 at best: the GPU or accelerator compiler is trusted.
 

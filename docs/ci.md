@@ -19,7 +19,7 @@ When a run fails, its summary page lists each failed step with the one command t
 | plan | which crates, packages and models the change can affect (`tools/ci/plan.py`), from the dependency graph; anything it cannot place selects everything | seconds |
 | 1 | formatting, clippy for the affected crates, repository checks (names, links, Windows paths, secrets, project documents), workflow lint (actionlint, zizmor, `tools/ci/workflow_rules.py`), unit tests of the scripts, the tests of the affected stack crates and of the quick antt crates | about 5 minutes |
 | 2 | only after stage 1 passed, only for the paths concerned: the remaining antt tests in shards of equal measured time, the release build and `antt check lib` (with the proofs in `stack/postgres/src/framing` and `rattle/benchmarks/everyday/spec-checks`, so a change to that crate or that folder selects them too), the planted bugs (`stack/controls.py`) of the stack crates the change reaches, the x86 runner tests | 5 to 15 minutes |
-| 2, Rattle | only once a compiler is pinned (below), only for the Bazel packages and Lean models the change reaches: `rattle-select` asks Bazel which tests and proofs the change reaches, `rattle-tests` runs the tests in shards of even time, `rattle-proofs` the compiler's own proofs after them, `rattle-compiler` builds the compiler from the change when the change is to the compiler, `lean` builds each model whose folder changed | 5 to 120 minutes (estimates) |
+| 2, Rattle | only once a compiler is pinned (below), only for the Bazel packages and Lean models the change reaches: `rattle-select` asks Bazel which tests and proofs the change reaches, `rattle-tests` runs the tests in shards of even time, `rattle-proofs` the compiler's own proofs after them (with a heavy shard and six others or more, `rattle-libraries` proves `library/core` and `library/std` once, and the tests and the `rattle-proofs-rest` shards wait for its disk cache, an artifact of the same run; the heavy shard does not wait), `rattle-compiler` builds the compiler from the change when the change is to the compiler, `lean` builds each model whose folder changed | 5 to 120 minutes (estimates) |
 | `ci-ok` | one of the required checks, the one that sums up `ci.yml`. Green only if every job the plan required succeeded. A required job that was skipped or cancelled fails it | seconds |
 | `description` | the pull request text: `## Soundness` for the trusted base, the model declaration, no key or token in a commit | seconds |
 
@@ -433,6 +433,11 @@ package at a time (below). `platforms.yml`
 a pull request only if it changes their own files. A red lane that counts opens or updates one issue, titled `CI lane red: NAME`,
 with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The Windows lanes of `platforms.yml` are
 experimental and open no issue. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
+
+The job `variants` runs the groups of the library's variants that `rattle/tests/programs/variants.sh` does not run by
+itself, a few to a shard. A new group needs a shard: the repo check `variant-edits` (`tools/ci/variant_edits.py`) says so,
+and also that every `edit` in `rattle/tests/programs/library_variants.sh` still finds its text. It does not run the edits of
+`cells/variants.sh`.
 
 The job `unproved` of the night builds each test program as `rattle build --unproved` does, which no Bazel test does: once with the
 checks at run time and once with `--unchecked` (`rattle/tests/unproved/both_modes.py`). A program that compiles without the checks has to compile

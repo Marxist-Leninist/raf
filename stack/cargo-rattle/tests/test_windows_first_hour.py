@@ -72,7 +72,7 @@ class Said(unittest.TestCase):
 
     def test_a_build_says_where_utf16_comes_from(self):
         build = SimpleNamespace(seen_output=["", "error: src/main.rt isn't UTF-8\n"],
-                                project=SimpleNamespace(folder=None))
+                                project=SimpleNamespace(folder=None, crates={"p": SimpleNamespace(deps=[])}))
         for windows in (True, False):
             said = io.StringIO()
             with mock.patch.object(cargo_rattle, "IS_WINDOWS", windows), \

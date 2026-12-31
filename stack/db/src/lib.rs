@@ -13,8 +13,8 @@
 //!
 //! Owns: the values (`value`), SQL text to a statement (`parse`), running
 //! it on the tables in memory (`engine`), the aggregates and GROUP BY
-//! (`aggregate`), joins and qualified names (`join`), what `ORDER BY` names (`order`), the file's bytes (`file`), and the file on the disk with
-//! its commits (`store`). Never absorbs: a server or a network protocol
+//! (`aggregate`), joins and qualified names (`join`), what `ORDER BY` names (`order`), the file's bytes (`file`), the file on the disk with
+//! its commits (`store`), and what the program `db` writes (`print`). Never absorbs: a server or a network protocol
 //! (the `postgres` crate speaks to one).
 //!
 //! The properties it keeps, tested in `tests.rs`, `aggregate_tests.rs`,
@@ -68,6 +68,7 @@ pub mod file;
 pub mod join;
 pub mod order;
 pub mod parse;
+pub mod print;
 pub mod store;
 pub mod value;
 #[cfg(test)]
@@ -80,6 +81,8 @@ mod crash_tests;
 mod depth_tests;
 #[cfg(test)]
 mod expr_tests;
+#[cfg(test)]
+mod filter_tests;
 #[cfg(test)]
 mod having_tests;
 #[cfg(test)]

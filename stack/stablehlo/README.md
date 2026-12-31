@@ -4,7 +4,7 @@ Zero-dependency StableHLO v1.0 intermediate representation, static shape/type
 verifier, MLIR text emitter, CPU reference evaluator, and order-independent
 floating-point error bounds, following
 [`rfcs/0000-ml-accelerators.md`](../../rfcs/0000-ml-accelerators.md) (tracking:
-[#42](https://github.com/rattle-foundation/rattle/issues/42)).
+[#41](https://github.com/rattle-foundation/rattle/issues/41)).
 
 ## Modules
 

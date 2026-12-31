@@ -316,11 +316,11 @@ $ cargo rattle uninstall NAME
 |---|---|
 | `doc` | Not a command. The [`docs` command](../docs/README.md) writes API pages |
 | Installing a package by name | `cargo rattle install tiny` is refused: `cannot install tiny from the index yet: a package archive holds crates and no build file ...`. Only `--path DIR` works. `--git` and `--registry` are not there |
-| A package that needs another package | A manifest with `requires`, or a `deps` entry that names a crate of another package, is refused by `publish` and by `crates.bzl`, so no such package can be built. Only `std` and the crates of the package itself can be named |
+| A package that needs another package | `cargo rattle build` takes it if `packages` of your `Rattle.json` lists both. `publish` and `crates.bzl` refuse a manifest with `requires`, or a `deps` entry that names a crate of another package, so it can't be published or built with Bazel |
 | An index of our own | This project runs no index. `add NAME`, `search` and `update` read an index that you choose (`--index maraca`, run by others); `publish` and `yank` write for `rattle-foundation/crates-index`, which does not exist yet, and say so. |
-| `audit`, `review`, `owners` | Planned in the RFCs, not commands |
-| Lock file in the build | A build never reads `Rattle.lock.json` |
-| Test of one test | The unit is a Bazel target |
+| `review` | Planned in the RFC for packages, not a command |
+| Lock file in the build | `cargo rattle build` compares with `Rattle.lock.json` only with `--locked`. A build with Bazel never reads it |
+| Test of one test under Bazel | The unit is a Bazel target. In a package, `cargo rattle test NAME` picks the tests by name |
 | `bench` of one call | A sample is one run of a whole program |
 | `proof-status` as a proof | It prints the `proved` mark and the `[proof]` table of `rattle.toml`. It checks nothing |
 | `status` as a proof | It reads the source and `target/prove`, and starts no compiler. A verdict counts only while the SHA-256 of every file that the proof read, of the verdict, of the compiler and of the proof kit is the one that `prove` recorded; file times are never looked at. It lists no function that a macro writes, and it cannot say which functions the tests run, so it never says "tested" |

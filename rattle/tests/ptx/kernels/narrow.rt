@@ -10,6 +10,7 @@ unsafe extern "C" {
     safe fn rattle_gpu_block_index_x() -> u32;
     safe fn rattle_gpu_block_dim_x() -> u32;
     safe fn rattle_gpu_f16_to_f32(bits: u16) -> f32;
+    safe fn rattle_gpu_cvt_f16_to_f32(bits: u16) -> f32;
     safe fn rattle_gpu_f32_to_f16(value: f32) -> u16;
     safe fn rattle_gpu_bf16_to_f32(bits: u16) -> f32;
     safe fn rattle_gpu_f32_to_bf16(value: f32) -> u16;
@@ -61,6 +62,19 @@ macro_rules! narrow {
 
 narrow!(of_f16, rattle_gpu_f16_to_f32, rattle_gpu_f32_to_f16);
 narrow!(of_bf16, rattle_gpu_bf16_to_f32, rattle_gpu_f32_to_bf16);
+
+/// # Safety
+///
+/// Each thread has an input half and two distinct output words.
+#[kernel]
+pub unsafe fn both_f16_conversions(inputs: *const u16, results: *mut u32) {
+    let i = index();
+    unsafe {
+        let bits = *inputs.add(i);
+        *results.add(2 * i) = rattle_gpu_f16_to_f32(bits).to_bits();
+        *results.add(2 * i + 1) = rattle_gpu_cvt_f16_to_f32(bits).to_bits();
+    }
+}
 
 /// Keep these separate from the widened operations so the PTX test can rule out any f32 intermediate.
 macro_rules! native {

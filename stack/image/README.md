@@ -1,6 +1,6 @@
 # image
 
-PNG and JPEG read and written, and pictures made smaller, in plain Rust, for the asset pipeline ([`assets`](../assets/README.md)). Tracking: [#40](https://github.com/rattle-foundation/rattle/issues/40).
+PNG and JPEG read and written, and pictures made smaller, in plain Rust, for the asset pipeline ([`assets`](../assets/README.md)). Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 ```rust
 let (format, picture) = image::decode(&std::fs::read("photo.jpg")?)?;

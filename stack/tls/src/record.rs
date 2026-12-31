@@ -1030,6 +1030,35 @@ mod tests {
     }
 
     #[test]
+    fn a_record_with_two_faults_gets_the_error_of_the_first_check() {
+        const LONG: usize = MAX_PROTECTED_LEN + 1;
+        let record = |kind: u8, length: usize, body: usize| {
+            let mut record = vec![kind, 3, 3, (length >> 8) as u8, length as u8];
+            record.resize(HEADER_LEN + body, 0xAB);
+            record
+        };
+        // With the sequence numbers used up too, the checks before the counter still come first.
+        for used_up in [false, true] {
+            let open = |record: &[u8]| {
+                let mut opener = Opener::new(&secret(1));
+                if used_up {
+                    opener.next = None;
+                }
+                opener.open(record)
+            };
+            assert_eq!(open(&[22, 3, 3]), Err(OpenError::Malformed));
+            assert_eq!(open(&record(22, 9, 8)), Err(OpenError::Malformed));
+            assert_eq!(open(&record(22, LONG, LONG)), Err(OpenError::NotProtected));
+            assert_eq!(open(&record(23, LONG, LONG)), Err(OpenError::RecordOverflow));
+        }
+        let mut sealer = Sealer::new(&secret(1));
+        let refused = sealer.seal(ContentType::Alert, &[], MAX_INNER);
+        assert_eq!(refused, Err(SealError::EmptyContent));
+        sealer.next = None;
+        assert_eq!(sealer.seal(ContentType::Alert, &[1], MAX_INNER), Err(SealError::TooLong));
+    }
+
+    #[test]
     fn the_last_sequence_number_is_used_once_and_never_wraps() {
         for start in [u64::MAX, u64::MAX - 1] {
             let mut sealer = Sealer::starting_at(&secret(1), start);

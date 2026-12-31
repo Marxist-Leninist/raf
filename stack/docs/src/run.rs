@@ -186,3 +186,12 @@ fn write(path: &Path, text: &str) -> io::Result<()> {
     }
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "no free name beside it"))
 }
+
+/// Writes `text` to `out`. A reader that has gone, such as `head` when it has its lines, has what it
+/// wanted: that is no error.
+pub fn print(text: &str, out: &mut impl Write) -> Result<(), String> {
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => Err(format!("can't write to standard output: {error}")),
+        _ => Ok(()),
+    }
+}

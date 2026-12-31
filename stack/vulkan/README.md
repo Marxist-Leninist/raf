@@ -3,7 +3,7 @@
 Zero-dependency SPIR-V 1.0 compute shader emitter and dynamic Vulkan 1.0
 compute launcher (tracking:
 [#41](https://github.com/rattle-foundation/rattle/issues/41),
-[#42](https://github.com/rattle-foundation/rattle/issues/42)).
+[#41](https://github.com/rattle-foundation/rattle/issues/41)).
 
 ## Modules
 

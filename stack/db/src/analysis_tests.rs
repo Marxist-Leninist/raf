@@ -5,8 +5,9 @@
 //! `sum` and `avg` refuse an argument known not to be a number — a negated
 //! or an arithmetic one over TEXT — before any row is read, and a plain
 //! SELECT refuses a column the table does not have in the select list,
-//! WHERE and ORDER BY, on an empty table as on a full one. The properties
-//! named in the docs of `aggregate.rs` and `lib.rs`.
+//! WHERE and ORDER BY, on an empty table as on a full one. So do UPDATE and
+//! DELETE, where no row is changed too. The properties named in the docs of
+//! `aggregate.rs` and `lib.rs`.
 
 use crate::engine::{self, Output, Tables};
 use crate::parse;
@@ -119,4 +120,36 @@ fn a_plain_select_refuses_an_unknown_column_on_an_empty_table() {
         assert!(run(&mut t, sql).unwrap_err().contains("no column nope"), "{sql}");
     }
     assert_eq!(rows(&mut t, "SELECT x FROM e ORDER BY x DESC"), vec![vec![int(2)], vec![int(1)]]);
+}
+
+// ---- UPDATE and DELETE refuse a bad name whatever the rows hold -----------
+
+#[test]
+fn an_update_or_a_delete_refuses_a_bad_name_also_where_it_changes_no_row() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE e (id INTEGER PRIMARY KEY, x INTEGER)").unwrap();
+    let bad = [
+        ("UPDATE e SET x = 1 WHERE nope = 2", "no column nope"),
+        ("UPDATE e SET x = 1 WHERE id = 9 AND nope = 2", "no column nope"),
+        ("UPDATE e SET x = nope WHERE id = 9", "no column nope"),
+        ("UPDATE e SET x = 1, id = 0 - (nope + 1) WHERE id = 9", "no column nope"),
+        ("DELETE FROM e WHERE nope = 1", "no column nope"),
+        ("DELETE FROM e WHERE id = 9 AND nope = 1", "no column nope"),
+        ("UPDATE e SET x = 5, x = 6", "a column is named twice"),
+        ("UPDATE e SET x = 5, id = 2, x = 6 WHERE id = 9", "a column is named twice"),
+    ];
+    // With no row, and with rows of which no condition here takes one.
+    for added in ["", "INSERT INTO e VALUES (1, 10), (2, 20)"] {
+        if !added.is_empty() {
+            run(&mut t, added).unwrap();
+        }
+        let before = t.clone();
+        for (sql, why) in bad {
+            assert_eq!(run(&mut t, sql).unwrap_err(), why, "{sql}");
+        }
+        assert_eq!(t, before);
+    }
+    run(&mut t, "UPDATE e SET x = x + id, id = id + 2 WHERE x > 1").unwrap();
+    run(&mut t, "DELETE FROM e WHERE id = 3 AND x = 11").unwrap();
+    assert_eq!(rows(&mut t, "SELECT id, x FROM e"), vec![vec![int(4), int(22)]]);
 }

@@ -335,6 +335,58 @@ jobs:
           LIMIT: ${{ matrix.limit }}
         run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind proofs --index "$INDEX" --root . --limit-minutes "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"
 
+  # The groups of rattle/tests/programs/library_variants.sh (and of cells) that variants.sh does not run by itself: each breaks
+  # library bodies and requires exactly these functions to be refused. One group builds the library's largest crates once or
+  # twice. After the tests, so that the night keeps to its number of jobs. tools/ci/variant_edits.py holds the shards to the
+  # groups there are. A group took about 20 min and 15 GB on 4 CPUs; a runner is slower, so the limit leaves room.
+  variants:
+    name: the library's variants, shard ${{ matrix.shard }}
+    needs: [changed, compiler, tests]
+    if: ${{ !cancelled() && needs.compiler.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - shard: 1
+            groups: "integers options raw_pointers"
+          - shard: 2
+            groups: "moves defaults waits"
+          - shard: 3
+            groups: "collections strings system"
+          - shard: 4
+            groups: "sending strs slices"
+          - shard: 5
+            groups: "refusals elementary streams"
+          - shard: 6
+            groups: "cells operators iterators"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bazel
+        with:
+          compiler: artifact
+          tools: .
+          root: .
+      - name: Each group by itself, and every group even after one fails
+        working-directory: rattle
+        env:
+          GROUPS_OF_THE_SHARD: ${{ matrix.groups }}
+        run: |
+          failed=0
+          for group in $GROUPS_OF_THE_SHARD; do
+            start=$SECONDS
+            if bazel test --config=small-disk --noshow_progress --curses=no --test_summary=short --test_output=errors \
+                "--test_env=VARIANTS=$group" //tests/programs:variants_test; then result=passed; else result=FAILED; failed=1; fi
+            echo "variant group $group: $result in $((SECONDS - start)) s, $(df -BG --output=avail / | tail -n 1 | tr -d ' ') of disk free" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$failed"
+
   # The tests of AnTT that its landing gate leaves out as too long. The parts and their names are in tools/ci/antt_long.py, which reads
   # what to run from the gate's own lists. After the proofs, so that the night keeps to its number of jobs. The limits are about twice
   # what a part took on such a runner.
@@ -471,7 +523,7 @@ jobs:
   # One issue for the night: opened when it is red, commented while it stays red, closed when it is green again.
   report:
     name: tell people when the night is red
-    needs: [changed, compiler, unproved, kit, prove-kit, select, tests, antt-long, proofs, stack-plan, stack-controls, lean]
+    needs: [changed, variants, compiler, unproved, kit, prove-kit, select, tests, antt-long, proofs, stack-plan, stack-controls, lean]
     if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changed.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

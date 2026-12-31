@@ -1,6 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """compare_remote.py: the two sides of one run, target by target."""
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -31,6 +32,14 @@ class Compare(unittest.TestCase):
         self.assertTrue(any("differ: //a:t_test BuildBuddy PASSED, GitHub FAILED" in p for p in problems))
         self.assertTrue(any("only on BuildBuddy: //c:only_test" in p for p in problems))
         self.assertTrue(any("only on GitHub: //d:other_test" in p for p in problems))
+
+    def test_every_job_of_ci_that_runs_a_shard_is_read(self):
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        jobs = [job for job in re.split(r"(?m)^(?=  [\w-]+:$)", text) if 'bazel_select.py" run ' in job]
+        names = [re.search(r"(?m)^    name: (.*)$", job)[1] for job in jobs]
+        self.assertGreater(len(names), 2)
+        for name in names:
+            self.assertTrue(name.startswith(C.GITHUB), name)
 
     def test_lines_of_other_jobs_are_not_read(self):
         sides = C.read(lines("Lean model x\tstep\t2026Z //a:t_test   PASSED in 1s", R + "//a:t_test   PASSED in 1s"))

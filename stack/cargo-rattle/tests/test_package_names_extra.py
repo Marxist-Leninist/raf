@@ -19,6 +19,7 @@ The compiler is the stand-in of test_build.py. Run: python3 -m unittest discover
 """
 
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -65,6 +66,36 @@ class Form(unittest.TestCase):
         for name in ("std", "core", "alloc", "con", "nul", "aux", "com1", "lpt9"):
             with self.subTest(name=name):
                 self.assertIsNotNone(cargo_rattle.package_name_problem(name))
+
+    def test_a_keyword_is_refused_and_a_word_that_only_looks_like_one_is_not(self):
+        with tempfile.TemporaryDirectory() as tmp, _cwd(Path(tmp)):
+            for name in ("match", "type", "try", "ghost", "yield"):
+                with self.subTest(name=name):
+                    code, _, err = run_cargo_rattle("new", name)
+                    self.assertEqual(code, 1, err)
+                    self.assertIn("`%s` is a keyword of Rattle" % name, err)
+                    self.assertFalse(Path(name).exists())
+            Path("loop").mkdir()
+            code, _, err = run_cargo_rattle("init", "loop")
+            self.assertEqual(code, 1, err)
+            self.assertIn("name it with --name", err)
+            self.assertEqual(run_cargo_rattle("init", "loop", "--name", "looping")[0], 0)
+            for name in ("union", "auto", "matches", "type-names"):
+                self.assertEqual(run_cargo_rattle("new", name)[0], 0, name)
+
+    def test_the_keywords_are_those_of_the_compiler(self):
+        source = Path(__file__).resolve().parents[3] / "rattle/compiler/syntax/src/keyword.rt"
+        text = re.sub(r'/\*.*?\*/|\br(#+)".*?"\1', "", source.read_text(encoding="utf-8"), flags=re.S)  # a copy there is none
+        tables = re.findall(r"^const KEYWORDS: \[\(&str, TokenKind\); (\d+)\] = \[\n(.*?)^\];", text, re.M | re.S)
+        self.assertEqual(len(tables), 1, "one table of keywords, and in the form that this test reads")
+        size, table = tables[0]
+        words = re.findall(r'^ *\("(\w+)", TokenKind::\w+\),$', table, re.M)  # an entry in a comment is none
+        self.assertEqual(len(words), int(size), "an entry that this test can't read")
+        words = set(words) - {"_", "Self"}  # no package name has a capital, or `_` first
+        for word in sorted(words):
+            with self.subTest(word=word):
+                self.assertIsNotNone(cargo_rattle.package_name_problem(word))
+        self.assertLessEqual(cargo_rattle._KEYWORDS, words)
 
     def test_the_crate_of_a_name_has_underscores(self):
         self.assertEqual(cargo_rattle.crate_name_for("tokio-util"), "tokio_util")

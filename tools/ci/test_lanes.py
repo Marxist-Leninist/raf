@@ -204,6 +204,16 @@ class Workflows(unittest.TestCase):
         report = text[text.index("\n  report:\n"):]
         self.assertIn(" unproved,", report[:report.index("steps:")])
 
+    def test_a_red_variant_group_makes_the_night_red(self):
+        text = self.nightly()
+        job = text[text.index("\n  variants:\n"):text.index("\n  antt-long:\n")]
+        self.assertIn('"--test_env=VARIANTS=$group" //tests/programs:variants_test; then', job)
+        self.assertIn("result=FAILED; failed=1; fi", job)
+        self.assertIn('          exit "$failed"\n', job)
+        self.assertNotIn("continue-on-error", job)
+        report = text[text.index("\n  report:\n"):]
+        self.assertIn(" variants,", report[:report.index("steps:")])
+
     def test_the_night_looks_for_a_pull_request_first_and_runs_at_most_eight_tests_and_proofs_at_once(self):
         text = self.nightly()
         self.assertIn("tools/ci/lanes.py busy", text)

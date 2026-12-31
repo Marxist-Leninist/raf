@@ -1,6 +1,6 @@
 # azure-blob
 
-A client for Azure Blob Storage on [`crypto`](../crypto/README.md) and [`client`](../client/README.md). Tracking: [#37](https://github.com/rattle-foundation/rattle/issues/37).
+A client for Azure Blob Storage on [`crypto`](../crypto/README.md) and [`client`](../client/README.md). Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 ```rust
 use azure_blob::{Config, Key, Store};

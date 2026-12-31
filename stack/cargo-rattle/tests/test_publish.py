@@ -213,6 +213,8 @@ class PublishGood(Case):
                          extra=',"license":"Apache-2.0"')])
         self.assertIn("packages/pa/parser.json (a new file)", out)
         self.assertIn("Nothing was sent.", out)
+        self.assertIn("If %s is an index of your own, add them there yourself." % self.index, out)
+        self.assertIn("fork rattle-foundation/crates-index", out)  # the folder can be a checkout of it
         self.assertEqual(self.snapshot(self.index), before)  # the index folder is only read
         self.assertEqual(self.gh.calls, [])  # `--owner` was given: gh was not asked
         self.assertEqual(self.fetched, [])  # nothing was downloaded

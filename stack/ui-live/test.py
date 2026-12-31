@@ -10,7 +10,8 @@ import tempfile
 import threading
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "ui-web"))
+sys.path[:0] = [str(HERE.parent / "ui-web"), str(HERE.parent)]
+from chrome import stop  # noqa: E402
 from test import browser  # noqa: E402
 
 # (folder, crate name), each built on the ones before it.
@@ -117,8 +118,7 @@ def run(directory):
         except queue.Empty:
             result = "no result within 60 seconds"
         finally:
-            chrome.kill()
-            chrome.wait()
+            stop(chrome)
             process.kill()
     if result != "passed":
         raise SystemExit(result)
