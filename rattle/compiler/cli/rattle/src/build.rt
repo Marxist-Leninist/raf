@@ -49,6 +49,9 @@ pub fn build(
     most_threads: usize,
 ) -> Result<(), String> {
     let listed = crates::parse(&arguments.inputs, arguments)?;
+    if let Some(verdict_path) = arguments.verdict {
+        let _ = disk::read_windows_verdict(verdict_path, arguments.crate_name)?;
+    }
     if arguments.is_incremental {
         return incremental::run(arguments, &listed, pool);
     }
@@ -250,7 +253,17 @@ fn note_unproved(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Result<(), 
         }
     }
     if arguments.is_windows {
-        disk::note("this build checks no proof, and nothing models Windows, so nothing about this program is proved")?;
+        if let Some(verdict_path) = arguments.verdict {
+            let text = disk::read_windows_verdict(verdict_path, arguments.crate_name)?;
+            let sidecar = disk::verdict_beside(arguments.output);
+            let combined = disk::format_windows_exe_verdict(arguments.output, &text);
+            disk::write(&sidecar, combined.as_bytes())?;
+            disk::note(&format!(
+                "linked with x86_64-windows MIR verdict `{verdict_path}` (sidecar `{sidecar}`); PE layout (WinLoad.MappedImage), Win64 ABI bridge (WinCall.AbiBridge), and pe/mapped_image headers are machine-checked; whole-program backend/windows simulation remains open (#30)"
+            ))?;
+        } else {
+            disk::note("this build checks no proof, so no theorem covers it (pass `--verdict FILE` after `rattle verdict --target x86_64-windows` to link with a checked Windows MIR verdict)")?;
+        }
     } else {
         disk::note("this build checks no proof, so no theorem covers it")?;
     }
