@@ -1,0 +1,54 @@
+{
+  "mutants_tested": 8,
+  "mutants_rejected": 8,
+  "cases": {
+    "mutant1_allow_sleep_action_2": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Returning action=2 (sleep/suspend) violates display_only_bound (result <= 1)!",
+      "diagnostic": "error: `model-decide_display_action_safe_v2` has goals that its tactic doesn't prove"
+    },
+    "mutant2_drop_prior_off_gate": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Dropping prior_off check allows blanking an already-on display (violates prior_off_required)!",
+      "diagnostic": "error: `model-decide_display_action_safe_v2` has goals that its tactic doesn't prove"
+    },
+    "mutant3_drop_non_motion_override": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Dropping keyboard/click/scroll override violates non_motion_forces_keep_on!",
+      "diagnostic": "error: `model-decide_display_action_safe_v2` has goals that its tactic doesn't prove"
+    },
+    "mutant4_drop_overflow_failsafe": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Dropping >256 event overflow fail-safe violates overflow_forces_keep_on!",
+      "diagnostic": "error: `model-decide_display_action_safe_v2` has goals that its tactic doesn't prove"
+    },
+    "mutant5_drop_cooldown_gate": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Dropping 1500ms reblank cooldown violates cooldown_required!",
+      "diagnostic": "error: `model-decide_display_action_safe_v2` has goals that its tactic doesn't prove"
+    },
+    "mutant6_start_window_when_already_on": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Opening wake window when was_off==false violates already_on_never_starts in step_dpms_monitor_state!",
+      "diagnostic": "error: `model-step_dpms_monitor_state` has goals that its tactic doesn't prove"
+    },
+    "mutant7_wrong_dpms_level_suspend": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Changing DPMS level 3 (Off) to 2 (Suspend) violates exact_dpms_force_off_pkt!",
+      "diagnostic": "error: `x11_proto-encode_dpms_force_off` has goals that its tactic doesn't prove"
+    },
+    "mutant8_wrong_dpms_minor_opcode": {
+      "rejected": true,
+      "exit_code": 101,
+      "why": "Changing minor opcode 6 (DPMSForceLevel) to 5 (DPMSDisable) violates exact_dpms_force_off_pkt!",
+      "diagnostic": "error: `x11_proto-encode_dpms_force_off` has goals that its tactic doesn't prove"
+    }
+  }
+}

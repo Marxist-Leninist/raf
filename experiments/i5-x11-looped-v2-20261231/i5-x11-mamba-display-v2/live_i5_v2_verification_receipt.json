@@ -1,0 +1,29 @@
+{
+  "timestamp_utc": "2026-12-31T23:18Z",
+  "node_id": "home-5c6180db46842fc59dcfd357",
+  "cpu_model": "Intel(R) Core(TM) i5-3330 CPU @ 3.00GHz",
+  "binary_path": "/opt/sg-rattle-i5-x11-display-v2/i5_x11_mamba_display_v2",
+  "size_bytes": 508680,
+  "sha256": "c227bb0a4a5ed58f83dfb093452a5a18745fc316976b5b93c376fa3f3c820b14",
+  "isa_audit": {
+    "total_disassembled_insns": 89718,
+    "sigill_or_lzcnt_count": 0,
+    "crate_tzcnt_count": 0
+  },
+  "rattle_prove": {
+    "status": "Proved",
+    "steps": 5,
+    "elapsed_s": 71.7,
+    "mutants_rejected": "8/8"
+  },
+  "self_test_v2": "self_test_v2 ok: K=3 sens_q8=128 jitter24=(1,6333) prior_off_guard=ok overflow_guard=ok scroll_guard=ok parity=64/64",
+  "benchmark_v2_i5_3330": "benchmark_v2 ok: K=3 iters=1000 total_us=97610 us_per_infer=97 checksum=463308",
+  "benchmark_v2_geth_proved_v3": "benchmark_v2 ok: K=3 iters=1000 total_us=201413 us_per_infer=201 checksum=463308",
+  "benchmark_v2_geth_v2_musl": "benchmark_v2 ok: K=3 iters=1000 total_us=117275 us_per_infer=117 checksum=463308",
+  "x11_probe_v2": "x11_probe_v2 ok: socket=/tmp/.X11-unix/X0 root=0x3b6 dpms_opcode=147 xi_opcode=131 dpms_enabled=true dpms_level=3 K=3 sens_q8=128",
+  "verify_dpms_off_v2": "verify_dpms_off_v2 ok: dpms_opcode=147 xi_opcode=131 level_before=3 level_after=3 enabled=true packet_only=DPMSForceLevel(3)",
+  "untouched_services": [
+    "sg-counts13b-rattle/server.py (PID 599)",
+    "dot-i5-display-v2 /usr/local/bin/sg-display-bump-guard (PID 1215376)"
+  ]
+}
