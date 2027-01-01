@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Pure-Rattle SM 7.5 (Turing RTX 2060 / GTX 1660S / T4) FP32 recurrent loop-gate
@@ -24,6 +24,10 @@ unsafe extern "C" {
     safe fn rattle_gpu_div_rn_f32(a: f32, b: f32) -> f32;
     safe fn rattle_gpu_loop_gate_f32(z: f32, g_min: f32, g_max: f32) -> f32;
     safe fn rattle_gpu_loop_barrier_grad_f32(z: f32, lambda_b: f32) -> f32;
+    safe fn rattle_gpu_softplus_approx_f32(x: f32) -> f32;
+    safe fn rattle_gpu_silu_approx_f32(x: f32) -> f32;
+    safe fn rattle_gpu_elr_beta_f32(gate_logit: f32, state_alpha: f32, beta_min: f32, beta_max: f32) -> f32;
+    safe fn rattle_gpu_loop_residual_f32(h_prev: f32, h_new: f32, z_logit: f32, g_min: f32, g_max: f32) -> f32;
 }
 
 #[inline]
@@ -233,3 +237,68 @@ pub unsafe fn seq_mean_hinge_weights_f32(
         }
     }
 }
+
+/// Turing `sm_75` pure-FP32 Dory 2.0 ELR Eq. 2 update with `rattle_gpu_elr_beta_f32` (no BF16).
+///
+/// # Safety
+///
+/// `st`, `cu`, and `out` each hold at least `n` `f32` elements; `0 < beta_min <= beta_max < 1`.
+#[kernel]
+pub unsafe fn elr_adaptive_delta_guarded_f32(
+    st: *const f32,
+    cu: *const f32,
+    out: *mut f32,
+    gate_logit: f32,
+    state_alpha: f32,
+    exit_gate: f32,
+    beta_min: f32,
+    beta_max: f32,
+    is_first: u32,
+    n: u32,
+) {
+    let i = index();
+    if i < n as usize {
+        let beta = rattle_gpu_elr_beta_f32(gate_logit, state_alpha, beta_min, beta_max);
+        let eg = rattle_gpu_clamp_f32(exit_gate, 0.0f32, 1.0f32);
+        let coeff = if is_first != 0 { eg * (beta - 1.0f32) } else { eg * beta };
+        unsafe {
+            let sv = *st.add(i);
+            let cv = *cu.add(i);
+            let base = if is_first != 0 { cv } else { sv };
+            *out.add(i) = rattle_gpu_fma_rn_f32(coeff, cv - sv, base);
+        }
+    }
+}
+
+/// Turing `sm_75` pure-FP32 Loop Connections (arXiv:2612.48093v1) prior-residual subtraction +
+/// smooth affine-sigmoid loop gate via `rattle_gpu_loop_residual_f32` (no BF16).
+///
+/// # Safety
+///
+/// `h_cur`, `h_new`, `h_prev_loop`, and `out` each hold at least `n` `f32` elements.
+#[kernel]
+pub unsafe fn loop_conn_residual_f32(
+    h_cur: *const f32,
+    h_new: *const f32,
+    h_prev_loop: *const f32,
+    out: *mut f32,
+    z_logit: f32,
+    g_min: f32,
+    g_max: f32,
+    alpha_sub: f32,
+    n: u32,
+) {
+    let i = index();
+    if i < n as usize {
+        let a = rattle_gpu_clamp_f32(alpha_sub, 0.0f32, 1.0f32);
+        let neg_a = 0.0f32 - a;
+        unsafe {
+            let cv = *h_cur.add(i);
+            let nv = *h_new.add(i);
+            let pv = *h_prev_loop.add(i);
+            let target = rattle_gpu_fma_rn_f32(neg_a, pv, nv);
+            *out.add(i) = rattle_gpu_loop_residual_f32(cv, target, z_logit, g_min, g_max);
+        }
+    }
+}
+

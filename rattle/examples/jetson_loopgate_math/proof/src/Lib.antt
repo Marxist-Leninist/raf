@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Formal zero-axiom mathematical theory of recurrent looped-transformer loop gates and
@@ -6,7 +6,7 @@
 -- `rattle_gpu_loop_barrier_grad_f32`, `seq_mean_hinge_weights_f32`,
 -- `loop_gate_adamw_projected_f32`, and `depth_budget_rescale_f32`).
 --
--- Proves six foundational properties over exact scaled natural arithmetic (1000 = 1.0):
+-- Proves eight foundational properties over exact scaled natural arithmetic (1000 = 1.0):
 --   1. Smooth affine-sigmoid gate interiority, NaN->floor sanitization, and non-vanishing
 --      interior derivative (dg/dz > 0 everywhere on 0 < s < 1000; no hard-clamp dead zone).
 --   2. Singularity-free logit-space log-barrier anti-collapse equilibrium theorem:
@@ -20,6 +20,10 @@
 --   5. Cumulative depth-budget spectral stability: rescaling guarantees sum g'_j <= B_max
 --      for ALL nonnegative gate vectors while leaving within-budget gates unchanged.
 --   6. Forever-training adaptive gate-LR governor bounds.
+--   7. Dory 2.0 Elastic Latent Recurrence (ELR Eq. 2) boundedness & non-collapse
+--      (`rattle_gpu_elr_beta_f32` and `elr_adaptive_delta_guarded_bf16x2`).
+--   8. Loop Connections (arXiv:2612.48093v1) prior-residual subtraction norm stability
+--      (`rattle_gpu_loop_residual_f32` and `loop_conn_residual_bf16x2`).
 --
 -- Zero axioms, zero holes, zero warnings.
 
@@ -332,3 +336,137 @@ pub governed_lr_nonzero : (baseLr multPct lrMin lrMax : ℕ) →
     0 < lrMin → lrMin ≤ lrMax → 0 < governedGateLr baseLr multPct lrMin lrMax
 unfolding GovComputes
 governed_lr_nonzero baseLr multPct lrMin lrMax hpos hord = grind
+
+-- ============================================================================
+-- 7. Dory 2.0 Elastic Latent Recurrence (ELR Eq. 2) Boundedness & Non-Collapse
+-- ============================================================================
+-- Exact scaled natural arithmetic (1000 = 1.0) matching `rattle_gpu_elr_beta_f32`
+-- and `elr_adaptive_delta_guarded_bf16x2`:
+--   beta_raw = (s * softplusScaled) / 1000
+--   beta     = clamp(beta_raw, betaMin, betaMax) with NaN -> betaMin
+--   effStep  = (beta * exitGate) / 1000
+
+pub elrBetaRaw : ℕ → ℕ → ℕ
+elrBetaRaw s sp = (s * sp) / 1000
+
+pub elrBetaGuarded : Bool → ℕ → ℕ → ℕ → ℕ → ℕ
+elrBetaGuarded isNan s sp betaMin betaMax =
+  cond isNan betaMin (clampNat (elrBetaRaw s sp) betaMin betaMax)
+
+pub elrEffStep : Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+elrEffStep isNan s sp betaMin betaMax eg =
+  (elrBetaGuarded isNan s sp betaMin betaMax * eg) / 1000
+
+pub unfolding ElrComputes = (clampNat, elrBetaRaw, elrBetaGuarded, elrEffStep)
+
+pub elr_beta_ge_floor : (isNan : Bool) (s sp betaMin betaMax : ℕ) →
+    betaMin ≤ betaMax →
+    betaMin ≤ elrBetaGuarded isNan s sp betaMin betaMax
+unfolding ElrComputes
+elr_beta_ge_floor isNan s sp betaMin betaMax hord = grind
+
+pub elr_beta_le_ceil : (isNan : Bool) (s sp betaMin betaMax : ℕ) →
+    betaMin ≤ betaMax →
+    elrBetaGuarded isNan s sp betaMin betaMax ≤ betaMax
+unfolding ElrComputes
+elr_beta_le_ceil isNan s sp betaMin betaMax hord = grind
+
+pub elr_beta_nonzero_floor : (isNan : Bool) (s sp betaMin betaMax : ℕ) →
+    0 < betaMin → betaMin ≤ betaMax →
+    0 < elrBetaGuarded isNan s sp betaMin betaMax
+unfolding ElrComputes
+elr_beta_nonzero_floor isNan s sp betaMin betaMax hpos hord = grind
+
+pub elr_beta_nan_to_floor : (s sp betaMin betaMax : ℕ) →
+    elrBetaGuarded true s sp betaMin betaMax ≡ betaMin
+unfolding ElrComputes
+elr_beta_nan_to_floor s sp betaMin betaMax = refl
+
+pub elr_beta_strict_contraction : (isNan : Bool) (s sp betaMin betaMax : ℕ) →
+    betaMin ≤ betaMax → betaMax < 1000 →
+    0 < 1000 - elrBetaGuarded isNan s sp betaMin betaMax
+unfolding ElrComputes
+elr_beta_strict_contraction isNan s sp betaMin betaMax hord hlt = grind
+
+pub elr_eff_step_le_beta_max : (isNan : Bool) (s sp betaMin betaMax eg : ℕ) →
+    betaMin ≤ betaMax → eg ≤ 1000 →
+    elrEffStep isNan s sp betaMin betaMax eg ≤ betaMax
+unfolding ElrComputes
+elr_eff_step_le_beta_max isNan s sp betaMin betaMax eg hord heg =
+  let b = elrBetaGuarded isNan s sp betaMin betaMax in
+  let hb : b ≤ betaMax = elr_beta_le_ceil isNan s sp betaMin betaMax hord in
+  let h1 : b * eg ≤ b * 1000 = mul-le-mul_left b heg in
+  let h2 : b * 1000 ≤ betaMax * 1000 = grind in
+  let h3 : b * eg ≤ betaMax * 1000 = le_trans h1 h2 in
+  let h4 : betaMax * 1000 ≡ 1000 * betaMax = mul_comm betaMax 1000 in
+  let h5 : b * eg ≤ 1000 * betaMax = grind in
+  div-le_of_le-mul 1000 h5
+
+pub elr_eff_step_strict_lt_one : (isNan : Bool) (s sp betaMin betaMax eg : ℕ) →
+    betaMin ≤ betaMax → betaMax < 1000 → eg ≤ 1000 →
+    elrEffStep isNan s sp betaMin betaMax eg < 1000
+unfolding ElrComputes
+elr_eff_step_strict_lt_one isNan s sp betaMin betaMax eg hord hlt heg =
+  le_lt_trans (elr_eff_step_le_beta_max isNan s sp betaMin betaMax eg hord heg) hlt
+
+pub elr_dory2_concrete_step : elrEffStep false 500 800 60 850 1000 ≡ 400
+unfolding ElrComputes
+elr_dory2_concrete_step = refl
+
+-- ============================================================================
+-- 8. Loop Connections (arXiv:2612.48093v1) Prior-Residual Subtraction Stability
+-- ============================================================================
+-- Models `h_k = (1 - g) * h_{k-1} + g * (f(h_{k-1}) - alphaSub * h_{k-2})` with
+-- clamped `alphaSub <= 1000` and guarded gate `g = gateGuarded isNan s gMin gMax`.
+-- Triangle-inequality norm multiplier in permille (`1000 = 1.0`):
+--   loopConnNormMult g alphaSub = (1000 - g) + (g * (1000 + alphaSub)) / 1000.
+
+pub clampAlphaSub : ℕ → ℕ
+clampAlphaSub a = clampNat a 0 1000
+
+pub loopConnNormMult : ℕ → ℕ → ℕ
+loopConnNormMult g alphaSub =
+  (1000 - g) + (g * (1000 + clampAlphaSub alphaSub)) / 1000
+
+pub unfolding LoopConnComputes = (clampNat, clampAlphaSub, loopConnNormMult)
+
+pub loop_conn_alpha_bounded : (a : ℕ) → clampAlphaSub a ≤ 1000
+unfolding LoopConnComputes
+loop_conn_alpha_bounded a = grind
+
+pub loop_conn_zero_alpha_nonexpansive : (g : ℕ) →
+    g ≤ 1000 → loopConnNormMult g 0 ≤ 1000
+unfolding LoopConnComputes
+loop_conn_zero_alpha_nonexpansive g hg =
+  let hmul : g * 1000 ≡ 1000 * g = mul_comm g 1000 in
+  let hle : g * 1000 ≤ 1000 * g = grind in
+  let hdiv : (g * 1000) / 1000 ≤ g = div-le_of_le-mul 1000 hle in
+  grind
+
+pub loop_conn_norm_bounded_by_gmax : (isNan : Bool) (s gMin gMax alphaSub : ℕ) →
+    gMin ≤ gMax → gMax < 1000 →
+    loopConnNormMult (gateGuarded isNan s gMin gMax) alphaSub ≤ 1000 + gMax
+unfolding LoopConnComputes
+loop_conn_norm_bounded_by_gmax isNan s gMin gMax alphaSub hord hlt =
+  let g = gateGuarded isNan s gMin gMax in
+  let hg : g ≤ gMax = gate_guarded_le_ceil isNan s gMin gMax hord in
+  let ha : clampAlphaSub alphaSub ≤ 1000 = loop_conn_alpha_bounded alphaSub in
+  let hsum : 1000 + clampAlphaSub alphaSub ≤ 2000 = grind in
+  let h1 : g * (1000 + clampAlphaSub alphaSub) ≤ g * 2000 = mul-le-mul_left g hsum in
+  let h2 : g * 2000 ≤ 1000 * (2 * g) = grind in
+  let h3 : g * (1000 + clampAlphaSub alphaSub) ≤ 1000 * (2 * g) = le_trans h1 h2 in
+  let hdiv : (g * (1000 + clampAlphaSub alphaSub)) / 1000 ≤ 2 * g = div-le_of_le-mul 1000 h3 in
+  grind
+
+pub loop_conn_strict_lt_2x : (isNan : Bool) (s gMin gMax alphaSub : ℕ) →
+    gMin ≤ gMax → gMax < 1000 →
+    loopConnNormMult (gateGuarded isNan s gMin gMax) alphaSub < 2000
+unfolding LoopConnComputes
+loop_conn_strict_lt_2x isNan s gMin gMax alphaSub hord hlt =
+  let hlt2 : 1000 + gMax < 2000 = grind in
+  le_lt_trans (loop_conn_norm_bounded_by_gmax isNan s gMin gMax alphaSub hord hlt) hlt2
+
+pub loop_conn_concrete_orin : loopConnNormMult 355 250 ≡ 1088
+unfolding LoopConnComputes
+loop_conn_concrete_orin = refl
+

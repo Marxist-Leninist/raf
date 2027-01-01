@@ -1,0 +1,39 @@
+{
+  "schema": "rattle-pyext-proved-receipt-v1",
+  "verified_utc": "2027-01-01T22:37:58Z",
+  "compiler_kit": "rattle-foundation/rattle v0.1.0-preview.4 (x86_64-linux)",
+  "target": "x86_64-linux",
+  "proved": true,
+  "proof_level": "A1-proved-mir-total",
+  "axioms": [],
+  "exported_functions": [
+    "gate_affine_permille",
+    "gate_deriv_permille",
+    "check_anti_collapse_eq",
+    "barrier_grad_abs_permille",
+    "project_momentum_dir",
+    "depth_budget_rescale_into",
+    "seq_mean_hinge_mask_into",
+    "elr_loop_conn_admit"
+  ],
+  "source_sha256": {
+    "src/lib.rt": "d0214bc5021388fb6848f03b72a82e87e3969d66bfdc3dc9445be21e61733ad8",
+    "proofs/Lib.antt": "24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f",
+    "proofs/Invariants.antt": "828906bc87399382fc4e9cc04250b455be7536ee9fe571bf99df96cae77b2967",
+    "Rattle.json": "5d4c492c50bb72a90822db24bdfba90b2c9e52e7f714a414b11d3535ac09c564",
+    "stack/cargo-rattle/pyext.py": "209d7ff673848e7ea01aa7d1a7412e53073af336bc68c00d550b829d09e28a45"
+  },
+  "wheel_built": {
+    "filename": "python_proved_loopgate-0.1.0-cp311-abi3-linux_x86_64.whl",
+    "bytes": 47470,
+    "sha256": "4028012f7b6131aa21c075f3a2e3487d99749bae052445933dbcdd13263eafee",
+    "library_sha256": "fe73fac317f4ed632ea785d121247aff9d0a8a8882f176e181e46dd22bf6ec04"
+  },
+  "verification": {
+    "prove_no_cache_rc": 0,
+    "mutants_rejected": 6,
+    "mutants_total": 6,
+    "require_proved_rejected_unsafe": true,
+    "wheel_record_pip_numpy_pytorch_fenv_alias_test": "PASS"
+  }
+}

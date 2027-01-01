@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # Compiles the kernels of kernels/, device/, programs/ and driver/ to PTX with `emit_ptx` (the last argument), and
@@ -261,6 +261,8 @@ for target in sm_75 sm_80 sm_87 sm_90; do
     "$emit_ptx" --target "$target" --crate-name loopgate_sm75 --output loopgate_probe.ptx loopgate_sm75.bodies core.bodies
     grep -Fxq ".target $target" loopgate_probe.ptx
     grep -Fq 'tanh.approx.f32 ' loopgate_probe.ptx
+    grep -Fq 'ex2.approx.f32 ' loopgate_probe.ptx
+    grep -Fq 'lg2.approx.f32 ' loopgate_probe.ptx
 done
 cp kernels.ptx loopgate_probe.ptx
 if "$emit_ptx" --target sm_70 --crate-name loopgate_sm75 --output loopgate_probe.ptx loopgate_sm75.bodies core.bodies 2>loopgate_sm70.err; then
@@ -270,7 +272,7 @@ fi
 grep -Fq 'tanh.approx.f32 requires sm_75 or newer' loopgate_sm70.err
 [[ ! -e loopgate_probe.ptx ]]
 
-for bad in bad_loop_gate bad_tanh; do
+for bad in bad_loop_gate bad_tanh bad_elr_beta; do
     "$rattle" bodies "${options[@]}" --crate-name "$bad" --output "${bad}.bodies" "$here/refused/${bad}.rt"
     if "$emit_ptx" --target sm_87 --crate-name "$bad" --output "${bad}.ptx" "${bad}.bodies" core.bodies 2>"${bad}.err"; then
         echo "$bad signature accepted"

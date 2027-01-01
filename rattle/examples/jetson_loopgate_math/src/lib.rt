@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Pure-Rattle SM 8.7 (NVIDIA Jetson AGX Orin) recurrent loop-gate mathematics and
@@ -31,6 +31,10 @@ unsafe extern "C" {
     safe fn rattle_gpu_div_rn_f32(a: f32, b: f32) -> f32;
     safe fn rattle_gpu_loop_gate_f32(z: f32, g_min: f32, g_max: f32) -> f32;
     safe fn rattle_gpu_loop_barrier_grad_f32(z: f32, lambda_b: f32) -> f32;
+    safe fn rattle_gpu_softplus_approx_f32(x: f32) -> f32;
+    safe fn rattle_gpu_silu_approx_f32(x: f32) -> f32;
+    safe fn rattle_gpu_elr_beta_f32(gate_logit: f32, state_alpha: f32, beta_min: f32, beta_max: f32) -> f32;
+    safe fn rattle_gpu_loop_residual_f32(h_prev: f32, h_new: f32, z_logit: f32, g_min: f32, g_max: f32) -> f32;
     safe fn rattle_gpu_f32_from_bits(bits: u32) -> f32;
     safe fn rattle_gpu_f32_to_bf16(value: f32) -> u16;
     safe fn rattle_gpu_pack_bf16x2_f32(low: f32, high: f32) -> u32;
@@ -351,3 +355,99 @@ pub unsafe fn loop_residual_affine_bf16x2(
         }
     }
 }
+
+/// Dory 2.0 Elastic Latent Recurrence (ELR Eq. 2) fused `bf16x2` update using compiler-lowered
+/// NaN-sanitizing adaptive beta (`rattle_gpu_elr_beta_f32`):
+///   `beta = clamp(sigmoid(gate_logit) * softplus(state_alpha), beta_min, beta_max)` (NaN -> `beta_min`)
+///   `eg   = clamp(exit_gate, 0.0, 1.0)` (NaN -> `0.0`)
+///   `delta = cu - st`
+///   `out = cu + eg * (beta - 1) * delta`  if `is_first != 0`
+///   `out = st + eg * beta * delta`        otherwise.
+///
+/// # Safety
+///
+/// `st`, `cu`, and `out` each hold at least `pairs` aligned `u32` words (`2 * pairs` BF16 elements);
+/// `0 < beta_min <= beta_max < 1`.
+#[kernel]
+pub unsafe fn elr_adaptive_delta_guarded_bf16x2(
+    st: *const u32,
+    cu: *const u32,
+    out: *mut u32,
+    gate_logit: f32,
+    state_alpha: f32,
+    exit_gate: f32,
+    beta_min: f32,
+    beta_max: f32,
+    is_first: u32,
+    pairs: u32,
+) {
+    let i = index();
+    if i < pairs as usize {
+        let beta = rattle_gpu_elr_beta_f32(gate_logit, state_alpha, beta_min, beta_max);
+        let eg = rattle_gpu_clamp_f32(exit_gate, 0.0f32, 1.0f32);
+        let coeff = if is_first != 0 { eg * (beta - 1.0f32) } else { eg * beta };
+        unsafe {
+            let w_st = *st.add(i);
+            let w_cu = *cu.add(i);
+            let s0 = unpack_bf16x2_lo(w_st);
+            let s1 = unpack_bf16x2_hi(w_st);
+            let c0 = unpack_bf16x2_lo(w_cu);
+            let c1 = unpack_bf16x2_hi(w_cu);
+            let d0 = c0 - s0;
+            let d1 = c1 - s1;
+            let b0 = if is_first != 0 { c0 } else { s0 };
+            let b1 = if is_first != 0 { c1 } else { s1 };
+            let o0 = rattle_gpu_fma_rn_f32(coeff, d0, b0);
+            let o1 = rattle_gpu_fma_rn_f32(coeff, d1, b1);
+            *out.add(i) = rattle_gpu_pack_bf16x2_f32(o0, o1);
+        }
+    }
+}
+
+/// Loop Connections (arXiv:2612.48093v1) fused `bf16x2` prior-residual subtraction + smooth
+/// affine-sigmoid loop gate via `rattle_gpu_loop_residual_f32`:
+///   `a = clamp(alpha_sub, 0.0, 1.0)` (NaN -> `0.0`)
+///   `target = h_new - a * h_prev_loop`
+///   `out = rattle_gpu_loop_residual_f32(h_cur, target, z_logit, g_min, g_max)`.
+///
+/// Decorrelates consecutive recurrent passes while preserving bounded norm growth (`<= 1 + g_max < 2`).
+///
+/// # Safety
+///
+/// `h_cur`, `h_new`, `h_prev_loop`, and `out` each hold at least `pairs` aligned `u32` words
+/// (`2 * pairs` BF16 elements); `0 < g_min <= g_max < 1`.
+#[kernel]
+pub unsafe fn loop_conn_residual_bf16x2(
+    h_cur: *const u32,
+    h_new: *const u32,
+    h_prev_loop: *const u32,
+    out: *mut u32,
+    z_logit: f32,
+    g_min: f32,
+    g_max: f32,
+    alpha_sub: f32,
+    pairs: u32,
+) {
+    let i = index();
+    if i < pairs as usize {
+        let a = rattle_gpu_clamp_f32(alpha_sub, 0.0f32, 1.0f32);
+        let neg_a = 0.0f32 - a;
+        unsafe {
+            let w_cur = *h_cur.add(i);
+            let w_new = *h_new.add(i);
+            let w_prv = *h_prev_loop.add(i);
+            let c0 = unpack_bf16x2_lo(w_cur);
+            let c1 = unpack_bf16x2_hi(w_cur);
+            let n0 = unpack_bf16x2_lo(w_new);
+            let n1 = unpack_bf16x2_hi(w_new);
+            let p0 = unpack_bf16x2_lo(w_prv);
+            let p1 = unpack_bf16x2_hi(w_prv);
+            let t0 = rattle_gpu_fma_rn_f32(neg_a, p0, n0);
+            let t1 = rattle_gpu_fma_rn_f32(neg_a, p1, n1);
+            let o0 = rattle_gpu_loop_residual_f32(c0, t0, z_logit, g_min, g_max);
+            let o1 = rattle_gpu_loop_residual_f32(c1, t1, z_logit, g_min, g_max);
+            *out.add(i) = rattle_gpu_pack_bf16x2_f32(o0, o1);
+        }
+    }
+}
+

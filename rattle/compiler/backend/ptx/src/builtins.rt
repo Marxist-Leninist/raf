@@ -93,6 +93,19 @@ pub enum Builtin {
     /// `rattle_gpu_loop_barrier_grad_f32(z: f32, lambda_b: f32) -> f32`, singularity-free exact logit-space
     /// log-barrier gradient `lambda_b * clamp(tanh(z / 2), -1, 1)` (maps `NaN` to `-lambda_b`, requires `sm_75`+).
     LoopBarrierGradF32,
+    /// `rattle_gpu_softplus_approx_f32(x: f32) -> f32`, overflow-free NaN-sanitizing softplus
+    /// `max(x, 0) + ln(2) * log2(1 + 2^(-|x| * log2(e)))` (maps `NaN` to `0.0`).
+    SoftplusApproxF32,
+    /// `rattle_gpu_silu_approx_f32(x: f32) -> f32`, overflow-free `x * sigmoid(x)` (requires `sm_75`+).
+    SiluApproxF32,
+    /// `rattle_gpu_elr_beta_f32(gate_logit: f32, state_alpha: f32, beta_min: f32, beta_max: f32) -> f32`,
+    /// NaN-sanitizing Dory 2.0 ELR Eq. 2 adaptive-delta step size
+    /// `clamp(sigmoid(gate_logit) * softplus(state_alpha), beta_min, beta_max)` (requires `sm_75`+).
+    ElrBetaF32,
+    /// `rattle_gpu_loop_residual_f32(h_prev: f32, h_new: f32, z_logit: f32, g_min: f32, g_max: f32) -> f32`,
+    /// fused smooth affine-sigmoid residual transition `h_prev + loop_gate(z_logit, g_min, g_max) * (h_new - h_prev)`
+    /// (requires `sm_75`+).
+    LoopResidualF32,
     /// `rattle_gpu_prmt_b32(a: u32, b: u32, sel: u32) -> u32`, 32-bit byte permute (`prmt.b32`).
     PrmtB32,
     /// `rattle_gpu_f32_from_bits(bits: u32) -> f32`, raw 32-bit register reinterpretation (`mov.b32`).
@@ -146,6 +159,10 @@ impl Builtin {
             "rattle_gpu_sigmoid_approx_f32" => Some(Builtin::SigmoidApproxF32),
             "rattle_gpu_loop_gate_f32" => Some(Builtin::LoopGateF32),
             "rattle_gpu_loop_barrier_grad_f32" => Some(Builtin::LoopBarrierGradF32),
+            "rattle_gpu_softplus_approx_f32" => Some(Builtin::SoftplusApproxF32),
+            "rattle_gpu_silu_approx_f32" => Some(Builtin::SiluApproxF32),
+            "rattle_gpu_elr_beta_f32" => Some(Builtin::ElrBetaF32),
+            "rattle_gpu_loop_residual_f32" => Some(Builtin::LoopResidualF32),
             "rattle_gpu_prmt_b32" => Some(Builtin::PrmtB32),
             "rattle_gpu_f32_from_bits" => Some(Builtin::F32FromBits),
             "rattle_gpu_f32_to_bits" => Some(Builtin::F32ToBits),
@@ -479,6 +496,109 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 self.instruction(&format!("max.f32 {t_lo}, {t}, 0fBF800000"));
                 self.instruction(&format!("min.f32 {t_clamped}, {t_lo}, 0f3F800000"));
                 self.instruction(&format!("mul.rn.f32 {to}, {t_clamped}, {}", values[1].text));
+            }
+            (Builtin::SoftplusApproxF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                let ax = self.fresh(Class::Float(Format::Binary32));
+                let neg_ax_l2e = self.fresh(Class::Float(Format::Binary32));
+                let e = self.fresh(Class::Float(Format::Binary32));
+                let one_p_e = self.fresh(Class::Float(Format::Binary32));
+                let l2 = self.fresh(Class::Float(Format::Binary32));
+                let pos_x = self.fresh(Class::Float(Format::Binary32));
+                let sp = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("abs.f32 {ax}, {}", values[0].text));
+                self.instruction(&format!("mul.rn.f32 {neg_ax_l2e}, {ax}, 0fBFB8AA3B"));
+                self.instruction(&format!("ex2.approx.f32 {e}, {neg_ax_l2e}"));
+                self.instruction(&format!("add.rn.f32 {one_p_e}, {e}, 0f3F800000"));
+                self.instruction(&format!("lg2.approx.f32 {l2}, {one_p_e}"));
+                self.instruction(&format!("max.f32 {pos_x}, {}, 0f00000000", values[0].text));
+                self.instruction(&format!("fma.rn.f32 {sp}, {l2}, 0f3F317218, {pos_x}"));
+                self.instruction(&format!("max.f32 {to}, {sp}, 0f00000000"));
+            }
+            (Builtin::SiluApproxF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                if matches!(self.module.target, Target::Sm70) {
+                    return Err(String::from("tanh.approx.f32 requires sm_75 or newer. Use --target sm_75, sm_80, sm_87 (Jetson Orin), or sm_90 for those GPUs."));
+                }
+                let half_x = self.fresh(Class::Float(Format::Binary32));
+                let t = self.fresh(Class::Float(Format::Binary32));
+                let s = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("mul.rn.f32 {half_x}, {}, 0f3F000000", values[0].text));
+                self.instruction(&format!("tanh.approx.f32 {t}, {half_x}"));
+                self.instruction(&format!("fma.rn.f32 {s}, {t}, 0f3F000000, 0f3F000000"));
+                self.instruction(&format!("mul.rn.f32 {to}, {}, {s}", values[0].text));
+            }
+            (Builtin::ElrBetaF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 4
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Float(Format::Binary32)
+                    && given[2] == Class::Float(Format::Binary32)
+                    && given[3] == Class::Float(Format::Binary32) =>
+            {
+                if matches!(self.module.target, Target::Sm70) {
+                    return Err(String::from("tanh.approx.f32 requires sm_75 or newer. Use --target sm_75, sm_80, sm_87 (Jetson Orin), or sm_90 for those GPUs."));
+                }
+                // sigmoid(gate_logit) = 0.5 * tanh(0.5 * gate_logit) + 0.5
+                let half_z = self.fresh(Class::Float(Format::Binary32));
+                let t = self.fresh(Class::Float(Format::Binary32));
+                let sig = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("mul.rn.f32 {half_z}, {}, 0f3F000000", values[0].text));
+                self.instruction(&format!("tanh.approx.f32 {t}, {half_z}"));
+                self.instruction(&format!("fma.rn.f32 {sig}, {t}, 0f3F000000, 0f3F000000"));
+                // softplus(state_alpha) = max(a, 0) + ln(2) * log2(1 + 2^(-|a| * log2(e)))
+                let ax = self.fresh(Class::Float(Format::Binary32));
+                let neg_ax_l2e = self.fresh(Class::Float(Format::Binary32));
+                let e = self.fresh(Class::Float(Format::Binary32));
+                let one_p_e = self.fresh(Class::Float(Format::Binary32));
+                let l2 = self.fresh(Class::Float(Format::Binary32));
+                let pos_a = self.fresh(Class::Float(Format::Binary32));
+                let sp = self.fresh(Class::Float(Format::Binary32));
+                let sp_nn = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("abs.f32 {ax}, {}", values[1].text));
+                self.instruction(&format!("mul.rn.f32 {neg_ax_l2e}, {ax}, 0fBFB8AA3B"));
+                self.instruction(&format!("ex2.approx.f32 {e}, {neg_ax_l2e}"));
+                self.instruction(&format!("add.rn.f32 {one_p_e}, {e}, 0f3F800000"));
+                self.instruction(&format!("lg2.approx.f32 {l2}, {one_p_e}"));
+                self.instruction(&format!("max.f32 {pos_a}, {}, 0f00000000", values[1].text));
+                self.instruction(&format!("fma.rn.f32 {sp}, {l2}, 0f3F317218, {pos_a}"));
+                self.instruction(&format!("max.f32 {sp_nn}, {sp}, 0f00000000"));
+                // beta = clamp(sig * sp_nn, beta_min, beta_max), NaN -> beta_min
+                let prod = self.fresh(Class::Float(Format::Binary32));
+                let floored = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("mul.rn.f32 {prod}, {sig}, {sp_nn}"));
+                self.instruction(&format!("max.f32 {floored}, {prod}, {}", values[2].text));
+                self.instruction(&format!("min.f32 {to}, {floored}, {}", values[3].text));
+            }
+            (Builtin::LoopResidualF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 5
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Float(Format::Binary32)
+                    && given[2] == Class::Float(Format::Binary32)
+                    && given[3] == Class::Float(Format::Binary32)
+                    && given[4] == Class::Float(Format::Binary32) =>
+            {
+                if matches!(self.module.target, Target::Sm70) {
+                    return Err(String::from("tanh.approx.f32 requires sm_75 or newer. Use --target sm_75, sm_80, sm_87 (Jetson Orin), or sm_90 for those GPUs."));
+                }
+                let half_z = self.fresh(Class::Float(Format::Binary32));
+                let t = self.fresh(Class::Float(Format::Binary32));
+                let s = self.fresh(Class::Float(Format::Binary32));
+                let span = self.fresh(Class::Float(Format::Binary32));
+                let raw = self.fresh(Class::Float(Format::Binary32));
+                let floored = self.fresh(Class::Float(Format::Binary32));
+                let g = self.fresh(Class::Float(Format::Binary32));
+                let diff = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("mul.rn.f32 {half_z}, {}, 0f3F000000", values[2].text));
+                self.instruction(&format!("tanh.approx.f32 {t}, {half_z}"));
+                self.instruction(&format!("fma.rn.f32 {s}, {t}, 0f3F000000, 0f3F000000"));
+                self.instruction(&format!("sub.rn.f32 {span}, {}, {}", values[4].text, values[3].text));
+                self.instruction(&format!("fma.rn.f32 {raw}, {span}, {s}, {}", values[3].text));
+                self.instruction(&format!("max.f32 {floored}, {raw}, {}", values[3].text));
+                self.instruction(&format!("min.f32 {g}, {floored}, {}", values[4].text));
+                self.instruction(&format!("sub.rn.f32 {diff}, {}, {}", values[1].text, values[0].text));
+                self.instruction(&format!("fma.rn.f32 {to}, {g}, {diff}, {}", values[0].text));
             }
             (Builtin::PrmtB32, Some((to, Class::Int(IntTy::U32))))
                 if given.len() == 3

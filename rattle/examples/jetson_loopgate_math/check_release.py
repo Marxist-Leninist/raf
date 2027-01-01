@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """Verify the jetson_loopgate_math source package without loading a GPU or executing binaries."""
 from __future__ import annotations
@@ -33,9 +33,11 @@ def check(folder: Path) -> dict:
             ast.parse(path.read_bytes(), filename=name)
     sm87 = (folder / "sm_87.ptx").read_text("utf-8")
     sm75 = (folder / "sm_75.ptx").read_text("utf-8")
-    require(".target sm_87\n" in sm87 and sm87.count(".visible .entry ") == 6, "unexpected sm_87 kernel list")
-    require(".target sm_75\n" in sm75 and sm75.count(".visible .entry ") == 5, "unexpected sm_75 kernel list")
+    require(".target sm_87\n" in sm87 and sm87.count(".visible .entry ") == 8, "unexpected sm_87 kernel list")
+    require(".target sm_75\n" in sm75 and sm75.count(".visible .entry ") == 7, "unexpected sm_75 kernel list")
     require("tanh.approx.f32 " in sm87 and "tanh.approx.f32 " in sm75, "missing tanh.approx.f32")
+    require("ex2.approx.f32 " in sm87 and "ex2.approx.f32 " in sm75, "missing ex2.approx.f32")
+    require("lg2.approx.f32 " in sm87 and "lg2.approx.f32 " in sm75, "missing lg2.approx.f32")
     require("bf16" not in sm75, "sm_75.ptx must not contain BF16 instructions")
     result = {
         "files": len(report["files"]),

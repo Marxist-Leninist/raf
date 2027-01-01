@@ -440,3 +440,150 @@ L8:
 L1:
     ret;
 }
+
+.visible .entry elr_adaptive_delta_guarded_f32(
+    .param .u64 elr_adaptive_delta_guarded_f32_param_0,
+    .param .u64 elr_adaptive_delta_guarded_f32_param_1,
+    .param .u64 elr_adaptive_delta_guarded_f32_param_2,
+    .param .f32 elr_adaptive_delta_guarded_f32_param_3,
+    .param .f32 elr_adaptive_delta_guarded_f32_param_4,
+    .param .f32 elr_adaptive_delta_guarded_f32_param_5,
+    .param .f32 elr_adaptive_delta_guarded_f32_param_6,
+    .param .f32 elr_adaptive_delta_guarded_f32_param_7,
+    .param .u32 elr_adaptive_delta_guarded_f32_param_8,
+    .param .u32 elr_adaptive_delta_guarded_f32_param_9
+)
+{
+    .reg .pred %p<3>;
+    .reg .u32 %r<7>;
+    .reg .u64 %rd<11>;
+    .reg .f32 %f<28>;
+
+    ld.param.u64 %rd0, [elr_adaptive_delta_guarded_f32_param_0];
+    ld.param.u64 %rd1, [elr_adaptive_delta_guarded_f32_param_1];
+    ld.param.u64 %rd2, [elr_adaptive_delta_guarded_f32_param_2];
+    ld.param.f32 %f0, [elr_adaptive_delta_guarded_f32_param_3];
+    ld.param.f32 %f1, [elr_adaptive_delta_guarded_f32_param_4];
+    ld.param.f32 %f2, [elr_adaptive_delta_guarded_f32_param_5];
+    ld.param.f32 %f3, [elr_adaptive_delta_guarded_f32_param_6];
+    ld.param.f32 %f4, [elr_adaptive_delta_guarded_f32_param_7];
+    ld.param.u32 %r0, [elr_adaptive_delta_guarded_f32_param_8];
+    ld.param.u32 %r1, [elr_adaptive_delta_guarded_f32_param_9];
+    mov.u32 %r2, %ctaid.x;
+    mov.u32 %r3, %ntid.x;
+    mul.lo.u32 %r4, %r2, %r3;
+    mov.u32 %r5, %tid.x;
+    add.u32 %r6, %r4, %r5;
+    cvt.u64.u32 %rd3, %r6;
+    cvt.u64.u32 %rd4, %r1;
+    setp.lt.u64 %p0, %rd3, %rd4;
+    @!%p0 bra L1;
+    mul.rn.f32 %f6, %f0, 0f3F000000;
+    tanh.approx.f32 %f7, %f6;
+    fma.rn.f32 %f8, %f7, 0f3F000000, 0f3F000000;
+    abs.f32 %f9, %f1;
+    mul.rn.f32 %f10, %f9, 0fBFB8AA3B;
+    ex2.approx.f32 %f11, %f10;
+    add.rn.f32 %f12, %f11, 0f3F800000;
+    lg2.approx.f32 %f13, %f12;
+    max.f32 %f14, %f1, 0f00000000;
+    fma.rn.f32 %f15, %f13, 0f3F317218, %f14;
+    max.f32 %f16, %f15, 0f00000000;
+    mul.rn.f32 %f17, %f8, %f16;
+    max.f32 %f18, %f17, %f3;
+    min.f32 %f5, %f18, %f4;
+    max.f32 %f20, %f2, 0f00000000;
+    min.f32 %f19, %f20, 0f3F800000;
+    setp.ne.u32 %p1, %r0, 0;
+    @!%p1 bra L2;
+    sub.rn.f32 %f21, %f5, 0f3F800000;
+    mul.rn.f32 %f22, %f19, %f21;
+    bra L3;
+L2:
+    mul.rn.f32 %f22, %f19, %f5;
+L3:
+    shl.b64 %rd5, %rd3, 2;
+    add.u64 %rd6, %rd0, %rd5;
+    ld.f32 %f23, [%rd6];
+    shl.b64 %rd7, %rd3, 2;
+    add.u64 %rd8, %rd1, %rd7;
+    ld.f32 %f24, [%rd8];
+    setp.ne.u32 %p2, %r0, 0;
+    @!%p2 bra L4;
+    mov.f32 %f25, %f24;
+    bra L5;
+L4:
+    mov.f32 %f25, %f23;
+L5:
+    sub.rn.f32 %f26, %f24, %f23;
+    fma.rn.f32 %f27, %f22, %f26, %f25;
+    shl.b64 %rd9, %rd3, 2;
+    add.u64 %rd10, %rd2, %rd9;
+    st.f32 [%rd10], %f27;
+L1:
+    ret;
+}
+
+.visible .entry loop_conn_residual_f32(
+    .param .u64 loop_conn_residual_f32_param_0,
+    .param .u64 loop_conn_residual_f32_param_1,
+    .param .u64 loop_conn_residual_f32_param_2,
+    .param .u64 loop_conn_residual_f32_param_3,
+    .param .f32 loop_conn_residual_f32_param_4,
+    .param .f32 loop_conn_residual_f32_param_5,
+    .param .f32 loop_conn_residual_f32_param_6,
+    .param .f32 loop_conn_residual_f32_param_7,
+    .param .u32 loop_conn_residual_f32_param_8
+)
+{
+    .reg .pred %p<1>;
+    .reg .u32 %r<6>;
+    .reg .u64 %rd<14>;
+    .reg .f32 %f<20>;
+
+    ld.param.u64 %rd0, [loop_conn_residual_f32_param_0];
+    ld.param.u64 %rd1, [loop_conn_residual_f32_param_1];
+    ld.param.u64 %rd2, [loop_conn_residual_f32_param_2];
+    ld.param.u64 %rd3, [loop_conn_residual_f32_param_3];
+    ld.param.f32 %f0, [loop_conn_residual_f32_param_4];
+    ld.param.f32 %f1, [loop_conn_residual_f32_param_5];
+    ld.param.f32 %f2, [loop_conn_residual_f32_param_6];
+    ld.param.f32 %f3, [loop_conn_residual_f32_param_7];
+    ld.param.u32 %r0, [loop_conn_residual_f32_param_8];
+    mov.u32 %r1, %ctaid.x;
+    mov.u32 %r2, %ntid.x;
+    mul.lo.u32 %r3, %r1, %r2;
+    mov.u32 %r4, %tid.x;
+    add.u32 %r5, %r3, %r4;
+    cvt.u64.u32 %rd4, %r5;
+    cvt.u64.u32 %rd5, %r0;
+    setp.lt.u64 %p0, %rd4, %rd5;
+    @!%p0 bra L1;
+    max.f32 %f5, %f3, 0f00000000;
+    min.f32 %f4, %f5, 0f3F800000;
+    sub.rn.f32 %f6, 0f00000000, %f4;
+    shl.b64 %rd6, %rd4, 2;
+    add.u64 %rd7, %rd0, %rd6;
+    ld.f32 %f7, [%rd7];
+    shl.b64 %rd8, %rd4, 2;
+    add.u64 %rd9, %rd1, %rd8;
+    ld.f32 %f8, [%rd9];
+    shl.b64 %rd10, %rd4, 2;
+    add.u64 %rd11, %rd2, %rd10;
+    ld.f32 %f9, [%rd11];
+    fma.rn.f32 %f10, %f6, %f9, %f8;
+    mul.rn.f32 %f12, %f0, 0f3F000000;
+    tanh.approx.f32 %f13, %f12;
+    fma.rn.f32 %f14, %f13, 0f3F000000, 0f3F000000;
+    sub.rn.f32 %f15, %f2, %f1;
+    fma.rn.f32 %f16, %f15, %f14, %f1;
+    max.f32 %f17, %f16, %f1;
+    min.f32 %f18, %f17, %f2;
+    sub.rn.f32 %f19, %f10, %f7;
+    fma.rn.f32 %f11, %f18, %f19, %f7;
+    shl.b64 %rd12, %rd4, 2;
+    add.u64 %rd13, %rd3, %rd12;
+    st.f32 [%rd13], %f11;
+L1:
+    ret;
+}

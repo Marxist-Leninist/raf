@@ -1,0 +1,17 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌*◌, ◌≤◌
+from Rattle.python_proved_loopgate.crate.given use depth_budget_rescale_into-given
+
+-- Running sum invariant for `depth_budget_rescale_into`: after `i` clamped gates
+-- (`g <= 999`), `total <= i * 999 <= 64 * 999 = 63936 < 2^64`.
+abbrev pub depth_budget_rescale_into {𝓁} : depth_budget_rescale_into-given {𝓁, _}
+depth_budget_rescale_into = record {
+  loop-i = λ now. now.total ≤ now.i * 999;
+  loop-i-then-total-b64 = λ _. ⊤;
+  loop-i-else-total-b64 = λ _. ⊤;
+}

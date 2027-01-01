@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Verify LoopGateMath.antt with zero axioms/holes/warnings and reject 16 adversarial mutants."""
+"""Verify LoopGateMath.antt with zero axioms/holes/warnings and reject 20 adversarial mutants."""
 
 from __future__ import annotations
 
@@ -113,6 +113,30 @@ MUTANTS = (
         "governed_lr_allows_zero_min",
         "pub governed_lr_nonzero : (baseLr multPct lrMin lrMax : ℕ) →\n    0 < lrMin → lrMin ≤ lrMax → 0 < governedGateLr baseLr multPct lrMin lrMax",
         "pub governed_lr_nonzero : (baseLr multPct lrMin lrMax : ℕ) →\n    0 ≤ lrMin → lrMin ≤ lrMax → 0 < governedGateLr baseLr multPct lrMin lrMax",
+    ),
+    # 17. ELR beta floor zero allows collapse
+    (
+        "elr_beta_floor_zero",
+        "pub elr_beta_nonzero_floor : (isNan : Bool) (s sp betaMin betaMax : ℕ) →\n    0 < betaMin → betaMin ≤ betaMax →\n    0 < elrBetaGuarded isNan s sp betaMin betaMax",
+        "pub elr_beta_nonzero_floor : (isNan : Bool) (s sp betaMin betaMax : ℕ) →\n    0 ≤ betaMin → betaMin ≤ betaMax →\n    0 < elrBetaGuarded isNan s sp betaMin betaMax",
+    ),
+    # 18. ELR effective step unbounded when exit gate > 1000
+    (
+        "elr_eff_step_unbounded_exit",
+        "pub elr_eff_step_le_beta_max : (isNan : Bool) (s sp betaMin betaMax eg : ℕ) →\n    betaMin ≤ betaMax → eg ≤ 1000 →\n    elrEffStep isNan s sp betaMin betaMax eg ≤ betaMax",
+        "pub elr_eff_step_le_beta_max : (isNan : Bool) (s sp betaMin betaMax eg : ℕ) →\n    betaMin ≤ betaMax → eg ≤ 2000 →\n    elrEffStep isNan s sp betaMin betaMax eg ≤ betaMax",
+    ),
+    # 19. Loop Connections wrong concrete multiplier
+    (
+        "loop_conn_wrong_concrete",
+        "pub loop_conn_concrete_orin : loopConnNormMult 355 250 ≡ 1088",
+        "pub loop_conn_concrete_orin : loopConnNormMult 355 250 ≡ 1000",
+    ),
+    # 20. Loop Connections strict < 2x broken when gMax = 1000
+    (
+        "loop_conn_allows_unit_gmax",
+        "pub loop_conn_strict_lt_2x : (isNan : Bool) (s gMin gMax alphaSub : ℕ) →\n    gMin ≤ gMax → gMax < 1000 →\n    loopConnNormMult (gateGuarded isNan s gMin gMax) alphaSub < 2000",
+        "pub loop_conn_strict_lt_2x : (isNan : Bool) (s gMin gMax alphaSub : ℕ) →\n    gMin ≤ gMax → gMax ≤ 1000 →\n    loopConnNormMult (gateGuarded isNan s gMin gMax) alphaSub < 2000",
     ),
 )
 

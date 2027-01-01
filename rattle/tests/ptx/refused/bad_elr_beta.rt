@@ -1,0 +1,18 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux", "x86_64-windows")]
+
+unsafe extern "C" {
+    safe fn rattle_gpu_elr_beta_f32(z: f32, alpha: u32, bmin: f32, bmax: f32) -> f32;
+}
+
+/// # Safety
+///
+/// One thread owns the output word.
+#[kernel]
+pub unsafe fn bad_elr_beta(z: f32, alpha: u32, bmin: f32, bmax: f32, out: *mut f32) {
+    unsafe {
+        *out = rattle_gpu_elr_beta_f32(z, alpha, bmin, bmax);
+    }
+}

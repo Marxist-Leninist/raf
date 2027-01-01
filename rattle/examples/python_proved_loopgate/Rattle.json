@@ -1,0 +1,12 @@
+{
+  "name": "python_proved_loopgate",
+  "version": "0.1.0",
+  "crates": {
+    "python_proved_loopgate": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}
