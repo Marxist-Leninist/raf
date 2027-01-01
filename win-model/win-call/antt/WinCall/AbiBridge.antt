@@ -1,6 +1,7 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
--- Bridges `WinLoad` (proved five-section Rattle PE32+ executable) to `WinCall`, `X86`, and `WinUser`.
+-- Win64 ABI lemmas and synthetic `WinCall.During.Starts` fixtures using `rattleSampleImage`'s
+-- section layout and `routines.rt::lists()` import slots.
 -- Proves:
 --   1. Universal Win64 ABI stack-alignment, shadow-space, and no-red-zone invariants matching
 --      `rattle/compiler/backend/windows/src/routines.rt` (`_start` and `FRAME_BYTES = 40`).
@@ -73,6 +74,11 @@ shadow_space_above_rsp rsp a lo hi = omega (lo, hi)
 
 pub stack_arg_above_shadow : (rsp k : ℕ) → rsp + 40 ≤ rsp + 40 + 8 * k
 stack_arg_above_shadow rsp k = omega
+
+-- Exact separation of the 32-byte shadow space `[rsp+8, rsp+40)` from stack arguments starting at `rsp+40`.
+pub shadow_below_stack_args :
+    (rsp a k : ℕ) → rsp + 8 ≤ a → a < rsp + 40 → a < rsp + 40 + 8 * k
+shadow_below_stack_args rsp a k lo hi = omega (lo, hi)
 
 -- ## 2. Universal Win64 nonvolatile register preservation & sequential composition
 
@@ -153,26 +159,36 @@ rattleProgram = record {
   separate = λ a b _ _ e. e;
   stackLow = λ _. 0x200000;
   table = rattleTable;
+  -- Exact `rattle/compiler/backend/windows/src/routines.rt::lists()` slot numbering:
+  -- 0..2 synch DLL, 3 null separator, 4..14 kernel32 runtime (slot 14 VirtualQuery is not in WinUser.Api),
+  -- 15..16 program-specific imports (`CreateFileW`, `ReadFile`).
   imports = λ n.
       cond (eqb n 0) (some Api.WaitOnAddress)
-        (cond (eqb n 2) (some Api.TerminateProcess)
-          (cond (eqb n 3) (some Api.GetStdHandle)
-            (cond (eqb n 4) (some Api.WriteFile)
-              (cond (eqb n 5) (some Api.SetErrorMode)
-                (cond (eqb n 6) (some Api.CreateFileW)
-                  (cond (eqb n 7) (some Api.ReadFile)
-                    (cond (eqb n 8) (some Api.CloseHandle) none)))))));
+        (cond (eqb n 1) (some Api.WakeByAddressSingle)
+          (cond (eqb n 2) (some Api.WakeByAddressAll)
+            (cond (eqb n 4) (some Api.TerminateProcess)
+              (cond (eqb n 5) (some Api.GetStdHandle)
+                (cond (eqb n 6) (some Api.WriteFile)
+                  (cond (eqb n 7) (some Api.VirtualAlloc)
+                    (cond (eqb n 8) (some Api.VirtualFree)
+                      (cond (eqb n 9) (some Api.SetErrorMode)
+                        (cond (eqb n 10) (some Api.CreateThread)
+                          (cond (eqb n 11) (some Api.CloseHandle)
+                            (cond (eqb n 12) (some Api.SwitchToThread)
+                              (cond (eqb n 13) (some Api.GetLastError)
+                                (cond (eqb n 15) (some Api.CreateFileW)
+                                  (cond (eqb n 16) (some Api.ReadFile) none))))))))))))));
 }
 
 abbrev pub rattleAssumed : Assumed
 rattleAssumed = record { stackBytes = λ _. 0x1000; orders = λ _. true }
 
--- ### Concrete Win64 Call 1: `_start` -> `SetErrorMode(0x8003)` (slot 5)
+-- ### Synthetic Win64 Call 1: `SetErrorMode(0x8003)` (runtime slot 9, IAT offset +72)
 
 abbrev pub setErrorModeMem : Memory ℕ
 setErrorModeMem = X86.Machine.Memory.initial (
     Table.ofFn λ a. ofNat 8 (
-      withWord (rattleTable + 40) 0x700500 a
+      withWord (rattleTable + 72) 0x700500 a
         (withWord 0x20F008 (rattleBase + 12300) a 0)))
 
 abbrev pub setErrorModeRegs : UserRegs → UserRegs
@@ -197,7 +213,7 @@ pub set_error_mode_starts :
         (setErrorModeMoment u)
 unfolding opened rattleSampleImage
 set_error_mode_starts u rely rest = record {
-  slot = 5;
+  slot = 9;
   named = refl;
   at = refl;
   alone = λ a h. (λ j d. refl, λ j e k. rest j e a k h);
@@ -214,7 +230,7 @@ set_error_mode_starts u rely rest = record {
   };
 }
 
--- ### Concrete Win64 Call 2: 7-argument `CreateFileW` (slot 6, matching `tests/windows/proved/sum`)
+-- ### Synthetic Win64 Call 2: 7-argument `CreateFileW` (first program slot 15, IAT offset +120)
 
 abbrev pub createFileNameBytes : List ℕ
 createFileNameBytes = [ 97, 0, 0, 0 ]
@@ -233,7 +249,7 @@ createFileArgs = [
 abbrev pub createFileMem : Memory ℕ
 createFileMem = X86.Machine.Memory.initial (
     Table.ofFn λ a. ofNat 8 (
-      withWord (rattleTable + 48) 0x700600 a (
+      withWord (rattleTable + 120) 0x700600 a (
         withWord 0x20EFD8 (rattleBase + 12320) a (
           withWord (0x20EFD8 + 40) 3 a (
             withWord (0x20EFD8 + 48) 0x80 a (
@@ -269,7 +285,7 @@ pub create_file_w_7arg_starts :
     → Starts rattleProgram rattleAssumed rely 0 Api.CreateFileW createFileArgs (createFileMoment u)
 unfolding opened rattleSampleImage
 create_file_w_7arg_starts u rely rest = record {
-  slot = 6;
+  slot = 15;
   named = refl;
   at = refl;
   alone = λ a h. (λ j d. refl, λ j e k. rest j e a k h);
