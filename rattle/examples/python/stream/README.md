@@ -47,3 +47,19 @@ The tests use local socket pairs, including partial reads, early EOF, two
 consecutive frames, in-place float32 processing, and a 2 MiB payload with a
 small send buffer. These checks exercise the binding and the stream adapter.
 No formal proof or multi-host throughput result is claimed.
+
+## Optional PyTorch CPU check
+
+With NumPy and PyTorch installed, run
+`python rattle/examples/python/stream/check_torch_cpu.py`.
+The example receives data into fresh contiguous CPU tensors through NumPy
+views and checks the storage addresses. It runs the native scaling kernel
+on a 4 MiB float32 tensor. A separate 2 MiB transfer carries every possible
+BF16 bit pattern, including NaN payloads, through a uint16 view. The program
+compares those buffers as integers.
+
+Use separate, exclusively owned receive buffers outside autograd. A write
+through NumPy bypasses PyTorch's version counter. Never use this path to
+overwrite a value saved for backward. A caller must handle device transfers
+and synchronization explicitly. The Python allocation measurement excludes native
+buffers and operating system storage.
