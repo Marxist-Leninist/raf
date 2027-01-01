@@ -1,0 +1,12 @@
+# Copyright 2026 Rattle Foundation contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:logic.bzl", "logic_test")
+
+logic_test(
+    name = "loops_test",
+    size = "medium",
+    compiler = "//bazel:rattle",
+    data = ["//tests/prover:steps.sh"],
+    program = "loops.sh",
+)
