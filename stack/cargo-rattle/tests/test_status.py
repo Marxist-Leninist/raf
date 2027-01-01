@@ -604,9 +604,12 @@ class StatusTests(ProveBase):
         self.assertEqual(record.pop("target"), "x86_64-linux")
         self.keep(record)
         self.assertGreater(self.proved_count(), 0)
-        for target in ("arm64-macos", "x86_64-windows", None):
+        for target in ("arm64-macos", None):
             self.keep(dict(record, target=target))
             self.assert_unproved("expected target x86_64-linux")
+        # RAF supports x86_64-windows proving, so a Windows record without an .exe verdict stays unproved.
+        self.keep(dict(record, target="x86_64-windows"))
+        self.assert_unproved("app.exe.verdict.txt")
 
     def test_prove_records_the_sum_of_what_it_read_and_of_its_tools(self):
         self.stand()

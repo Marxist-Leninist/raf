@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 ScAGI / Open Rattle contributors
+# Copyright 2026 ScAGI / Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Native Windows MIR Verdict runner for Rattle (NO WSL, NO Bazel required).
 

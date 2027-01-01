@@ -1,4 +1,4 @@
-# Copyright 2026-2027 Open Rattle / RAF contributors
+# Copyright 2026-2027 Rattle Foundation / RAF contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for `cargo rattle pyext`: CPython stable ABI (`abi3`) binding generation,

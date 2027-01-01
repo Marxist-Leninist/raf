@@ -12166,7 +12166,7 @@ def _load_record(project, target):
         return None, "the record of the last proof (%s) is damaged, cut short or not this project's" % file
     # Earlier format 1 records predate this field and could only prove x86_64-linux.
     if data.get("target", "x86_64-linux") not in SUPPORTED_PROOF_TARGETS:
-        return None, "the last proof names an unsupported target: %s" % data.get("target")
+        return None, "the last proof names an unsupported target: %s (expected target x86_64-linux or x86_64-windows)" % data.get("target")
     return data, None
 
 
