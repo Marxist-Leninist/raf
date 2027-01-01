@@ -27,6 +27,8 @@ pub struct CrateItems<'a> {
     crates: HashMap<&'a str, ItemId>,
     /// The module that each is in.
     parents: HashMap<ItemId, ItemId>,
+    /// Those whose names are written with `r#`, by their paths without it.
+    raw_modules: HashMap<ItemId, ItemId>,
     /// Those of the modules.
     items: HashMap<ItemId, Vec<Known<'a>>>,
     /// The path that each imported name stands for.
@@ -121,6 +123,7 @@ impl<'a> CrateItems<'a> {
             root: pages.first().map(|it| it.module.id()),
             crates: HashMap::new(),
             parents: HashMap::new(),
+            raw_modules: HashMap::new(),
             items: HashMap::new(),
             imports: HashMap::new(),
             globs: HashMap::new(),
@@ -146,9 +149,10 @@ impl<'a> CrateItems<'a> {
                 let Some(name) = name_of(item) else {
                     continue;
                 };
+                let is_module = matches!(item.kind(), ItemKind::Module { .. });
+                all.own.insert(module.child(if is_module { name.as_str() } else { name.bare() }));
                 let name = name.bare();
                 all.names.insert(name);
-                all.own.insert(module.child(name));
                 if matches!(item.kind(), ItemKind::Trait(_) | ItemKind::Impl(_)) {
                     all.works_unnamed.insert(name);
                 }
@@ -197,7 +201,7 @@ impl<'a> CrateItems<'a> {
                 continue;
             };
             let position = after_attributes(page.text, start_of(item.span()));
-            let (name, deprecated) = (name.bare(), deprecated_at(position));
+            let (written, name, deprecated) = (name.as_str(), name.bare(), deprecated_at(position));
             let known = Known { item, module, owner, is_variant: false, deprecated };
             if deprecated.is_some() {
                 self.old.insert(name);
@@ -209,7 +213,11 @@ impl<'a> CrateItems<'a> {
             }
             match (item.kind(), place) {
                 (ItemKind::Module { .. }, _) => {
-                    let inner = module.child(name);
+                    // A module's id has its name as written.
+                    let inner = module.child(written);
+                    if written != name {
+                        self.raw_modules.insert(module.child(name), inner);
+                    }
                     self.parents.insert(inner, module);
                     self.modules.insert(inner, known);
                     if let Some(index) = deprecated {
@@ -306,6 +314,16 @@ impl<'a> CrateItems<'a> {
         }
     }
 
+    /// The one with that name in `module`, if it is what is wanted.
+    #[never_panics]
+    fn child_of(&self, module: ItemId, name: &str, want: Want) -> Option<ItemId> {
+        let inner = module.child(name);
+        if self.has(inner, want) {
+            return Some(inner);
+        }
+        self.raw_modules.get(&inner).copied().filter(|&it| self.has(it, want))
+    }
+
     /// The items with that path, but no module.
     #[never_panics]
     pub fn all_at(&self, id: ItemId) -> &[Known<'a>] {
@@ -392,8 +410,7 @@ impl<'a> CrateItems<'a> {
                 _ => {}
             }
 
-            let inner = here.child(name);
-            if self.has(inner, if left.is_empty() { want } else { Want::Holder }) {
+            if let Some(inner) = self.child_of(here, name, if left.is_empty() { want } else { Want::Holder }) {
                 if left.is_empty() {
                     return Found::Here(inner);
                 }
@@ -402,7 +419,7 @@ impl<'a> CrateItems<'a> {
                 continue;
             }
             // `use name;` brings in a crate under its own name.
-            if let Some(path) = self.imports.get(&inner)
+            if let Some(path) = self.imports.get(&here.child(name))
                 && !(is_first && path.as_slice() == [name])
             {
                 left.extend(path.iter().rev().copied());

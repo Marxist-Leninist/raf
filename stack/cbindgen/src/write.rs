@@ -738,7 +738,10 @@ pub fn header(all: &Crate, title: &str) -> Written {
         }
     }
 
-    let guard: String = title.to_ascii_uppercase().chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '_' }).collect();
+    let mut guard: String = title.to_ascii_uppercase().chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '_' }).collect();
+    if !is_c_name(&guard) {
+        guard.insert_str(0, "CRATE_");
+    }
     let mut out = format!("/* Written by cbindgen from the crate `{}`. Don't change it by hand. */\n", in_comment(title));
     if !left_out.is_empty() {
         out.push_str("\n/*\n * Left out:\n");

@@ -40,7 +40,8 @@
 //! A connection ends with GOAWAY when the client breaks the protocol, when
 //! the server stops, after `life.timeout` with no request in progress, and
 //! after twice that with none complete. A request that is not complete within
-//! `life.timeout` of its first frame is reset with CANCEL. A client that takes
+//! `life.timeout` of its first frame is reset with CANCEL; the time in which the
+//! connection answers another one does not count. A client that takes
 //! less than `MIN_RATE` bytes a second of an answer on average, once it has
 //! kept the server waiting for `life.timeout`, ends the connection, however
 //! often it takes a little and however many pieces the answer has. What it took
@@ -139,6 +140,7 @@ struct Open {
     /// What `content-length` promised.
     declared: Option<usize>,
     body: Vec<u8>,
+    /// When its headers came, moved on by the time spent on other answers since.
     since: Instant,
 }
 
@@ -218,8 +220,14 @@ impl<S: Read + Write> Session<'_, S> {
                 return Ok(());
             }
             if let Some(task) = self.todo.pop_front() {
+                let began = Instant::now();
                 self.perform(task)?;
                 self.active = Instant::now();
+                // Their bodies were not read meanwhile, or only while this answer waited for window.
+                let busy = self.active - began;
+                for open in self.open.values_mut() {
+                    open.since = self.active.min(open.since + busy);
+                }
                 continue;
             }
             let quiet = self.open.is_empty();

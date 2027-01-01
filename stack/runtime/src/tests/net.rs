@@ -1,8 +1,10 @@
 use crate::net::{self, TcpListener, TcpStream};
 use crate::{block_on, spawn, timeout, Elapsed};
 use std::cell::Cell;
+use std::future::{poll_fn, Future};
 use std::net::Shutdown;
 use std::rc::Rc;
+use std::task::Poll;
 use std::time::Duration;
 
 /// Echoes each connection back until its writer shuts down.
@@ -65,6 +67,22 @@ fn a_dropped_read_leaves_nothing_waiting() {
         let mut buffer = [0; 8];
         assert_eq!(timeout(Duration::from_millis(20), stream.read(&mut buffer)).await.unwrap_err(), Elapsed);
         assert_eq!(net::pending(), 0);
+    });
+}
+
+#[test]
+fn a_read_kept_from_an_earlier_block_on_is_not_taken_for_a_new_one() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let _peer = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (stream, _) = block_on(listener.accept()).unwrap();
+    let (mut first, mut second) = ([0; 8], [0; 8]);
+    let mut old = Box::pin(stream.read(&mut first));
+    let mut new = Box::pin(stream.read(&mut second));
+    block_on(poll_fn(|cx| Poll::Ready(assert!(old.as_mut().poll(cx).is_pending()))));
+    block_on(async {
+        poll_fn(|cx| Poll::Ready(assert!(new.as_mut().poll(cx).is_pending()))).await;
+        drop(old);
+        assert_eq!(net::pending(), 1);
     });
 }
 

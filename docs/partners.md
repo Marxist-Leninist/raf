@@ -45,7 +45,7 @@ The listings of [Cascabel](https://github.com/rattle-foundation/rattle/issues/32
 
 "Proved" means that AnTT checks a stated property, and only that property; "tested" means that tests run it; "experiment" means that its author does not offer it for use yet. The words about a project are about the pinned commit.
 
-The [README](../README.md#working-with) also names projects that we work with and that this check does not build. Elsewhere, [rattlebell](https://rattlebell.com) is an independent registry of Rattle packages, not run by this project.
+The [README](../README.md#working-with) also names projects that we work with and that this check does not build. One of them, [rattlebell](https://rattlebell.com), is an independent registry of Rattle packages, not run by this project.
 
 ## Ask to be listed
 

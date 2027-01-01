@@ -68,7 +68,7 @@ fn translate(html: &str, keep_whitespace: bool) -> Translation {
     let mut writer = Writer { code: String::new(), flags: reader.flags, keep_whitespace };
     for root in &roots {
         match root {
-            Html::Text(text) if text.trim().is_empty() => {}
+            Html::Text(text) if text.trim_ascii().is_empty() => {}
             Html::Text(text) => writer.flags.push(Flag::TextOutsideElement(text.clone())),
             Html::Comment(text) => writer.comment(text, 0),
             Html::Tag(tag) => {
@@ -394,7 +394,7 @@ impl Writer {
         for child in &node.children {
             match child {
                 Html::Tag(tag) => self.top_level(tag, tops),
-                Html::Text(text) if !text.trim().is_empty() => {
+                Html::Text(text) if !text.trim_ascii().is_empty() => {
                     self.flags.push(Flag::TextOutsideElement(text.clone()));
                 }
                 _ => {}
@@ -443,7 +443,7 @@ impl Writer {
         let children: Vec<&Html> = node
             .children
             .iter()
-            .filter(|child| keep || !matches!(child, Html::Text(t) if t.trim().is_empty() && t.contains('\n')))
+            .filter(|child| keep || !matches!(child, Html::Text(t) if t.trim_ascii().is_empty() && t.contains('\n')))
             .collect();
         match children.as_slice() {
             [] => {

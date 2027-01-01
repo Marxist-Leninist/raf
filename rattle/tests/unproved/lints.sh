@@ -996,6 +996,37 @@ below=(writes=crates/writes.rs)
 marked parents.rs non_snake_case
 below=()
 
+# A function's own constant is none of its module's.
+cat > own.rs <<'END'
+fn main() { const LIMIT: u32 = 1; match 1u32 { LIMIT => {} Name => {} } }
+//                                                         ^
+END
+marked own.rs non_snake_case
+
+# A module or an enum may have a raw name.
+cat > raw.rs <<'END'
+mod r#type { pub const LOUD: u32 = 1; fn a(it: u32) { match it { Other => {} } } }
+//                                                               ^
+mod b { use crate::r#type::*; fn b(it: u32) { match it { LOUD => {} _ => {} } } }
+#[allow(non_camel_case_types)] enum r#enum { One, Two }
+mod c { use crate::r#enum::*; fn c(it: crate::r#enum) { match it { One => {} Name => {} } } }
+//                                                                           ^
+END
+marked raw.rs non_snake_case
+
+# What such a module has is found from outside, and what is outside from in it. A function may share its name.
+cat > raws.rs <<'END'
+mod k { pub const LOUD: u32 = 1; }
+mod r#type { mod k {} use crate::k::*; fn a(it: u32) { match it { LOUD => {} _ => {} } } }
+mod r#fn { pub mod inner { pub const WIDE: u32 = 2; } }
+fn r#fn() {}
+mod b { use crate::r#fn::*; fn b(it: u32) { match it { Other => {} } } }
+//                                                     ^
+mod c { use crate::r#fn::inner::*; fn c(it: u32) { match it { WIDE => {} Other => {} } } }
+//                                                                       ^
+END
+marked raws.rs non_snake_case
+
 # The usual prelude of a crate's own, with what a `*` brings in from `std`.
 cat > prelude.rs <<'END'
 mod prelude { pub use std::cmp::Ordering::*; }

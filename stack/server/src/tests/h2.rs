@@ -783,6 +783,27 @@ fn a_request_that_is_not_complete_in_time_is_reset() {
 }
 
 #[test]
+fn an_upload_beside_a_slow_handler_is_read_after_it() {
+    let slow = |call: &Call| {
+        std::thread::sleep(SHORT * 2);
+        Response::text(200, &call.body.len().to_string())
+    };
+    let router = Router::new().route("POST", "/slow", Box::new(slow) as Handler);
+    let mut sent = Client::new();
+    sent.post(1, "/slow", &[]).post(3, "/slow", &[]).data(1, b"all", true);
+    // More than one read takes, so the end is still unread when the handler returns.
+    for _ in 0..3 {
+        sent.data(3, &[0; 16 * 1024], false);
+    }
+    let mut client = Stalled::new(&sent.data(3, b"end", true).sent, PATIENCE);
+    serve_stalled(&mut client, &router, SHORT).unwrap();
+    let out = Out::new(&client.output);
+    assert_eq!(out.on(1).text(), "3");
+    assert_eq!(out.on(3).reset, None);
+    assert_eq!(out.on(3).text(), (3 * 16 * 1024 + 3).to_string());
+}
+
+#[test]
 fn what_the_client_sends_is_looked_at_while_a_response_waits_for_window() {
     let (calls, router) = counted();
     let mut sent = Client::new();

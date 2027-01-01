@@ -352,6 +352,18 @@ fn urls_and_the_import_map_name_the_hashed_files_under_the_prefix() {
 }
 
 #[test]
+fn the_import_map_keeps_the_case_of_module_paths() {
+    let manifest = Manifest::from_json(
+        r#"{"lib/Util.JS":"lib/Util.1.JS","data.Json":"data.2.Json","icon.PNG":"icon.3.PNG"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        manifest.import_map("/assets").unwrap(),
+        r#"{"imports":{"/assets/data.Json":"/assets/data.2.Json","/assets/lib/Util.JS":"/assets/lib/Util.1.JS"}}"#
+    );
+}
+
+#[test]
 fn a_rewritten_reference_is_quoted_and_escaped() {
     assert_eq!(css::quoted("a.png?x=\"1\"\\"), r#""a.png?x=\"1\"\\""#);
     assert_eq!(css::quoted("a\nb"), "\"a\\a b\"");
@@ -559,6 +571,9 @@ fn a_slash_is_read_as_the_grammar_reads_it() {
     assert_eq!(js_minified("x = [ /a b/g , / c/ ]"), "x=[/a b/g,/ c/]");
     assert_eq!(js_minified("if ( a ) / b /.test( c )"), "if(a)/ b /.test(c)");
     assert_eq!(js_minified("return / [/] x /"), "return/ [/] x /");
+    assert_eq!(js_minified("return\u{a0}/a +b/.test(s)"), "return/a +b/.test(s)");
+    // The flags end there too, and the next word is not one of them.
+    assert_eq!(js_minified("if(c) return\u{a0}/a/\u{2028}throw /a +b/"), "if(c)return/a/\nthrow/a +b/");
     assert_eq!(js_minified("x = `${ a }` / 2"), "x=`${a}`/2");
     assert_eq!(js_minified("x = a.if ( b ) / 2"), "x=a.if(b)/2");
     assert_eq!(js_minified("x = a.return / 2 / b.of / 3"), "x=a.return/2/b.of/3");

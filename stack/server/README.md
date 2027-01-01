@@ -92,7 +92,7 @@ The server uses `chunked::Limits::new(MAX_BODY)` in both modes. It doesn't take 
 | HTTP/1 write | `TIMEOUT` for a buffered answer, **per piece** for a streamed one (head with first piece). The 64 KiB slices of a blocking write (`WRITE_SLICE`) share its deadline | Close |
 | HTTP/2 cleartext preface detection | `TIMEOUT` for the first byte, then `TIMEOUT` to finish or differ from the preface | Close |
 | HTTP/2 connection since start or last answer | `TIMEOUT` with no open request, twice that (20 s) with requests in progress but no answer. PING doesn't restart it | `GOAWAY` `NO_ERROR` |
-| HTTP/2 incomplete body | `TIMEOUT` from decoding the request headers, checked between turns of the connection loop | `RST_STREAM` `CANCEL` |
+| HTTP/2 incomplete body | `TIMEOUT` from decoding the request headers, without the time in which the connection answers other requests, checked between turns of the connection loop | `RST_STREAM` `CANCEL` |
 | HTTP/2 write | `TIMEOUT` per batch of frames, with at most 64 KiB of body (`PART`) per batch | Close |
 | HTTP/2 wait for the client's windows | One allowance per answer, initially `TIMEOUT`. Sending data earns back 1 s per 4,096 bytes (`MIN_RATE`), up to `TIMEOUT`. A new piece doesn't reset it | Close |
 | After `101` | No read timeout; writes keep the socket timeout. The new protocol can set both on [`Wire`](../http/src/response.rs) | Up to that protocol |

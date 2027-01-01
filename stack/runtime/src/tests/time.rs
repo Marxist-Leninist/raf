@@ -2,6 +2,7 @@ use crate::executor::time_left;
 use crate::{block_on, sleep, sleep_until, spawn, time, timeout, yield_now, Elapsed};
 use std::cell::RefCell;
 use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -82,6 +83,29 @@ fn timeouts_that_end_early_do_not_pile_up_until_their_deadlines() {
         assert_eq!(timeout(Duration::from_millis(20), sleep(hour)).await, Err(Elapsed));
         drop(kept);
         assert_eq!(time::pending(), 0);
+    });
+}
+
+/// Polls `future` once and keeps it.
+async fn start<F: Future + Unpin>(future: &mut F) {
+    std::future::poll_fn(|cx| std::task::Poll::Ready(assert!(Pin::new(&mut *future).poll(cx).is_pending()))).await;
+}
+
+#[test]
+fn a_timer_kept_from_an_earlier_block_on_is_not_taken_for_a_new_one() {
+    let hour = Duration::from_secs(3600);
+    let mut kept = sleep(hour);
+    let mut dropped = sleep(hour);
+    block_on(start(&mut kept));
+    block_on(start(&mut dropped));
+    block_on(async {
+        let mut new = sleep(hour);
+        start(&mut new).await;
+        drop(dropped);
+        assert_eq!(time::pending(), 1);
+        // It gets a timer of its own, and does not take that of `new`.
+        start(&mut kept).await;
+        assert_eq!(time::pending(), 2);
     });
 }
 

@@ -61,6 +61,7 @@ words:
   - {"word": "lsp", "meaning": "The Language Server Protocol, which editors speak"}
   - {"word": "mail", "meaning": "E-mail: messages and sending them"}
   - {"word": "malloc", "meaning": "Memory allocation"}
+  - {"word": "metal", "meaning": "Apple’s Metal API for graphics and computation"}
   - {"word": "metrics", "meaning": "Metrics"}
   - {"word": "middleware", "meaning": "Layers around request handlers"}
   - {"word": "migrate", "meaning": "Schema migrations (the word sqlx and Diesel use for the command)"}

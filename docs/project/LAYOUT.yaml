@@ -78,6 +78,7 @@ stack_crates:
   - log
   - lsp
   - mail
+  - metal
   - metrics
   - middleware
   - migrate

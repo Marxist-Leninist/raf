@@ -261,6 +261,14 @@ pub fn chosen<'a, 'b: 'a>(a: &'a u8, b: &'b u8) -> impl Future<Output = ()> + 'a
 pub trait Reads<'r> { type Out; }
 async fn look<'b, S: Reads<'b> + Drop>(s: S, b: &'b u8) { let _ = s; let _ = b; }
 pub fn looked<'a, S: Reads<'a> + Drop + 'a>(s: S, b: &'a u8) -> impl Future<Output = ()> + 'a { look(s, b) }
+
+// An argument whose type has a generic associated type in it lives for that one's lifetimes, and its trait's (#1379).
+pub trait Source { type Of<'a>: Iterator + Drop where Self: 'a; fn read(&mut self) -> Self::Of<'_>; }
+pub fn opened<'a, R: Source>(r: R::Of<'a>) -> impl Future<Output = ()> + 'a where R: 'a { list(r) }
+pub fn read<'a, R: Source>(r: &'a mut R) -> impl Future<Output = ()> + 'a { list(r.read().enumerate()) }
+pub fn crossed<'a, 'b, R: Source, S: Source>(r: (S::Of<'a>, &'b u8, R::Of<'b>)) -> impl Future<Output = ()>
+where R: 'b, S: 'a { keep(r) }
+pub fn listener<'a, R: Source>(f: &'a dyn Fn(R::Of<'_>)) -> impl Future<Output = ()> + 'a where R: 'a { keep(f) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
@@ -284,6 +292,8 @@ async fn accept<S: for<'x> Takes<&'x u8> + Drop>(s: S) { let _ = s; }
 async fn relay<S, U>(s: S, u: U) where S: for<'x> Takes<&'x u8> + Drop, U: for<'x> Takes<<S as Takes<&'x u8>>::Out> + Drop { let _ = (s, u); }
 async fn visit<'a, C>(c: &'a C) where &'a C: IntoIterator { let _ = c; }
 async fn pick<'a, 'b, S: Takes<&'b u8> + Drop>(s: S, a: &'a u8, b: &'b u8) { let _ = s; let _ = a; let _ = b; }
+async fn list<I: Iterator + Drop>(i: I) { let _ = i; }
+pub trait Source { type Of<'a>: Iterator + Drop where Self: 'a; fn read(&mut self) -> Self::Of<'_>; }
 pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
 pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
 pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
@@ -293,6 +303,9 @@ pub fn taken(s: u8) -> impl Future<Output = ()> ensures { ⊥ } { accept(s) }
 pub fn relayed(s: u8, u: u8) -> impl Future<Output = ()> ensures { ⊥ } { relay(s, u) }
 pub fn visited<'a, C>(c: &'a C) -> impl Future<Output = ()> + 'a where &'a C: IntoIterator ensures { ⊥ } { visit(c) }
 pub fn picked<'a, 'b: 'a>(s: u8, a: &'a u8, b: &'b u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { pick(s, a, b) }
+pub fn crossed<'a, 'b, R: Source, S: Source>(r: (S::Of<'a>, &'b u8, R::Of<'b>)) -> impl Future<Output = ()>
+where R: 'b, S: 'a ensures { ⊥ } { keep(r) }
+pub fn read<'a, R: Source>(r: &'a mut R) -> impl Future<Output = ()> + 'a ensures { ⊥ } { list(r.read().enumerate()) }
 
 // `stored` keeps its promise. With a false one, `stored_again` could be proved from it.
 pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
@@ -300,11 +313,11 @@ pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a ensures 
 END
 proving_step contracts app "${source[@]}"
 fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
-if [ "$(grep -c 'error: ' "$work/errors")" != 10 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 10 ]; then
+if [ "$(grep -c 'error: ' "$work/errors")" != 12 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 12 ]; then
   cat "$work/errors"
   exit 1
 fi
-for name in both parted joined waited lent taken relayed visited picked stored_again; do
+for name in both parted joined waited lent taken relayed visited picked crossed read stored_again; do
   grep -qF "error: \`$name\` has goals" "$work/errors" || { cat "$work/errors"; exit 1; }
 done
 

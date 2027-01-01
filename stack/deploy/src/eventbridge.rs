@@ -57,7 +57,7 @@ fn field(text: &str, first: u32) -> Option<String> {
 /// day of the month and the day of the week runs on either in UNIX, which AWS
 /// cannot say: it is refused.
 pub fn aws_cron(cron: &str) -> Option<String> {
-    let parts: Vec<&str> = cron.split(' ').collect();
+    let parts = crate::schedule::cron_fields(cron);
     let [minute, hour, day, month, weekday] = parts.as_slice() else {
         return None;
     };

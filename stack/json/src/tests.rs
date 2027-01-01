@@ -1,7 +1,7 @@
 //! The properties the crate doc claims, checked here until they are
 //! contracts: round trips over generated values, and the RFC 8259 edges.
 
-use crate::{decode, encode, quote, Value, MAX_DEPTH};
+use crate::{decode, encode, encode_pretty, quote, Value, MAX_DEPTH};
 
 /// A small deterministic generator, so a failure reproduces from its seed.
 struct Rng(u64);
@@ -280,4 +280,119 @@ fn a_whole_number_is_written_as_its_integer_is() {
     for n in [9007199254740992.0, 9007199254740994.0, 1e21, -1e21, f64::MAX, 5e-324, 0.5, -0.5] {
         assert_eq!(encode(&Value::Number(n)), format!("{n}"), "{n} the general way");
     }
+}
+
+/// Removes spaces and line breaks that lie outside JSON strings, so indented
+/// output can be checked to match `encode` in every other byte.
+fn strip_json_whitespace(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+        } else if ch == '"' {
+            in_string = true;
+            out.push(ch);
+        } else if !matches!(ch, ' ' | '\n') {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+#[test]
+fn encode_pretty_formats_nested_and_empty_containers() {
+    let doc = Value::Object(vec![
+        ("name".into(), Value::String("rattle\n\"v1\"".into())),
+        ("ok".into(), Value::Bool(true)),
+        ("empty_array".into(), Value::Array(vec![])),
+        ("empty_object".into(), Value::Object(vec![])),
+        (
+            "nested".into(),
+            Value::Array(vec![
+                Value::Number(1.0),
+                Value::Number(-0.0),
+                Value::Number(f64::NAN),
+                Value::Object(vec![
+                    ("inner".into(), Value::Array(vec![Value::Bool(false), Value::Null])),
+                    ("empty".into(), Value::Object(vec![])),
+                ]),
+            ]),
+        ),
+    ]);
+    let want = concat!(
+        "{\n",
+        "  \"name\": \"rattle\\n\\\"v1\\\"\",\n",
+        "  \"ok\": true,\n",
+        "  \"empty_array\": [],\n",
+        "  \"empty_object\": {},\n",
+        "  \"nested\": [\n",
+        "    1,\n",
+        "    -0,\n",
+        "    null,\n",
+        "    {\n",
+        "      \"inner\": [\n",
+        "        false,\n",
+        "        null\n",
+        "      ],\n",
+        "      \"empty\": {}\n",
+        "    }\n",
+        "  ]\n",
+        "}",
+    );
+    let got = encode_pretty(&doc);
+    assert_eq!(got, want);
+    assert_eq!(strip_json_whitespace(&got), encode(&doc));
+    assert_eq!(decode(&got), decode(&encode(&doc)));
+}
+
+#[test]
+fn encode_pretty_formats_scalars_and_empty_roots_without_trailing_newline() {
+    for value in [
+        Value::Null,
+        Value::Bool(true),
+        Value::Bool(false),
+        Value::Number(42.0),
+        Value::Number(-0.0),
+        Value::Number(f64::INFINITY),
+        Value::String("a b\nc".into()),
+        Value::Array(vec![]),
+        Value::Object(vec![]),
+    ] {
+        assert_eq!(encode_pretty(&value), encode(&value));
+    }
+}
+
+#[test]
+fn decode_reads_back_what_encode_pretty_wrote() {
+    for seed in 1..=500u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let value = arbitrary(&mut rng, 4);
+        let compact = encode(&value);
+        let pretty = encode_pretty(&value);
+        assert_eq!(strip_json_whitespace(&pretty), compact, "seed {seed}: {pretty}");
+        assert_eq!(decode(&pretty), decode(&compact), "seed {seed}: {pretty}");
+        assert_eq!(decode(&pretty), Ok(value), "seed {seed}: {pretty}");
+    }
+}
+
+#[test]
+fn encode_pretty_caps_indent_for_deeply_nested_values() {
+    let depth = MAX_DEPTH + 40;
+    let mut value = Value::Number(1.0);
+    for _ in 0..depth {
+        value = Value::Array(vec![value]);
+    }
+    let pretty = encode_pretty(&value);
+    assert_eq!(strip_json_whitespace(&pretty), encode(&value));
+    let max_indent = pretty.lines().map(|line| line.bytes().take_while(|&b| b == b' ').count()).max().unwrap();
+    assert_eq!(max_indent, MAX_DEPTH * 2);
 }

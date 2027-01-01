@@ -220,6 +220,19 @@ fn a_mixed_checkbox_does_not_read_as_unchecked() {
 }
 
 #[test]
+fn only_editable_values_add_a_tab_stop() {
+    let page = el("main", &[], vec![
+        el("div", &[("contenteditable", "false")], vec![text("Original title")]),
+        el("div", &[("contenteditable", "")], vec![]),
+        el("div", &[("contenteditable", "True")], vec![]),
+        el("div", &[("contenteditable", "plaintext-only")], vec![]),
+        el("div", &[("contenteditable", "false"), ("tabindex", "0")], vec![]),
+        el("button", &[("contenteditable", "false")], vec![text("Save")]),
+    ]);
+    assert_eq!(focus_order(&page), [vec![1], vec![2], vec![3], vec![4], vec![5]]);
+}
+
+#[test]
 fn an_unparseable_tabindex_keeps_default_focusability() {
     let root = el(
         "div",

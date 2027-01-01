@@ -12,4 +12,6 @@ For more than one page, have the step write more files into `_site/`. The job th
 
 ## What has run
 
-On 2026-12-25, in a private repository: the build job proved the program, wrote the page and uploaded it as the Pages artifact. **Publishing it has not run**: that needs a public page.
+On 2026-12-25, in a private repository: the build job proved the program, wrote the page and uploaded it as the Pages artifact.
+
+On 2026-12-29, in a [public repository](https://github.com/BackendCat/rattle-actions-check): [a push to `main`](https://github.com/BackendCat/rattle-actions-check/actions/runs/52561731065) also published [the page](https://backendcat.github.io/rattle-actions-check/). Read back over HTTPS, it was what the proved program prints.

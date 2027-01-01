@@ -1,6 +1,6 @@
 //! `json`: JSON values, read and written, for the Rattle back end.
 //!
-//! Owns: `Value`, `decode`, `encode`, `wire` (a program's own types as
+//! Owns: `Value`, `decode`, `encode`, `encode_pretty`, `wire` (a program's own types as
 //! JSON: `Wire`, `record!`, `to_string`, `from_str`), `pointer` (JSON Pointer,
 //! RFC 6901), `patch` (JSON Patch, RFC 6902), `merge` (JSON Merge Patch, RFC
 //! 7396) and `schema` (a subset of JSON Schema draft 2020-12). Pure: no I/O.
@@ -26,12 +26,14 @@ mod encode;
 pub mod merge;
 pub mod patch;
 pub mod pointer;
+mod pretty;
 mod run;
 pub mod schema;
 pub mod wire;
 
 pub use decode::{decode, Refused, MAX_DEPTH};
 pub use encode::{encode, quote};
+pub use pretty::encode_pretty;
 pub use wire::{from_str, to_string, Mismatch, Unreadable, Wire};
 
 #[derive(Clone, Debug, PartialEq)]

@@ -232,6 +232,17 @@ fn every_split_gives_the_same_values() {
 }
 
 #[test]
+fn a_big_number_keeps_its_sign() {
+    for text in ["+9223372036854775808", "-9223372036854775809"] {
+        let reply = format!("({text}\r\n");
+        assert_eq!(parse_byte_by_byte(reply.as_bytes(), Limits::default()), Ok(vec![Value::BigNumber(text.to_string())]));
+    }
+    for reply in [b"(+\r\n".as_slice(), b"(+-1\r\n"] {
+        assert!(matches!(parse_all(reply, Limits::default()), Err(Error::Protocol(_))));
+    }
+}
+
+#[test]
 fn the_extremes_of_an_integer_parse() {
     // i64::MIN and i64::MAX are valid RESP integers. The magnitude of
     // i64::MIN does not fit in a positive i64, so it is accumulated as a
@@ -690,6 +701,32 @@ fn a_session_auth_selects_and_runs_commands_in_order() {
     assert_eq!(conn.del(&["a", "b"]).unwrap(), 2);
     assert_eq!(conn.incr("counter").unwrap(), 43);
     assert!(conn.expire("name", 60).unwrap());
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn an_empty_command_is_refused_before_anything_is_sent() {
+    let fake = Fake::start(|p| {
+        assert!(p.closed());
+    });
+    let mut conn = connect(&fake);
+    let result = conn.command(&[]);
+    assert!(matches!(result, Err(Error::BadRequest(_))), "{result:?}");
+    assert!(conn.is_usable());
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn an_empty_command_in_a_pipe_keeps_the_whole_batch_from_being_sent() {
+    let fake = Fake::start(|p| {
+        assert!(p.closed());
+    });
+    let mut conn = connect(&fake);
+    let result = conn.pipe(&[&[b"INCR", b"counter"], &[]]);
+    assert!(matches!(result, Err(Error::BadRequest(_))), "{result:?}");
+    assert!(conn.is_usable());
     drop(conn);
     fake.finish();
 }

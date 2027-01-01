@@ -110,6 +110,7 @@ CRATES=(
   "google:google:client,json,secrets,no_panic"
   "google-live:google_live:client,json,tls,google,secrets"
   "vulkan:vulkan:"
+  "metal:metal:"
   "stablehlo:stablehlo:"
 )
 # The crates with a test that works against a clock and needs a good part of its limit on an idle machine. Nothing else

@@ -430,7 +430,7 @@ fn in_c(value: Value) -> String {
     if value.number < 0 { format!("({}{suffix} - 1)", value.number + 1) } else { format!("{}{suffix}", value.number) }
 }
 
-/// The macros whose text is an integer or a string: each name with its line in Rattle and its assertion in C.
+/// The macros whose text is an integer, a float or a string: each name with its line in Rattle and its assertion in C.
 /// The last is the first macro that was not looked at, if one was not.
 fn macros(source: &Source, header: Header, files: &BTreeSet<usize>) -> (Vec<(String, &'static str, String, String)>, Header, Option<String>) {
     let (mut all, mut unread) = (MAX_ALL_GROWTH, None);
@@ -450,18 +450,22 @@ fn macros(source: &Source, header: Header, files: &BTreeSet<usize>) -> (Vec<(Str
         let tokens = expand(&one.body, &bodies, &mut vec![one.name.as_str()], &mut left);
         all -= most - left;
         let Some(tokens) = tokens else { continue };
-        if tokens.is_empty() {
+        let mut literal = tokens.as_slice();
+        while let [Token::Sign("("), inner @ .., Token::Sign(")")] = literal {
+            literal = inner;
+        }
+        if literal.is_empty() {
             continue;
         }
         let name = rattle_name(&one.name);
-        let texts: Vec<&Vec<u8>> = tokens
+        let texts: Vec<&Vec<u8>> = literal
             .iter()
             .filter_map(|token| match token {
                 Token::Text(text) => Some(text),
                 _ => None,
             })
             .collect();
-        if texts.len() == tokens.len() {
+        if texts.len() == literal.len() {
             let mut bytes: Vec<u8> = Vec::new();
             for text in texts {
                 bytes.extend_from_slice(text);
@@ -472,7 +476,7 @@ fn macros(source: &Source, header: Header, files: &BTreeSet<usize>) -> (Vec<(Str
             found.push((one.name.clone(), "", line, format!("_Static_assert(sizeof({}) == {length}, \"{}\");\n", one.name, one.name)));
             continue;
         }
-        if let Some((of, value)) = float(&tokens) {
+        if let Some((of, value)) = float(literal) {
             found.push((one.name.clone(), of, format!("pub const {name}: {of} = {value};\n"), String::new()));
             continue;
         }
@@ -487,10 +491,9 @@ fn macros(source: &Source, header: Header, files: &BTreeSet<usize>) -> (Vec<(Str
     (found, header, unread)
 }
 
-/// `1.5`, `-1.5` or `(1.5f)`: its type, and how Rattle writes it.
+/// `1.5`, `-1.5` or `1.5f`: its type, and how Rattle writes it.
 fn float(tokens: &[Token]) -> Option<(&'static str, String)> {
     match tokens {
-        [Token::Sign("("), inner @ .., Token::Sign(")")] => float(inner),
         [Token::Sign("-"), Token::Number(number)] => float_literal(number).map(|(of, value)| (of, format!("-{value}"))),
         [Token::Number(number)] => float_literal(number),
         _ => None,

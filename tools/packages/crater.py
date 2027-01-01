@@ -791,6 +791,9 @@ def pin(out, what):
     if path.exists():
         had = json.loads(path.read_text("utf-8"))
         if had != what:
+            if had == {k: v for k, v in what.items() if k not in ("old_sha256", "new_sha256")}:
+                raise SystemExit("%s was made before the SHA-256 of each compiler was kept, so nothing tells which ones made "
+                                 "its results: take another --out" % out)
             if {k for k in set(had) | set(what) if had.get(k) != what.get(k)} <= {"old_sha256", "new_sha256"}:
                 raise SystemExit("%s: a volume holds another compiler than the one that made these results (its `rattle` has "
                                  "another SHA-256): take another --out" % out)

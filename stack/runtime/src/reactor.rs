@@ -257,8 +257,6 @@ pub(crate) struct Reactor {
     /// One-shot: each is woken once, at the first wait it is ready in.
     #[cfg(any(unix, windows))]
     waiting: Vec<(u64, Raw, Interest, Waker)>,
-    #[cfg(any(unix, windows))]
-    next_key: u64,
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -270,8 +268,7 @@ impl Reactor {
     /// Wakes `waker` once `fd` is ready for `interest`. The key forgets it.
     #[cfg(any(unix, windows))]
     pub(crate) fn register(&mut self, fd: Raw, interest: Interest, waker: Waker) -> u64 {
-        let key = self.next_key;
-        self.next_key += 1;
+        let key = crate::executor::new_key();
         self.waiting.push((key, fd, interest, waker));
         key
     }

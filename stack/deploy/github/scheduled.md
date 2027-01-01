@@ -17,4 +17,6 @@ To run it now: Actions, Scheduled job, Run workflow. A program that needs a key 
 
 ## What has run
 
-**The schedule itself has not fired yet.** On 2026-12-25, in a private repository, the same file ran when started by hand: it proved the program and ran it. A `cron` of every five minutes, on the default branch, started no run in 50 minutes.
+On 2026-12-25, in a private repository: the same file ran when started by hand. It proved the program and ran it. A `cron` of every five minutes started no run in 50 minutes.
+
+On 2026-12-29, in a [public repository](https://github.com/BackendCat/rattle-actions-check), with a `cron` of every 15 minutes: [GitHub started it by the schedule](https://github.com/BackendCat/rattle-actions-check/actions/runs/52625556951). The run proved the program and ran it. The first start came about six hours after the workflow reached the default branch.

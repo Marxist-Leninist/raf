@@ -117,7 +117,7 @@ impl Store {
         if endpoint.contains("://") {
             format!("{}{path}", endpoint.trim_end_matches('/'))
         } else {
-            format!("http://{endpoint}{path}")
+            format!("http://{}{path}", endpoint.trim_end_matches('/'))
         }
     }
 

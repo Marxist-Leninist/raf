@@ -354,9 +354,9 @@ class Names(unittest.TestCase):
 
     def test_a_comment_of_antt_hides_no_docs(self):
         """AnTT's comments are `--` and `{- -}`. A quote or a brace in one is text, and so it is in a name in `« »`."""
-        for comment in ('a -- the delimiter is ".', "a -- isn't {", "a --", 'a --" {', "a --' \"", '----- a "', '-- see "src/*.rt', "(a)-- {", "a;-- {", "(-- {\n)", "{-- {\n}", "{a}-- {", "⦃-- {\na⦄",
+        for comment in ('a -- the delimiter is ".', "a -- isn't {", "a --", 'a --" {', "a --' \"", '----- a "', '-- see "src/*.rt', "(a)-- {", "a;-- {", "(-- {\n)", "{a}-- {", "⦃-- {\na⦄",
                         "a,-- {", "a.-- {", "a@-- {", '"a"-- {', "«a»-- {", "⦃a⦄-- {", '{- " { {- " -} -}', '{-" -}', "{-' { -}", '{-- " --}',
-                        "{-\n  { -} a -- {", 'a « " { »', "«a» « { »"):
+                        "{-\n  { -} a -- {", 'a « " { »', "«a» « { »", "a -- }", "a -- see /* here", "{- } -}", "{-}-}", "{--}", "« } »", '"{"', '"a\\"{"', "b'{'", "b'\"'", "b'\\'' -- {", "a // -- {"):
             for before in ("fn f() -> u8\n    ensures {\n    %s\n    }\n{ 0 }", "ghost a = {\n    %s\n};", "fn f() { prove! {\n    %s\n    } }",
                            "struct S { a: &'static b::C, ghost d: {\n    %s\n    } }", 'extern "C" fn f() ensures {\n    %s\n    } { }',
                            "const A: fn(u8) = loop { break |a: u8| ensures {\n    %s\n    } { } };"):
@@ -365,40 +365,109 @@ class Names(unittest.TestCase):
                     self.assertEqual(self.blocks(text)[0], [(text.count("\n") - 3, ("m", "g"))])
 
     def test_the_place_of_what_is_after_a_comment_of_antt_stays(self):
-        self.assertEqual(cargo_rattle._blank("a -- b\nc {- d\ne -} f « g » h", antt=True), "a     \nc     \n     f       h")
+        for text, wanted in (("a -- b\nc {- d\ne -} f « g » h", "a     \nc     \n     f       h"), ("a--b a---- \t-- c", "a--b a---- \t-- c"), ("{-1}\n-}{--}", "    \n      "),
+                             ('"a -- {\nb "c\\" }" d // e', "       \nb         d    e"), ("x.b'{' } b'a'c", "x.b'{' } b'a'c"), ("a » -- b", "a »     "), ("« a\nb »", "   \nb »"), ("b'\\\"' b", "      b"), ('"a\\\nb', "   \nb")):
+            with self.subTest(text):
+                self.assertEqual(cargo_rattle._blank("ensures {\n%s\n}" % text, antt=True), "ensures {\n%s\n}" % wanted)
 
-    def test_a_minus_sign_in_code_starts_no_comment(self):
-        for code in ("a --1", "a --b", "a - -1", "{-1}", "{ -1 }", "{-b}", "{-(1)}", "{-{ 1 }}", "{--1}", "m!(--1)", "a-- - 1", "a---1"):
+    def test_every_text_of_antt_is_read_by_its_rules(self):
+        """These are the places where rattle/compiler/syntax calls `braced_antt`."""
+        clauses = [word + " " + label for word in ("requires", "ensures", "always", "canceled", "panics_only_if", "spec", "total_if") for label in ("", "_a1 ", "r#a ")]
+        heads = ["fn f(a: [u8; 4]) -> [u8; 4] where [u8; 4]: A %s" % c for c in clauses + ["ensures * ", "requires*a ", 'for "x86-64-v3" ', "ghost a: "]]
+        heads += ["fn r#f() %s {\n}\n%s" % pair for pair in (("always", "spec "), ("ensures", 'for "a" '))] + ["|a: u8| ensures ", "|a| spec { b } { prove! ", "|| spec { a } { 1 }; fn f() spec ", "ghost a = ", "ghost a: ", "ghost ", "ghost a: {\n} = ", "ghost prove = ", "ensures prove ", "fn f() ghost spec: ", "fn f() always spec ", "fn f() requires *spec ",
+                  "fn f() { prove! ", "fn f() { prove ! ", "struct S { ghost a: ", "fn f() ensures // {\n ", "fn f() ensures /* { */ a /* { */ ", "fn a(b: fn(u8), c: [u8; { 4 }]) spec ", "} fn a() spec ", "fn $f() spec ", "fn f(a: /* ms */ u8) -> u8 total_if ", "fn f() -> A<{ 4 }> spec ", "fn f() -> A<{ 4 }, { 5 }> ensures { a } spec ", "'a' ensures ", "m!(a) ensures ", "m!{ (a) [b] } ghost ", "! (ensures ", *(word + " !(a && b(|c| ensures " for word in ("break", "if", "in", "match", "return", "while")), "if !{ prove! ", "impl A for ! { const B: C = |a| ensures ", "match a as ! { b(|c| ensures ", "fn f() -> m![u8] spec ", "macro_rules! m { () => { fn f() ensures ", "fn f($(a: u8)*) spec ", "fn f() -> ! spec ", "fn f<'a, T>() where T: 'a spec ",
+                  "fn f() -> A<'a, u8> spec ", "fn f() for \"a:\" {\n} spec ", "fn f(a: fn(u8) -> u8) spec ", "fn f() -> u8 where T: for<'a> A<'a> spec "]
+        heads += ["fn f() ensures { a }\n%s canceled " % (comment % last) for comment in ("// and never %s\n", "/* %s */", "/* * %s */ // %s\n".replace("%s", "", 1))
+                  for last in (":", "&", "+", "->", "::", "const", "dyn", "impl", "mut", "$", "'", "for", "<")]
+        for head in heads:
+            with self.subTest(head):
+                self.assertEqual(cargo_rattle._blank(head + '{\n a -- " {\n} b "', antt=True), cargo_rattle._blank(head) + "{\n a       \n} b  ")
+
+    def test_a_clause_of_a_closure_or_of_an_async_block_is_read_by_its_rules(self):
+        """`closure_body` in rattle/compiler/syntax/src/parser/primaries.rt: the clauses come after the `|` or after the type."""
+        text, left = '{\n a -- " {\n}', "{\n a       \n}"
+        heads = [start + word for word in ("always ", "canceled ", "panics_only_if ", "spec ", "total_if ") for start in ("|a: u8| -> u8 ", "|a| ", "|| ", "async ")]
+        heads += ["|a| ensures ", "|a| requires * ", "|a| spec b ", "|a| always r#b ", '|a| for "a" ', "|a| ghost b: ", "| | spec ", "move |a| spec ", "move || spec ", "async |a| spec ", "async move || spec ", "async move spec ",
+                  "return |a| spec ", "return || spec ", "break |a| spec ", "break 'a |a| spec ", "match || spec ", "if |a| spec ", "while || spec ", "for a in |a| spec ", "a = |a| spec ", "a => |a| spec ", "| A => |a| spec ", "let (| A) = f(|a| spec ", "| A | spec { a } => 1, " * 20 + "|a| spec ", "a => || spec ", "a >= || spec ", "&|a| spec ",
+                  "&mut |a| spec ", "&pin const || spec ", "&pin mut |a| spec ", "a..=|a| spec ", "if let 1.. | 0 = a {} |a| -> u8 spec ", "if let 1.. | 0 = a {} let b = |a| spec ", "while let | 1.. | 0 = a {} f(|a| spec ", "{ #![a] |a| spec ", "|a: [u8; { match 1 { _ => 1 } }]| spec ", "|A { a: | B | C }| spec ", "|(| A | B)| spec ", "|[| A | B, c]: [A; 2]| spec ", "break 'match |a| spec ",
+                  "{ |a| spec ", "$(|a| spec ", "{} |a| -> u8 spec ", "{} || -> u8 spec ", "|A { a: | B | C }| -> u8 spec ", "f({ 1 } | 2, |a| spec ", "; |a| spec ", "f(|a| spec ", "f(1, |a, b| spec ", "[|a| spec ", "#[inline] |a| spec ", "#[a([1])] |a: [u8; 1]| spec ", "a[0]; |a| spec ", "|(a, b): (u8, u8)| spec ", "|(1 | _): u8| spec ", "|A { a }| spec ", "|a: [u8; 2]| spec ",
+                  "|a| |b| spec ", "a | |b| spec ", "a || || spec ", "|a| { |b| spec ", "|a| f(|b| spec ", "|a| -> A<'a, B> spec ", "|a: &'a u8| -> &'a u8 spec ", "|a| -> impl Fn(u8) -> u8 spec ", "fn f() { |a| spec ", "fn f() spec {\n} { |a| spec ",
+                  "A {} | B {} => |a| spec ", "{} | a; |a| spec ", "{} | a => |a| spec ", "{ {} | a; } |a| -> u8 spec ", "|a| ensures { a } spec ", "|a| requires { a } spec ", "|a| ghost b: { a } spec ", "|a| spec b { a } always ", "|a| spec _b { a } always ", "|a| spec { a } ensures { b } always ", "|a| spec { a } { a }; |a| spec "]
+        for head in heads:
+            for after in (" {", "\n// a\n/* b * /* c */ */ {", " ensures { a } {", " requires { a } {", " ghost b: { a } {", ' for "a" { a } {', " total_if { a } {", "{"):
+                with self.subTest(head=head, after=after):
+                    self.assertEqual(cargo_rattle._blank(head + text + after, antt=True), cargo_rattle._blank(head) + left + cargo_rattle._blank(after))
+
+    def test_a_word_after_an_operator_or_in_a_pattern_starts_no_clause(self):
+        operands = ("a ", "a_ ", "_ ", "1 ", '"a" ', "'a' ", "f(a) ", "a[0] ", "#[a] a[0] ", "a? ", "{} ", "unsafe { a } ", "{ {} | a } ", "1. < 2. ", "a.. ", "if let 1.. | 0 = a ", "a.0 ", "a!{} ", "a![1] ", "![a] ", "true ", "b'a' ", 'r"a" ', "self ", "r#move ", "$match ", "$mut ", "$return ", "a.await ", "continue ", "continue 'a ", "continue 'break ", "for ", "a as u8 ", "f::<u8> ", "let ", "|a| a ", "|a| spec ", "|a| always == a ", "|a| spec as a ", "|a| spec b c ")
+        heads = [a + op + word for a in operands for op in ("| ", "|| ") for word in ("spec ", "always a ")]
+        heads += ["|a| a + spec ", "|a| (spec ", "|a| a::spec ", "|a| -> spec ", "|a| -> &'a spec ", "|a| spec + always ", "|a| spec * always ", "|a| spec * ", "|a| spec; always ", "|a| spec.a(b) + always ", "|a, spec ", "|(a | spec ", "|| a, spec ", "async { spec ", "move spec ", "a | b | spec ", "{} |a| spec "]
+        for head in heads:
+            code = head + "{\n 1 -- {\n} {"
+            with self.subTest(head):
+                self.assertEqual(cargo_rattle._blank(code, antt=True), cargo_rattle._blank(code))
+        for head in ("| spec ", "| A | spec ", "1, | spec ", "; || always "):
+            for after in (" => 1", " | A => 1", ").a", ";\n{", "\nformat!()"):  # no body, so it is a pattern or a value
+                code = head + "{\n 1 -- a\n}" + after
+                with self.subTest(code):
+                    self.assertEqual(cargo_rattle._blank(code, antt=True), cargo_rattle._blank(code))
+                    for later in ("\nfn f() spec {\n", "; || ensures {\n", "; || spec {\n"):
+                        self.assertEqual(cargo_rattle._blank(code + later + ' -- "\n} {', antt=True), cargo_rattle._blank(code) + later + "     \n} {")
+        for arm in ("1 }", "\n{ 1 } }"):  # AnTT's text has no end on that line
+            code = "match a { | spec { c: 'b' } | spec { c: '\"' } => " + arm
             with self.subTest(code):
-                self.assertEqual(cargo_rattle._blank(code + " } -}", antt=True), code + " } -}")
-        for text, wanted in (('"a -- b {- c" -}', '"           " -}'), ('r#"a -- " {- b"# -}', "                 -}"), ("// a -- b\n-}", "         \n-}"),
-                             ("/* {- */ -}", "         -}"), ('"« " »', '"  " »'), ("'-'- 1", "   - 1")):
+                self.assertEqual(cargo_rattle._blank(code + '\nfn f() ensures {\n -- "\n}', antt=True), cargo_rattle._blank(code) + "\nfn f() ensures {\n     \n}")
+
+    def test_code_has_no_comments_of_antt(self):
+        """A word that isn't reserved starts a clause only after `fn NAME`, and no name after `->` or `:` does."""
+        heads = [before + word + " " for before in ("fn f() -> ", "fn f() where T: ", "if ") for word in ("always", "canceled", "panics_only_if", "spec", "total_if")]
+        for head in heads + ["if spec ", "fn f(); if always ", "fn f() { if total_if ", "fn f() -> spec ", "fn f() -> &mut always ", "fn f() -> &always ", "fn f() -> *const spec ", "fn f() -> A<dyn spec ", "fn f() {} if spec ", "fn f() -> &'a spec ", "fn f() -> &'a mut spec ", "fn f() where T: for<'a> spec ", "fn f() where T: for<'a, 'b: 'a> spec ", "fn f() -> & /* a * b */ spec ",
+                     "fn f() -> & // a\n spec ", "fn f() { break 'ensures ", "fn f() { break 'ghost ", "fn f() 'spec ", "fn $spec ", "fn f() for 'a' ", "ensures '{' ", "ensures r\"a\" ", "ensures \"a\" ", "ghost a => ", "m!(fn f() for a \"b\" ", "fn f() -> impl canceled ", "fn f() -> a::spec ", "fn f() -> A<u8> + spec ",
+                     "if r#ghost ", "if $ghost ", "if an_ensures ", "if ensures_a ", "if prove_a! ", "m!(fn f) (if spec ", "m![fn f] [if spec ", "{ fn f } { if spec ", "fn f(a: fn(u8) spec ",
+                     "fn f() { m!(spec ", 'if for "a" ', "ghost a ", "ghost a, b: ", "ensures a b ", "ghost * ", "m!(ensures ", "$match!(ensures ", "_m! [(a) requires ", "m!{ prove! ", "m!(n!(a) ghost ", "m!(fn f() spec ", "prove ", "fn (a) spec ", "a = ", ""]:
+            for code in ("{\n 1 -- {\n} ", "{\n {- 1}\n} -}", "{\n«a\n} » "):
+                with self.subTest(head=head, code=code):
+                    self.assertEqual(cargo_rattle._blank(head + code, antt=True), cargo_rattle._blank(head + code))
+
+    def test_a_text_of_antt_that_nothing_closes_hides_no_docs(self):
+        """The compiler refuses each of these, so what follows is read as code."""
+        for text in ("ensures { a -- }", "ensures {- 1", "ensures { {- 1 }\nb -}", "ensures {\n{- 1}", "ensures {\n{- {- -}", "ensures {\n{"):
+            with self.subTest(text):
+                self.assertEqual(self.blocks(text + "\n/// Docs.\nfn g() {}\n")[0], [(text.count("\n") + 2, ("g",))])
+                self.assertEqual(cargo_rattle._blank(text + '\nghost {\n-- "\n}"', antt=True), cargo_rattle._blank(text + '\nghost {\n-- "\n}"'))
+        for text in ("ensures { a -- }\n}", "ensures { {- }\n-} }"):  # its text isn't on one line, and doesn't start on a new one
+            self.assertEqual(cargo_rattle._blank(text, antt=True), text)
+        self.assertEqual(cargo_rattle._blank("ensures { « }» }\n" * 3, antt=True), "ensures {      }\n" * 3)
+        self.assertEqual(cargo_rattle._blank('ensures { a {- " -} }\r\nghost {\r\n-- "\r\n}', antt=True), "ensures { a         }\r\nghost {\r\n     \n}")
+
+    def test_a_minus_sign_in_code_leaves_docs_and_their_paths(self):
+        for before, after in (("fn a() -> i32 {- 1}\n", "fn b(x: i32) -> i32 {x-}\n"), ("fn a() -> i32 { 1 -- 2 }\n", ""), ("fn a() -> i32 {\n    1 -- {2}\n}\n", "")):
+            with self.subTest(before + after):
+                self.assertEqual(self.blocks(before + "/// Docs.\nfn g() {}\n" + after)[0], [(before.count("\n") + 1, ("g",))])
+
+    def test_a_long_line_is_read_fast(self):
+        for text in ('"a": "https://x.y/z", ', ": // ", "fn // ", "ensures /* a */ ", "& /* a ", "« ", "ensures {} « ", "// a:\n", "|| spec {\n", "|| -> A spec {\n", "|| spec {} ", "|a| spec {}{}", "|a| spec {} /* a", "| "):
+            with self.subTest(text):
+                text *= 800000 // len(text)
+                start = time.process_time()
+                self.assertEqual(len(cargo_rattle._blank(text, antt=True)), len(text))
+                self.assertLess(time.process_time() - start, 5)  # some took 15 seconds
+
+    def test_a_comment_that_nothing_closes_is_looked_for_once(self):
+        calls, before = [], sys.getprofile()
+        sys.setprofile(lambda _frame, event, _function: calls.append(event.endswith("call")))
+        try:
+            cargo_rattle._blank("; |a| spec {\n" * 2000 + "{-", antt=True)
+        finally:
+            sys.setprofile(before)
+        self.assertGreater(sum(calls), 2000)
+        self.assertLess(sum(calls), 1000 * 2000)  # 129 for each line, and 5091 when each line looks for it again
+
+    def test_antt_outside_its_braces_and_rust_inside_them(self):
+        for text, wanted in (('"ensures {" a -- b', '"         " a -- b'), ("// ensures {\na -- b", "            \na -- b"), ("/* fn f() */ spec {\n-- a\n}", "             spec {\n-- a\n}"),
+                             ("// ensures\n{\n-- a\n}", "          \n{\n-- a\n}"), ("ensures {\n/* a\n} /* b */", "ensures {\n/* a\n}        ")):
             with self.subTest(text):
                 self.assertEqual(cargo_rattle._blank(text, antt=True), wanted)
-
-    def test_a_mark_that_nothing_closes_hides_no_docs(self):
-        for mark in ("{- 1}", "« ", '-->"', "a {- {- -}"):
-            with self.subTest(mark):
-                self.assertEqual(self.blocks(mark + "\n/// Docs.\nfn g() {}\n")[0], [(2, ("g",))])
-        self.assertEqual(cargo_rattle._blank("« a\nb »", antt=True), "« a\nb »")  # a name ends with its line
-        self.assertEqual(cargo_rattle._blank('{- 1}\na -- "', antt=True), "{- 1}\na     ")  # the other comments are still found
-        self.assertEqual(cargo_rattle._blank('« a -- " b', antt=True), "« a       ")
-        self.assertEqual(cargo_rattle._blank('a -1 «"» b {-1} «"»', antt=True), "a -1     b {-1}    ")
-
-    def test_a_line_of_names_that_nothing_closes_is_read_once(self):
-        """Else a line of 80,000 `«` takes half a minute."""
-        asked, real = [], cargo_rattle._ANTT_COMMENT
-
-        class Counting:
-            def match(self, text, at):
-                asked.append(at)
-                return real.match(text, at)
-        with mock.patch.object(cargo_rattle, "_ANTT_COMMENT", Counting()):
-            self.assertEqual(cargo_rattle._blank("«" * 50 + "\n«a {» «\n«b }»", antt=True), "«" * 50 + "\n      «\n     ")
-            self.assertEqual(asked, [0, 51, 57, 59])
-            asked.clear()
-            self.assertEqual(cargo_rattle._blank("a\n" + "«" * 50, antt=True), "a\n" + "«" * 50)  # the last line, with no end
-        self.assertEqual(asked, [2])
 
     def test_a_first_line_is_an_attribute_if_only_blanks_and_comments_stand_before_its_bracket(self):
         for line in ("#![x]", "#! [x]", "#!/* c */[x]", "#! /* a */ /* b* */\t[x]", "#!/**/[x]", "#!// c\n[x]"):
@@ -436,10 +505,11 @@ class Names(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual([(line, code) for line, _, code in examples(text + "fn f() {}\n")], wanted)
 
-    def test_a_mark_that_nothing_closes_is_searched_once(self):
-        with mock.patch.object(cargo_rattle, "_ANTT_NESTED", mock.Mock(wraps=cargo_rattle._ANTT_NESTED)) as nested:
-            cargo_rattle._blank("{- " * 5, antt=True)
-        self.assertEqual(nested.search.call_count, 5)  # the first reads the four others and then the end
+    def test_a_text_of_antt_that_nothing_closes_is_searched_once(self):
+        for text in ("ensures {\n" * 50, "ensures { {- " * 50):
+            with self.subTest(text), mock.patch.object(cargo_rattle, "_ANTT_TOKEN", mock.Mock(wraps=cargo_rattle._ANTT_TOKEN)) as token:
+                self.assertEqual(cargo_rattle._blank(text, antt=True), text)
+                self.assertLess(token.search.call_count, 60)
 
     def test_the_end_of_a_quote_that_nothing_closes_is_searched_once(self):
         class Text(str):

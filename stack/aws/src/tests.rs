@@ -99,6 +99,17 @@ fn a_message_is_sent_signed_with_the_session_token() {
 }
 
 #[test]
+fn a_queue_message_can_have_one_mib_but_not_one_byte_more() {
+    let queue = "https://sqs.eu-north-1.amazonaws.com/123456789012/jobs";
+    let mut body = "é".repeat(512 * 1024);
+    let (id, request) = exchange(r#"{"MessageId":"m-1"}"#, |aws| sqs::send(aws, queue, &body, &DATE).unwrap());
+    assert_eq!(id, "m-1");
+    assert!(body_of(&request).contains(&body));
+    body.push('x');
+    assert!(matches!(sqs::send(&aws().loopback(9), queue, &body, &DATE), Err(Error::BadInput(_))));
+}
+
+#[test]
 fn received_messages_are_read_and_an_empty_queue_gives_none() {
     let queue = "https://sqs.eu-north-1.amazonaws.com/123456789012/jobs";
     let answer = r#"{"Messages":[{"MessageId":"m","ReceiptHandle":"r","Body":"b","MD5OfBody":"x"}]}"#;

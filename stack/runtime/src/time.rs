@@ -11,7 +11,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use crate::executor::current;
+use crate::executor::{current, new_key};
 
 /// So many entries of dropped timers are never worth clearing.
 const SPARE: usize = 64;
@@ -23,13 +23,11 @@ const SPARE: usize = 64;
 pub(crate) struct Timers {
     heap: BinaryHeap<Reverse<(Instant, u64)>>,
     wakers: HashMap<u64, Waker>,
-    next_key: u64,
 }
 
 impl Timers {
     fn insert(&mut self, at: Instant, waker: Waker) -> u64 {
-        let key = self.next_key;
-        self.next_key += 1;
+        let key = new_key();
         self.heap.push(Reverse((at, key)));
         self.wakers.insert(key, waker);
         key

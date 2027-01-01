@@ -424,10 +424,14 @@ impl Connection {
     /// Sends one command and reads its one reply. A server error reply comes
     /// back as `Error::Server` and the connection stays usable; a timeout, a
     /// protocol error or an I/O error makes it unusable. A push message is
-    /// not a reply: it is read and dropped while waiting.
+    /// not a reply: it is read and dropped while waiting. An empty argument
+    /// list is refused as `BadRequest` before anything is sent.
     pub fn command(&mut self, args: &[&[u8]]) -> Result<Value, Error> {
         if self.unusable {
             return Err(Error::Unusable);
+        }
+        if args.is_empty() {
+            return Err(Error::BadRequest("a command needs a name"));
         }
         let deadline = Instant::now().checked_add(self.options.timeout).ok_or(Error::BadRequest("the timeout is too long"))?;
         let result = self.round_trip(args, deadline);
@@ -446,7 +450,8 @@ impl Connection {
     /// replies are still read, so the connection stays in step. A push
     /// message is not a reply: it is read and dropped, and never shifts the
     /// replies. A timeout, a protocol error or an I/O error makes the
-    /// connection unusable.
+    /// connection unusable. If any command has an empty argument list,
+    /// the whole batch is refused as `BadRequest` before anything is sent.
     pub fn pipe(&mut self, commands: &[&[&[u8]]]) -> Result<Vec<Value>, Error> {
         if self.unusable {
             return Err(Error::Unusable);
@@ -454,6 +459,9 @@ impl Connection {
         let deadline = Instant::now().checked_add(self.options.timeout).ok_or(Error::BadRequest("the timeout is too long"))?;
         let mut bytes = Vec::new();
         for args in commands {
+            if args.is_empty() {
+                return Err(Error::BadRequest("a command needs a name"));
+            }
             bytes.extend_from_slice(&command(args));
         }
         let result = (|| -> Result<Vec<Value>, Error> {

@@ -460,6 +460,17 @@ fn get_reads_the_body_from_the_fake_server() {
 }
 
 #[test]
+fn a_trailing_slash_on_a_bare_host_does_not_add_a_slash_before_the_bucket() {
+    let script = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec();
+    let (address, thread) = fake_server(script);
+    let store = Store::new(test_config(format!("127.0.0.1:{}/", address.port())));
+    store.get("a//b", &example_date()).unwrap();
+    let request = thread.join().unwrap();
+    let line = String::from_utf8_lossy(&request);
+    assert_eq!(line.lines().next(), Some("GET /my-bucket/a//b HTTP/1.1"));
+}
+
+#[test]
 fn put_sends_the_body_and_gets_a_success() {
     let script = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec();
     let (address, thread) = fake_server(script);
@@ -805,6 +816,7 @@ fn an_https_endpoint_stays_https_and_a_bare_host_is_http() {
         ("https://s3.eu-north-1.amazonaws.com", "https://s3.eu-north-1.amazonaws.com/my-bucket/a?"),
         ("https://s3.eu-north-1.amazonaws.com/", "https://s3.eu-north-1.amazonaws.com/my-bucket/a?"),
         ("localhost:9000", "http://localhost:9000/my-bucket/a?"),
+        ("localhost:9000/", "http://localhost:9000/my-bucket/a?"),
         ("http://localhost:9000", "http://localhost:9000/my-bucket/a?"),
     ] {
         let store = Store::new(test_config(endpoint.to_string()));

@@ -70,6 +70,27 @@ fn translated_html_compiles_and_renders_back_to_the_same_page() {
 }
 
 #[test]
+fn a_non_breaking_space_in_a_table_cell_is_not_indentation() {
+    let t = to_markup("<td>\n  &nbsp;\n</td><td>\n  \n</td>");
+    assert_eq!(t.flags, []);
+    assert_eq!(t.code, "markup!(td { \"\\n  \\u{a0}\\n\" })\nmarkup!(td {})\n");
+}
+
+#[test]
+fn a_non_breaking_space_outside_any_element_is_flagged() {
+    let t = to_markup("&nbsp;\n<my-widget>&nbsp;<b>x</b>\n</my-widget>\n");
+    assert_eq!(
+        t.flags,
+        [
+            Flag::TextOutsideElement("\u{a0}\n".into()),
+            Flag::UnknownTag("my-widget".into()),
+            Flag::TextOutsideElement("\u{a0}".into()),
+        ]
+    );
+    assert_eq!(t.code, "markup!(b { \"x\" })\n");
+}
+
+#[test]
 fn unsupported_parts_are_flagged_and_the_rest_is_kept() {
     let t = to_markup("<div>\n  <my-widget><b>x</b></my-widget>\n  <p @click=\"f\" id=a ID=b>&bogus; &copy;</p>\n</span></div>");
     assert_eq!(

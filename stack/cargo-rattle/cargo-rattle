@@ -10897,10 +10897,119 @@ _LEXEME = re.compile(r'r#[A-Za-z_]\w*|[A-Za-z_]\w*|\d[\w.]*|"[^"\n]*"|->|::|=>|\
 _RAW_OPEN = re.compile(r'[bc]?r(#*)"')
 
 
-# Antt has comments that Rust doesn't have, `--` and `{- -}`, and its names in `« »` can hold anything. Outside macros,
-# formatted Rust has no blank and no quote right after `--` or `{-`: `a --b` and `{-1}` are code. So this needn't know where
-# Antt stands.
-_ANTT_COMMENT = re.compile(r'''(?<![^\s(){};,.@"»⦃⦄])--+(?![^\s"'])[^\n]*|«[^»\n]*»|\{-+(?=[\s"'])''')
+_CLAUSE_NAMES = ("always", "canceled", "panics_only_if", "spec", "total_if")  # these aren't reserved
+# After these a value comes, and no operator: `&mut`, `&raw const`, `&pin const` and the keywords in front of an expression.
+_BEFORE_A_VALUE = ("async", "break", "const", "if", "in", "match", "move", "mut", "return", "while")
+_NO_MACRO = (*_BEFORE_A_VALUE, "as", "for")  # `if !(a)` negates, and `impl A for ! {` and `a as ! {` have the type `!`
+
+
+# AnTT's text has comments that code doesn't have, `--` and `{- -}`, and its names in `« »` can hold anything. In code
+# `1 -- 2` and `{- 1}` are minus signs. So they are left out only in the braces that the compiler reads as AnTT
+# (rattle/compiler/syntax: `clause`, `ghost_item`, `ghost_use`, `named_field` and `prove` in src/parser/): those of a
+# clause of a function, a closure or an `async` block, of a `ghost` item, field or parameter, and of `prove!`.
+class _AnttFinder:
+    """Whether a `{` opens AnTT's text, by the tokens before it, as `Finder` in rattle/compiler/syntax/expand/src/antt_text.rt."""
+
+    def __init__(self, in_header=False):
+        self.after = None  # what the last tokens were
+        self.word = None  # the last clause's keyword
+        self.last, self.call = ("", ""), None  # the last two tokens, and how many brackets are open around a macro's call
+        self.depth, self.header = 0, 0 if in_header else None  # how many brackets are open, here and at the function's header
+        self.closure, self.closures = False, True  # whether HEADER is that of a closure or of an `async` block, and whether to look for more
+        self.params, self.attribute = [], None  # how many brackets are open around each closure's parameters, and around an attribute
+
+    def opens(self):
+        return self.call is None and self.after in ("clause", "ghost", "opening")
+
+    def in_closure(self):
+        """Whether the last clause is a closure's and its keyword isn't reserved. `| A | spec {..} => 1` is a pattern that looks so."""
+        return self.closure and self.header == self.depth and self.word in _CLAUSE_NAMES
+
+    def after_a_value(self, before, last):
+        """Whether an operator and no closure follows the tokens BEFORE LAST, as `binary` and `from_primary` in src/parser/ have it.
+        After a `}`, a `>` or a `..` both can, and the operator is taken: `1.. | 0` is a pattern. So a closure there with no type and a
+        clause whose word isn't reserved is read as code, and what its comments hide is missed."""
+        if last == ">":  # `=>`, but not `A<u8>`
+            return before != "="
+        if last[:1] == "'":  # `break 'a |b| c`, but not `continue 'a || b`
+            return before != "break"
+        is_word = last[:1].isalnum() or last[:1] in ("_", "$")
+        return last in (")", "]", "}", "?", ".", '"') or is_word and last not in _BEFORE_A_VALUE
+
+    def take(self, token):
+        after, self.after = self.after, None
+        (name, bang), self.last = self.last, (self.last[1], token)
+        if bang == "'" or bang == "$" and token[0].isalpha():
+            self.last = name, bang + token  # one token
+        if self.call is None and token in ("(", "[", "{") and bang == "!" and (name[:1].isalpha() or name[:1] in ("_", "$")) and name not in _NO_MACRO:
+            self.call = self.depth  # a macro takes no contract: the compiler refuses the call, or it is in a test and isn't expanded
+        elif token in (")", "]", "}") and self.depth - 1 == self.call:
+            self.call = None
+        if after == "}" and token not in (">", ","):  # it was the body, and no argument as in `-> A<{ 4 }>`
+            self.header = None
+        if self.closures and (token == "->" and bang in ("|", "||") or after == "params" and token in ("for", "ghost", "requires", "ensures", *_CLAUSE_NAMES)):
+            self.header, self.closure = self.depth, True
+        elif self.in_closure() and (after == "opening" or after == "clause" and not (token[0].isalpha() or token[0] == "_")):
+            self.header = after = None  # the word was a value, as in `|a| spec + 1`
+        in_header, is_name = self.header == self.depth, token[0].isalpha() or token[0] == "_"
+        if after in ("'", "&'", "<'", "$") and is_name:  # a lifetime, a label or a macro's variable
+            self.after = {"&'": "&", "<'": "<"}.get(after)
+        elif token == "'":
+            self.after = after + "'" if after in ("&", "<") else "'"
+        elif after == "<":  # of `for<'a>`
+            self.after = "type" if token == ">" else "<"
+        elif token in ("(", "[", "{", ")", "]", "}", ";"):
+            if in_header and token not in ("(", "[", "{"):
+                self.header = None
+            if token == "[" and (bang == "#" or bang == "!" and name == "#"):
+                self.attribute = self.depth
+            elif token not in ("(", "[", "{") and self.params[-1:] == [self.depth]:
+                self.params.pop()
+            self.depth += (token in "([{") - (token in ")]}")
+            if token == "]" and self.attribute == self.depth:
+                self.attribute, self.last = None, ("", "")  # a closure can follow it
+            if token == "}" and self.header == self.depth:
+                self.after = token
+        elif token in ("|", "||"):
+            if token == "|" and self.params[-1:] == [self.depth]:
+                self.params.pop()
+                self.after = "params"
+            elif not self.after_a_value(name, bang):
+                if token == "|":
+                    self.params.append(self.depth)
+                else:
+                    self.after = "params"
+        elif token == ">" and bang == "=" and self.params[-1:] == [self.depth]:  # the end of a pattern
+            self.params.pop()
+        elif token == "async" or token == "move" and after == "params":  # `async move` is followed by clauses too
+            self.after = "params"
+        elif token in ("->", ":", "::", "+", "&", "const", "dyn", "impl", "mut"):
+            self.after = "opening" if token == ":" and after == "ghost name" else "&" if token == "&" else "type"
+        elif token in ("fn", "ghost"):
+            self.after = self.word = token
+        elif token in ("requires", "ensures") or in_header and after not in ("type", "&", "clause", "ghost") and token in _CLAUSE_NAMES:
+            self.after, self.word = "clause", token
+        elif token == "for" and in_header:
+            self.after = self.word = token
+        elif token == "prove" and after not in ("clause", "ghost"):
+            self.after = token
+        elif token == "*" and after == "clause":
+            self.after = after
+        elif token[0] == '"' and after == "for" or token == "!" and after == "prove" or token == "=" and after in ("ghost name", "text"):
+            self.after = "opening"
+        elif token == "<" and after == "for":
+            self.after = token
+        elif is_name or token == "$":
+            if after == "fn":
+                self.header, self.closure = self.depth, False
+            self.after = token if token == "$" else {"clause": "opening", "ghost": "ghost name"}.get(after)
+
+
+_CODE = re.compile(r"(?:r#)?\w+|\s+|->|\|\||.", re.S)
+_BODY_OR_CLAUSE = re.compile(r"\{|(?:for|ghost|requires|ensures|%s)\b" % "|".join(_CLAUSE_NAMES))  # what follows a clause
+# What counts in AnTT's text (rattle/compiler/syntax/src/antt_text.rt): `a--b` is a name, and `{-1}` starts a comment.
+_ANTT_TOKEN = re.compile(r"""(?<![^ \n(){}.;,@"»⦃⦄])--[^\n]*|«[^»\n]*»?|"(?:[^"\\\n]|\\[^\n])*(?:"|\\)?|\{-|[{}]|//"""
+                         r"""|(?<![^ \n(){};,@"»⦃⦄])b'(?:[ -&(-\[\]-~]|\\[\\"'nrt0])'(?=[ \n(){}.;,@"«»⦃⦄])""")
 _ANTT_NESTED = re.compile(r"\{-|-\}")
 
 
@@ -10910,12 +11019,13 @@ _HASHBANG = re.compile(r"\ufeff?#!(?!(?:\s|//(?![/!])[^\n]*|/\*\*/|/\*(?![*!])(?
 
 def _blank(text, antt=False, line_comments=False):
     """TEXT with the insides of comments, strings and character literals replaced by spaces, so
-    that nothing in them is read as code. Newlines stay, so a position keeps its line. With ANTT the comments
-    of Antt and its names in `« »` are replaced too. LINE_COMMENTS keeps the text of `//`
-    comments, for the docs in them."""
+    that nothing in them is read as code. Newlines stay, so a position keeps its line. With ANTT, which is for
+    a `.rt` file, AnTT's text is read by AnTT's rules: its comments and its names in `« »` are replaced too.
+    LINE_COMMENTS keeps the text of `//` comments, for the docs in them."""
     out, i, n = [], 0, len(text)
     comments = []  # where in OUT each `//` comment is, and its text
-    nameless = 0  # up to here, no `«` has its `»` on its line
+    finder, line_end = _AnttFinder() if antt else None, -1
+    spare = 8 * n  # how much can be read for a closure's clause that is none
     unclosed = set()  # the quotes that nothing closes from here on: each later one is escaped, so nothing closes it either
 
     def gap(a, b):
@@ -10930,47 +11040,62 @@ def _blank(text, antt=False, line_comments=False):
             unclosed.add(text[i])
         return j
 
-    def antt_comment(i):
-        """Where the comment or the name of Antt that starts at I ends, or None if there is none."""
-        nonlocal nameless
-        if text[i] == "{" and "{-" in unclosed or i < nameless and text[i] == "«":
-            return None
-        if not (found := _ANTT_COMMENT.match(text, i)):
-            if text[i] == "«":
-                end = text.find("\n", i)
-                nameless = n if end < 0 else end
-            return None
-        j, depth = found.end(), text[i] == "{"
+    def comment_end(i):
+        """Where the `/*` comment at I ends."""
+        depth, i = 1, i + 2
+        while i < n and depth:
+            if text.startswith("/*", i):
+                depth, i = depth + 1, i + 2
+            elif text.startswith("*/", i):
+                depth, i = depth - 1, i + 2
+            else:
+                i += 1
+        return i
+
+    def at_body_or_clause(i):
+        while skipped := re.compile(r"\s+|//[^\n]*|/\*").match(text, i):
+            i = comment_end(i) if skipped[0] == "/*" else skipped.end()
+        return _BODY_OR_CLAUSE.match(text, i)
+
+    def antt_text(i):
+        """(the text of AnTT that the `{` at I opens, as `_blank` gives it, and where it ends). If it has no end: None, and how far it was read.
+        It starts on a new line or is on one, or the compiler refuses it."""
+        nonlocal line_end
+        if line_end < i:  # else it is still that of this line
+            line_end = text.find("\n", i)
+            line_end = n if line_end < 0 else line_end
+        end = n if text[i + 1:i + 2] in ("\n", "\r") else line_end
+        kept, j, depth = ["{"], i + 1, 1
         while depth:
-            if not (found := _ANTT_NESTED.search(text, j)):
-                unclosed.add("{-")
-                return None
-            j, depth = found.end(), depth + (1 if found[0] == "{-" else -1)
-        return j
+            if not (found := _ANTT_TOKEN.search(text, j, end)):
+                return None, end
+            kept.append(text[j:found.start()])
+            j = found.end()
+            if found[0] in ("{", "}"):
+                depth += 1 if found[0] == "{" else -1
+                kept.append(found[0])
+                continue
+            inside = found[0] == "{-"
+            while inside:
+                if not (mark := _ANTT_NESTED.search(text, j)):
+                    return None, n
+                j, inside = mark.end(), inside + (1 if mark[0] == "{-" else -1)
+            kept.append(gap(found.start(), j))
+        return "".join(kept), j
 
     if first := _HASHBANG.match(text):  # a quote in it opens nothing
         out.append(gap(0, first.end()))
         i = first.end()
     while i < n:
         c = text[i]
-        if antt and c in "-{«" and (j := antt_comment(i)):
-            out.append(gap(i, j))
-            i = j
-        elif text.startswith("//", i):
+        if text.startswith("//", i):
             j = text.find("\n", i)
             j = n if j < 0 else j
             comments.append((len(out), text[i:j]))
             out.append(gap(i, j))
             i = j
         elif text.startswith("/*", i):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if text.startswith("/*", j):
-                    depth, j = depth + 1, j + 2
-                elif text.startswith("*/", j):
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
+            j = comment_end(i)
             out.append(gap(i, j))
             i = j
         elif c in "rbc" and (i == 0 or not text[i - 1].isalnum() and text[i - 1] not in "_'") \
@@ -10980,6 +11105,8 @@ def _blank(text, antt=False, line_comments=False):
             j = n if end < 0 else end + 1 + hashes
             out.append(gap(i, j))
             i = j
+            if finder:
+                finder.take("0")
         elif c == '"':
             j = closing(i)
             j = j + 1 if j < n else i + 1  # one that nothing closes is only a mark, as in `-->"`
@@ -10988,6 +11115,8 @@ def _blank(text, antt=False, line_comments=False):
             else:
                 out.append('"' + gap(i + 1, j - 1) + '"' if j - i >= 2 else gap(i, j))
             i = j
+            if finder:
+                finder.take('"')
         elif c == "'":
             j = 0  # a character; `'a` with no closing quote is a lifetime and stays
             if text[i + 1:i + 2] == "\\" or text[i + 2:i + 3] == "'":
@@ -10998,6 +11127,25 @@ def _blank(text, antt=False, line_comments=False):
             else:
                 out.append(c)
                 i += 1
+            if finder:
+                finder.take("0" if j and j < n else c)
+        elif finder and c == "{" and finder.opens():
+            found, end = antt_text(i)
+            if finder.in_closure() and not (found and at_body_or_clause(end)):
+                spare -= end - i
+                finder.after, finder.closures = None, spare > 0  # or a long file takes long: later closures are then read as code
+            elif found:
+                out.append(found)
+                i = end
+                finder.after = "text"
+            else:  # this doesn't compile, so the rest is read as code
+                finder = None
+        elif finder:
+            token = _CODE.match(text, i)[0]
+            out.append(token)
+            i += len(token)
+            if not token.isspace():
+                finder.take(token)
         else:
             out.append(c)
             i += 1
@@ -11382,7 +11530,7 @@ def _scan_crate(crate, root_folder, windows=False):
 
 def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_test_file, trail=(), doubt=()):
     rel = file.relative_to(root_folder).as_posix() if _under(file, root_folder) else file.as_posix()
-    blanked = _blank(text)
+    blanked = _blank(text, antt=file.suffix != ".rs")
     lexemes, starts, line, last = [], [], 1, 0
     followed = set()  # where an `extern` or `mod` starts that this scan has looked into
     for match in _LEXEME.finditer(blanked):
@@ -11435,11 +11583,12 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
     def header(i, fn):
         """Read what follows `fn NAME` up to the body or `;`: the clauses go to FN. Returns the
         index after the item."""
-        j = i
+        j, finder = i, _AnttFinder(in_header=True)
         while j < n:
             t = lexemes[j][0]
             if t in ("(", "["):
                 j = skip_balanced(j)
+                finder.after = None
                 continue
             if t == ";":
                 fn.has_body = False
@@ -11447,23 +11596,20 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
             if t == "{":
                 if lexemes[j - 1][0].startswith('"'):  # `for "x86-64-v3" {..}`, the machine code of an `asm fn`
                     j = skip_balanced(j)  # a clause may follow it
+                    finder.after = None
                     continue
-                near = lexemes[max(j - 4, 0):j]
-                words = [x[0] for x in near]
-                kw = None
-                for k in range(len(words) - 1, -1, -1):
-                    if words[k] in _CLAUSES or words[k] == "ghost":
-                        kw = words[k]
-                        break
-                    if not (re.fullmatch(r"[A-Za-z_]\w*|\*|:", words[k])):
-                        break
-                if kw is not None and not is_rs:
-                    fn.contract.append(kw)
+                if finder.opens() and not is_rs:
+                    fn.contract.append(finder.word)
                     j = skip_balanced(j)
+                    finder.after = None
                     continue
-                return skip_balanced(j)
+                j = skip_balanced(j)
+                if j < n and lexemes[j][0] in (">", ","):  # an argument, as in `-> A<{ 4 }>`
+                    continue
+                return j
             if t == "}":
                 return j
+            finder.take(t)
             j += 1
         return j
 
