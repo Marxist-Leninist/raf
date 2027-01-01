@@ -1,0 +1,12 @@
+{
+  "name": "python_proved_lrgov",
+  "version": "0.1.0",
+  "crates": {
+    "python_proved_lrgov": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

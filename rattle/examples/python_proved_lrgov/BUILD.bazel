@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+exports_files([
+    "README.md",
+    "Rattle.json",
+    "proofs/Lib.antt",
+    "src/lib.rt",
+    "test_proved_pyext.py",
+    "verify_mutants.py",
+])

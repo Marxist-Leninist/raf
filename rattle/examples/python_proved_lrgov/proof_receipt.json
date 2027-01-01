@@ -1,0 +1,40 @@
+{
+  "schema": "rattle-pyext-proved-receipt-v1",
+  "verified_utc": "2027-01-01T19:25:00Z",
+  "compiler_kit": "rattle-foundation/rattle v0.1.0-preview.4 (x86_64-linux)",
+  "target": "x86_64-linux",
+  "proved": true,
+  "proof_level": "A1-proved-mir-total",
+  "axioms": [],
+  "exported_functions": [
+    "clamp_u64",
+    "govern_lr_step",
+    "govern_lr_batch_into",
+    "hotload_admit",
+    "clamp_gamma_permille",
+    "clamp_gammas_into",
+    "gov_kv_slots",
+    "check_disjoint_ranges"
+  ],
+  "source_sha256": {
+    "src/lib.rt": "84003d2cffb567c048b779366196e6b78d3da3fb9aec8b9a4a1b4ea18d59b9dc",
+    "proofs/Lib.antt": "24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f",
+    "Rattle.json": "55431d8ac18219450bd83f8b027415120eab7261cfed3b0310a83aecaabb4bf3",
+    "stack/cargo-rattle/pyext.py": "e9719bbd9134a7a948b9828ece0b84502e23463173fe28029342ed3c7981ee63"
+  },
+  "wheel_built": {
+    "filename": "python_proved_lrgov-0.1.0-cp311-abi3-linux_x86_64.whl",
+    "bytes": 46963,
+    "sha256": "5cbc502d94c017709022b43a0ace0f2fd537519ec1c813a7984f4214e7ab2942",
+    "library_sha256": "0efe79e779e76001254e7fa47ceeaa42c19def56fd61d4d7a1cb0887ed658676"
+  },
+  "verification": {
+    "prove_no_cache_rc": 0,
+    "mutants_rejected": 5,
+    "mutants_total": 5,
+    "require_proved_rejected_unsafe": true,
+    "wheel_record_pip_numpy_pytorch_fenv_alias_test": "PASS",
+    "cargo_rattle_tests_passed": 42,
+    "cargo_rattle_tests_total": 42
+  }
+}

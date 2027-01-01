@@ -17,6 +17,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
                                 (--lib --shared: also a shared object of a library)
   cargo rattle run [-- ARGS]    build the program and run it
   cargo rattle ptx              compile `#[kernel]` functions to NVIDIA PTX via `emit_ptx`
+  cargo rattle pyext            generate a CPython abi3 extension and PEP 427 wheel for a library
   cargo rattle prove-windows FILE.exe   check named Windows machine-code contracts from this checkout
   cargo rattle prove            prove the package for x86_64-linux with the compiler package's proof kit
   cargo rattle antt-lsp         edit handwritten proofs with the crate's generated modules (Linux only)
@@ -12370,6 +12371,253 @@ def cmd_ptx(args):
             sys.exit(FAILED)
         say("Finished", "CUBIN %s (%s, unproved)" % (job.path(out_cubin), args.target), job.quiet)
 
+
+
+def _load_pyext_helper():
+    helper_path = Path(__file__).resolve().with_name("pyext.py")
+    if not helper_path.is_file():
+        die("`cargo rattle pyext` helper is missing: %s" % helper_path)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_cargo_rattle_pyext", str(helper_path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def cmd_pyext(args):
+    """Generate a CPython stable ABI (`abi3`) extension module, `.pyi` type stubs,
+    optional `torch.library` ops, and optional PEP 427 `.whl` wheel for a Rattle library
+    crate, with integrated `cargo rattle prove` attestation (rfcs/0000-python-interop.md)."""
+    _safe_streams()
+    pyext = _load_pyext_helper()
+    project = load_project(getattr(args, "manifest_path", None))
+    crate_name = getattr(args, "crate", None)
+    if crate_name:
+        if crate_name not in project.crates:
+            die("this package has no crate `%s` (available: %s)"
+                % (crate_name, ", ".join(sorted(project.crates))))
+        crate = project.crates[crate_name]
+    else:
+        libs = [c for c in project.crates.values() if c.package is project.package and c.kind == "lib"]
+        own = [c for c in project.crates.values() if c.package is project.package]
+        if len(libs) == 1:
+            crate = libs[0]
+        elif len(own) == 1:
+            crate = own[0]
+        else:
+            die("this package has several crates (%s): choose one with --crate NAME"
+                % ", ".join(sorted(c.name for c in own)))
+    if crate.kind != "lib":
+        die("`cargo rattle pyext` requires a library crate (src/lib.rt), but `%s` is a %s"
+            % (crate.name, crate.kind))
+
+    module_name = getattr(args, "module", None) or crate.name
+    try:
+        pyext._sanitize_c_ident(module_name)
+    except ValueError as e:
+        die(str(e))
+
+    require_proved = bool(getattr(args, "require_proved", False))
+    do_prove = bool(getattr(args, "prove", False)) or require_proved
+    emit_only = bool(getattr(args, "emit_only", False))
+    build_wheel_flag = bool(getattr(args, "wheel", False))
+    torch_ops = bool(getattr(args, "torch_ops", False))
+    prebuilt_lib = getattr(args, "library", None)
+    quiet = bool(getattr(args, "quiet", False))
+    release = bool(getattr(args, "release", False))
+    profile = "release" if release else "debug"
+
+    # 1. Optional proof verification via `cargo rattle prove`
+    proved_ok = False
+    proof_steps = None
+    proof_axioms = []
+    proof_target = PROOF_TARGET
+    verdict_note = "unproved"
+    if do_prove:
+        say("Proving", "`%s` before generating Python abi3 bindings" % crate.name, quiet)
+        prove_cmd = [sys.executable, str(Path(__file__).resolve()), "prove", "--message-format", "json"]
+        if getattr(args, "no_cache", False):
+            prove_cmd.append("--no-cache")
+        if getattr(args, "compiler", None):
+            prove_cmd += ["--compiler", str(args.compiler)]
+        if getattr(args, "manifest_path", None):
+            prove_cmd += ["--manifest-path", str(args.manifest_path)]
+        pr = subprocess.run(prove_cmd, cwd=str(project.folder), capture_output=True, text=True)
+        verdict = None
+        for line in pr.stdout.splitlines():
+            line_s = line.strip()
+            if not line_s.startswith("{"):
+                continue
+            try:
+                rec = json.loads(line_s)
+            except ValueError:
+                continue
+            if rec.get("reason") == "prove-finished":
+                verdict = rec.get("verdict")
+                proof_target = rec.get("target") or proof_target
+        if pr.returncode != 0 or verdict != "proved":
+            if pr.stderr:
+                sys.stderr.write(pr.stderr)
+            if pr.stdout:
+                sys.stderr.write(pr.stdout)
+            die("`cargo rattle pyext --prove`: proof of `%s` did not succeed (verdict=%s)"
+                % (crate.name, verdict or "failed"))
+        proved_ok = True
+        verdict_note = "proved by cargo rattle prove (%s)" % proof_target
+        try:
+            st_cmd = [sys.executable, str(Path(__file__).resolve()), "status", "--json"]
+            if getattr(args, "manifest_path", None):
+                st_cmd += ["--manifest-path", str(args.manifest_path)]
+            sr = subprocess.run(st_cmd, cwd=str(project.folder), capture_output=True, text=True)
+            if sr.returncode == 0:
+                st_json = json.loads(sr.stdout)
+                proof_axioms = [a.get("name", str(a)) for a in st_json.get("axioms", [])]
+        except Exception:
+            pass
+        if require_proved and proof_axioms:
+            die("`cargo rattle pyext --require-proved`: crate `%s` uses axioms: %s"
+                % (crate.name, ", ".join(proof_axioms)))
+        say("Proved", "`%s` (%s, axioms=%d)" % (crate.name, proof_target, len(proof_axioms)), quiet)
+
+    # 2. Extract exported extern "C" signatures & contracts (preferring compiler contract-list)
+    raw_exports = []
+    used_contracts_cmd = False
+    if prebuilt_lib is None or getattr(args, "compiler", None) or os.environ.get("RATTLE_COMPILER"):
+        c_cmd = [sys.executable, str(Path(__file__).resolve()), "contracts", "--message-format", "json"]
+        if getattr(args, "compiler", None):
+            c_cmd += ["--compiler", str(args.compiler)]
+        if getattr(args, "manifest_path", None):
+            c_cmd += ["--manifest-path", str(args.manifest_path)]
+        cr = subprocess.run(c_cmd, cwd=str(project.folder), capture_output=True, text=True)
+        if cr.returncode == 0 and cr.stdout.strip():
+            raw_exports = pyext.parse_contracts_jsonl(cr.stdout, crate_name=crate.name)
+            used_contracts_cmd = True
+    if not raw_exports:
+        src_files = sorted(crate.root.parent.rglob("*.rt")) + sorted(crate.root.parent.rglob("*.rs"))
+        raw_exports = pyext._parse_export_from_source(src_files)
+
+    if not raw_exports:
+        die("crate `%s` has no exported `#[unsafe(no_mangle)] pub extern \"C\" fn` functions to bind"
+            % crate.name)
+
+    exports = []
+    for fn_obj in raw_exports:
+        try:
+            ex = pyext.analyze_export(
+                fn_obj,
+                status_return=getattr(args, "status_return", "auto"),
+                strip_prefix=getattr(args, "strip_prefix", "") or "",
+            )
+        except ValueError as e:
+            die(str(e))
+        exports.append(ex)
+
+    if require_proved:
+        bad_unsafe = [ex["c_name"] for ex in exports if ex["unsafe"]]
+        if bad_unsafe:
+            die("`cargo rattle pyext --require-proved`: unsafe extern exports are forbidden: %s "
+                "(use safe `&[T]` / `&mut [T]` / `&mut T` exports instead)" % ", ".join(bad_unsafe))
+        no_contract = [ex["c_name"] for ex in exports if not ex["ensures"] and "total" not in ex["marks"]]
+        if no_contract:
+            die("`cargo rattle pyext --require-proved`: exports missing contract/`#[total]`: %s"
+                % ", ".join(no_contract))
+
+    for ex in exports:
+        if ex["requires"] and not quiet:
+            print("note: `%s` has `requires` clause(s); per rfcs/0000-python-interop.md §1, prefer "
+                  "total exports that check inputs and return a status code" % ex["c_name"], file=sys.stderr)
+
+    # 3. Build or locate the Rattle shared library
+    out_root = Path(args.out_dir).resolve() if getattr(args, "out_dir", None) else (
+        project.folder / "target" / profile / "pyext"
+    )
+    pkg_dir = out_root / module_name
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    lib_in_pkg = None
+
+    if not emit_only:
+        if prebuilt_lib is not None:
+            lib_src = Path(prebuilt_lib).resolve()
+            if not lib_src.is_file():
+                die("--library file not found: %s" % lib_src)
+        else:
+            job = Build(args, "build")
+            order = crate_order(job.project, [crate.name])
+            ok = job.steps(order, "object") and job.build_shared(crate, order)
+            if not ok:
+                sys.exit(FAILED)
+            lib_src = job.out / ("lib%s.so" % crate.name)
+            if not lib_src.is_file():
+                die("expected Rattle shared library was not produced: %s" % lib_src)
+        lib_in_pkg = pkg_dir / ("lib%s.so" % crate.name)
+        shutil.copy2(lib_src, lib_in_pkg)
+
+    # 4. Generate C abi3 source, __init__.py, __init__.pyi, optional _torch_ops.py, and proof metadata
+    proof_meta = pyext.build_proof_metadata(
+        module_name=module_name,
+        version=project.package.version,
+        crate_name=crate.name,
+        exports=exports,
+        proved=proved_ok,
+        target=proof_target,
+        axioms=proof_axioms,
+        proof_steps=proof_steps,
+        library_path=lib_in_pkg,
+        verdict_note=verdict_note,
+    )
+    c_src_text = pyext.generate_c_extension(module_name, exports)
+    c_src_path = out_root / ("_%s.c" % module_name)
+    c_src_path.write_text(c_src_text, encoding="utf-8")
+
+    (pkg_dir / "__init__.py").write_text(
+        pyext.generate_py_init(module_name, exports, proof_meta, torch_ops=torch_ops),
+        encoding="utf-8",
+    )
+    (pkg_dir / "__init__.pyi").write_text(
+        pyext.generate_pyi_stub(module_name, exports, torch_ops=torch_ops),
+        encoding="utf-8",
+    )
+    if torch_ops:
+        (pkg_dir / "_torch_ops.py").write_text(
+            pyext.generate_torch_ops(module_name, exports),
+            encoding="utf-8",
+        )
+    (out_root / "rattle_proof.json").write_text(
+        json.dumps(proof_meta, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    if emit_only:
+        say("Generated", "Python abi3 binding sources in %s (%d export%s, %s)"
+            % (out_root, len(exports), "" if len(exports) == 1 else "s", proof_meta["proof_level"]), quiet)
+        return
+
+    # 5. Compile CPython abi3 extension module
+    cc = find_c_compiler()
+    if cc is None:
+        die("`cargo rattle pyext` needs a C compiler (`cc`, `gcc`, or `clang`) to compile %s" % c_src_path.name)
+    ext_so = pkg_dir / ("_%s%s" % (module_name, pyext._ext_suffix()))
+    say("Compiling", "CPython abi3 extension `%s` via %s" % (ext_so.name, cc.name), quiet)
+    try:
+        pyext.compile_abi3_extension(str(cc), c_src_path, lib_in_pkg, ext_so)
+    except RuntimeError as e:
+        die(str(e))
+
+    # 6. Optional reproducible PEP 427 wheel packaging
+    whl_path = None
+    if build_wheel_flag:
+        whl_path = pyext.package_wheel(pkg_dir, module_name, project.package.version, out_root, proof_meta)
+        whl_sha = hashlib.sha256(whl_path.read_bytes()).hexdigest()
+        say("Packaged", "%s (sha256=%s)" % (whl_path.name, whl_sha[:16]), quiet)
+
+    say("Finished", "Python abi3 package `%s` (%d export%s, %s, contracts=%s) -> %s"
+        % (module_name, len(exports), "" if len(exports) == 1 else "s",
+           proof_meta["proof_level"], "compiler" if used_contracts_cmd else "source",
+           whl_path or pkg_dir), quiet)
+    if not quiet:
+        print("note: Python boundary relies on RFC 0000-python-interop hypotheses H1..H8 "
+              "(inspect via `%s.hypotheses()` and `%s.__rattle_proof__`)."
+              % (module_name, module_name), file=sys.stderr)
 
 def cmd_build(args):
     run_build(args, "build")
@@ -25534,6 +25782,37 @@ def _run_command():
     p.add_argument("--cubin", nargs="?", const="", metavar="FILE",
                    help="also assemble .ptx to a native .cubin via ptxas --gpu-name=TARGET (optional path)")
     p.set_defaults(fn=cmd_ptx)
+
+    p = sub.add_parser(
+        "pyext", help="generate a CPython abi3 extension and PEP 427 wheel for a library",
+        description="Build a Rattle library as a shared object, generate a CPython 3.11+ stable ABI "
+                    "(abi3) C extension with PEP 3118 buffer checks, alias checks, and float-environment "
+                    "guards (rfcs/0000-python-interop.md), write PEP 484 .pyi stubs, and optionally prove "
+                    "with `cargo rattle prove` and package a reproducible PEP 427 wheel.")
+    build_flags(p, programs=False)
+    p.add_argument("--crate", metavar="NAME", help="library crate to bind (default: the package's library)")
+    p.add_argument("--module", metavar="NAME", help="Python package/module name (default: crate name)")
+    p.add_argument("--strip-prefix", metavar="PREFIX", default="",
+                   help="optional prefix to strip from exported C symbol names on the Python side")
+    p.add_argument("--status-return", choices=("auto", "always", "never"), default="auto",
+                   help="how to treat i32/u32 return values: auto (status code for buffer/out-param fns), always, or never")
+    p.add_argument("--prove", action="store_true",
+                   help="run `cargo rattle prove` before packaging and embed proof attestation in __rattle_proof__")
+    p.add_argument("--require-proved", action="store_true",
+                   help="require zero-axiom `cargo rattle prove` success and safe contracted exports; refuse unproved/unsafe exports")
+    p.add_argument("--no-cache", action="store_true",
+                   help="pass --no-cache to `cargo rattle prove` (fresh proof from nothing)")
+    p.add_argument("--wheel", action="store_true",
+                   help="package a reproducible PEP 427 cp311-abi3 .whl wheel in --out-dir")
+    p.add_argument("--torch-ops", action="store_true",
+                   help="also generate a torch.library.custom_op + register_fake adapter (_torch_ops.py)")
+    p.add_argument("--emit-only", action="store_true",
+                   help="emit generated C, __init__.py, __init__.pyi, and rattle_proof.json without compiling")
+    p.add_argument("--library", metavar="FILE",
+                   help="wrap an existing Rattle shared library instead of building one")
+    p.add_argument("--out-dir", metavar="DIR",
+                   help="output directory (default: target/<profile>/pyext)")
+    p.set_defaults(fn=cmd_pyext)
 
     p = sub.add_parser(
         "check", help="read the package and check its types, and make no program",

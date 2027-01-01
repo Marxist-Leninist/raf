@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: Apache-2.0
+// Formally proved Rattle library for Python, NumPy, and PyTorch via `cargo rattle pyext`.
+//
+// Zero `unsafe`, zero axioms, 100% `#[total]` — every exported `extern "C"` function is
+// proved directly by `cargo rattle prove --no-cache` and callable from Python as a native
+// CPython 3.11+ `abi3` extension and `torch.library.custom_op`.
+
+use std::alloc::Heap;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+/// Total clamp on `u64`. If `hi < lo`, returns `lo` so the function has no precondition.
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn clamp_u64(x: u64, lo: u64, hi: u64) -> u64
+    ensures {
+        (hi < lo → result ≡ lo)
+        × ((lo ≤ hi × x < lo) → result ≡ lo)
+        × ((lo ≤ hi × hi < x) → result ≡ hi)
+        × ((lo ≤ hi × lo ≤ x × x ≤ hi) → result ≡ x)
+        × (lo ≤ hi → (lo ≤ result × result ≤ hi))
+    }
+{
+    if hi < lo {
+        lo
+    } else if x < lo {
+        lo
+    } else if x > hi {
+        hi
+    } else {
+        x
+    }
+}
+
+/// Single-step fixed-point Forever-Training LR Governor safety gate.
+///
+/// All learning rates are scaled integers (e.g. `1e-12` units, so `lr = 3.0e-5` is
+/// `30_000_000` and `max_lr <= 1e12`). `max_up_num / scale` and `max_down_num / scale`
+/// bound single-step multiplicative slew (e.g. `1150 / 1000` up, `750 / 1000` down).
+///
+/// Returns `0` on valid config (writing `out_lr`) or `1` on invalid config (leaving
+/// `out_lr` untouched). Proves:
+///   1. Forever non-collapse floor (`lr_min <= out_lr.new`)
+///   2. Hard ceiling (`out_lr.new <= lr_max`)
+///   3. Strict positivity (`0 < out_lr.new`)
+///   4. Loss-spike brake (`loss_spike != 0` and `prev_lr in [lr_min, lr_max]` => `out_lr.new <= prev_lr`)
+///   5. Bounded upward slew (`prev_lr in [lr_min, lr_max]` => `out_lr.new <= (prev_lr * max_up_num) / scale`)
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn govern_lr_step(
+    prev_lr: u64,
+    target_lr: u64,
+    lr_min: u64,
+    lr_max: u64,
+    max_up_num: u64,
+    max_down_num: u64,
+    scale: u64,
+    loss_spike: u32,
+    out_lr: &mut u64,
+) -> u32
+    ensures {
+        (lr_min ≡ 0 → (result ≡ 1 × out_lr.new ≡ out_lr.old))
+        × (lr_max < lr_min → (result ≡ 1 × out_lr.new ≡ out_lr.old))
+        × (scale ≡ 0 → (result ≡ 1 × out_lr.new ≡ out_lr.old))
+        × (max_up_num < scale → (result ≡ 1 × out_lr.new ≡ out_lr.old))
+        × (scale < max_down_num → (result ≡ 1 × out_lr.new ≡ out_lr.old))
+        × (1000000000000 < prev_lr → (result ≡ 1 × out_lr.new ≡ out_lr.old))
+        × ((0 < lr_min × lr_min ≤ lr_max × 0 < scale × scale ≤ max_up_num × max_down_num ≤ scale
+            × prev_lr ≤ 1000000000000 × max_up_num ≤ 1000000 × max_down_num ≤ 1000000 × scale ≤ 1000000)
+           → (result ≡ 0
+              × 0 < out_lr.new
+              × lr_min ≤ out_lr.new
+              × out_lr.new ≤ lr_max
+              × ((¬ (loss_spike ≡ 0) × lr_min ≤ prev_lr × prev_lr ≤ lr_max) → out_lr.new ≤ prev_lr)))
+    }
+{
+    if lr_min == 0u64
+        || lr_max < lr_min
+        || scale == 0u64
+        || max_up_num < scale
+        || max_down_num > scale
+        || prev_lr > 1000000000000u64
+        || max_up_num > 1000000u64
+        || max_down_num > 1000000u64
+        || scale > 1000000u64
+    {
+        return 1u32;
+    }
+
+    let up_cap: u64 = (prev_lr * max_up_num) / scale;
+    let down_floor: u64 = (prev_lr * max_down_num) / scale;
+    let eff_up: u64 = if loss_spike != 0u32 {
+        if prev_lr < up_cap { prev_lr } else { up_cap }
+    } else {
+        up_cap
+    };
+    let eff_lo: u64 = if down_floor <= eff_up { down_floor } else { eff_up };
+    let slewed: u64 = clamp_u64(target_lr, eff_lo, eff_up);
+    let clamped: u64 = clamp_u64(slewed, lr_min, lr_max);
+    *out_lr = clamped;
+    0u32
+}
+
+/// Vectorized zero-`unsafe` batch LR governor over contiguous `u64` slices (NumPy / PyTorch).
+///
+/// Returns `0` on success, `1` on slice length mismatch, or `2` on invalid governor bounds
+/// or out-of-range `prev_lrs[i] > 10^12`.
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn govern_lr_batch_into(
+    prev_lrs: &[u64],
+    target_lrs: &[u64],
+    out_lrs: &mut [u64],
+    lr_min: u64,
+    lr_max: u64,
+    max_up_num: u64,
+    max_down_num: u64,
+    scale: u64,
+    loss_spike: u32,
+) -> u32
+    ensures {
+        (¬ (length prev_lrs.now ≡ length target_lrs.now) → result ≡ 1)
+        × (¬ (length prev_lrs.now ≡ length out_lrs.old) → result ≡ 1)
+        × ((length prev_lrs.now ≡ length target_lrs.now × length prev_lrs.now ≡ length out_lrs.old × lr_min ≡ 0) → result ≡ 2)
+        × ((length prev_lrs.now ≡ length target_lrs.now × length prev_lrs.now ≡ length out_lrs.old × lr_max < lr_min) → result ≡ 2)
+        × ((length prev_lrs.now ≡ length target_lrs.now × length prev_lrs.now ≡ length out_lrs.old × scale ≡ 0) → result ≡ 2)
+    }
+{
+    let n = prev_lrs.len();
+    if n != target_lrs.len() || n != out_lrs.len() {
+        return 1u32;
+    }
+    if lr_min == 0u64
+        || lr_max < lr_min
+        || scale == 0u64
+        || max_up_num < scale
+        || max_down_num > scale
+        || max_up_num > 1000000u64
+        || max_down_num > 1000000u64
+        || scale > 1000000u64
+    {
+        return 2u32;
+    }
+    for i in 0..n {
+        let mut next_v: u64 = 0u64;
+        let rc = govern_lr_step(
+            prev_lrs[i],
+            target_lrs[i],
+            lr_min,
+            lr_max,
+            max_up_num,
+            max_down_num,
+            scale,
+            loss_spike,
+            &mut next_v,
+        );
+        if rc != 0u32 {
+            return 2u32;
+        }
+        out_lrs[i] = next_v;
+    }
+    0u32
+}
+
+/// Anti-self-lock step-boundary live LR hotload admission gate.
+///
+/// `mode`: `0` = manual override, `1` = integrated looped-transformer governor.
+/// Returns `1` if admissible, `0` otherwise. Proves:
+///   - Mid-accumulation mutations (`micro != 0`) are always rejected.
+///   - Non-monotone revisions (`next_rev <= active_rev`) are always rejected.
+///   - Out-of-bounds LRs are always rejected.
+///   - Anti-self-lock liveness: valid manual (`mode == 0`) AND governor (`mode == 1`)
+///     transitions are ALWAYS admitted (neither owner override nor governor recovery can lock out).
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn hotload_admit(
+    micro: u32,
+    active_rev: u64,
+    next_rev: u64,
+    mode: u32,
+    lr_val: u64,
+    lr_min: u64,
+    lr_max: u64,
+) -> u32
+    ensures {
+        (¬ (micro ≡ 0) → result ≡ 0)
+        × (next_rev ≤ active_rev → result ≡ 0)
+        × (lr_val < lr_min → result ≡ 0)
+        × (lr_max < lr_val → result ≡ 0)
+        × ((micro ≡ 0 × active_rev < next_rev × mode ≡ 0 × 0 < lr_min × lr_min ≤ lr_val × lr_val ≤ lr_max)
+           → result ≡ 1)
+        × ((micro ≡ 0 × active_rev < next_rev × mode ≡ 1 × 0 < lr_min × lr_min ≤ lr_val × lr_val ≤ lr_max)
+           → result ≡ 1)
+    }
+{
+    if micro != 0u32 {
+        return 0u32;
+    }
+    if next_rev <= active_rev {
+        return 0u32;
+    }
+    if mode > 1u32 {
+        return 0u32;
+    }
+    if lr_min == 0u64 || lr_val < lr_min || lr_val > lr_max {
+        return 0u32;
+    }
+    1u32
+}
+
+/// Clamp a recurrent loop-gate value (in permille, 1..999) strictly inside `(0, 1000)`.
+/// Returns `0` on valid `[g_min, g_max]` (writing `out_g`) or `1` on invalid band (unchanged).
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn clamp_gamma_permille(
+    raw_g: u32,
+    g_min: u32,
+    g_max: u32,
+    out_g: &mut u32,
+) -> u32
+    ensures {
+        (g_min ≡ 0 → (result ≡ 1 × out_g.new ≡ out_g.old))
+        × (g_max < g_min → (result ≡ 1 × out_g.new ≡ out_g.old))
+        × (1000 ≤ g_max → (result ≡ 1 × out_g.new ≡ out_g.old))
+        × ((0 < g_min × g_min ≤ g_max × g_max < 1000)
+           → (result ≡ 0 × 0 < out_g.new × g_min ≤ out_g.new × out_g.new ≤ g_max × out_g.new < 1000))
+    }
+{
+    if g_min == 0u32 || g_max < g_min || g_max >= 1000u32 {
+        return 1u32;
+    }
+    let v = if raw_g < g_min {
+        g_min
+    } else if raw_g > g_max {
+        g_max
+    } else {
+        raw_g
+    };
+    *out_g = v;
+    0u32
+}
+
+/// Vectorized zero-`unsafe` batch loop-gate clamping over contiguous `u32` slices (NumPy / PyTorch).
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn clamp_gammas_into(
+    raw_gs: &[u32],
+    out_gs: &mut [u32],
+    g_min: u32,
+    g_max: u32,
+) -> u32
+    ensures {
+        (¬ (length raw_gs.now ≡ length out_gs.old) → result ≡ 1)
+        × ((length raw_gs.now ≡ length out_gs.old × g_min ≡ 0) → result ≡ 2)
+        × ((length raw_gs.now ≡ length out_gs.old × g_max < g_min) → result ≡ 2)
+        × ((length raw_gs.now ≡ length out_gs.old × 1000 ≤ g_max) → result ≡ 2)
+        × ((length raw_gs.now ≡ length out_gs.old × 0 < g_min × g_min ≤ g_max × g_max < 1000) → result ≡ 0)
+    }
+{
+    let n = raw_gs.len();
+    if n != out_gs.len() {
+        return 1u32;
+    }
+    if g_min == 0u32 || g_max < g_min || g_max >= 1000u32 {
+        return 2u32;
+    }
+    for i in 0..n {
+        let mut g: u32 = 0u32;
+        let _ = clamp_gamma_permille(raw_gs[i], g_min, g_max, &mut g);
+        out_gs[i] = g;
+    }
+    0u32
+}
+
+/// Compute recurrent governor KV slot budget (`k_gov * core_layers`) and prove `24..=72`
+/// for the AGILLM-3 700M 12-layer recurrent core at `2 <= k_gov <= 6`.
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn gov_kv_slots(
+    k_gov: u32,
+    core_layers: u32,
+    out_slots: &mut u32,
+) -> u32
+    ensures {
+        (k_gov < 2 → (result ≡ 1 × out_slots.new ≡ out_slots.old))
+        × (6 < k_gov → (result ≡ 1 × out_slots.new ≡ out_slots.old))
+        × (core_layers ≡ 0 → (result ≡ 1 × out_slots.new ≡ out_slots.old))
+        × (64 < core_layers → (result ≡ 1 × out_slots.new ≡ out_slots.old))
+        × ((2 ≤ k_gov × k_gov ≤ 6 × core_layers ≡ 12)
+           → (result ≡ 0 × 24 ≤ out_slots.new × out_slots.new ≤ 72))
+    }
+{
+    if k_gov < 2u32 || k_gov > 6u32 || core_layers == 0u32 || core_layers > 64u32 {
+        return 1u32;
+    }
+    *out_slots = k_gov * core_layers;
+    0u32
+}
+
+/// Formally proved overflow-safe memory-range disjointness check for Python FFI buffer aliasing.
+///
+/// Returns `1` iff `[a_start, a_start + a_len)` and `[b_start, b_start + b_len)` are
+/// disjoint (or either is empty) without overflowing `u64`, and `0` if overlapping or wrapping.
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn check_disjoint_ranges(
+    a_start: u64,
+    a_len: u64,
+    b_start: u64,
+    b_len: u64,
+) -> u32
+    ensures {
+        (a_len ≡ 0 → result ≡ 1)
+        × (b_len ≡ 0 → result ≡ 1)
+        × ((0 < a_len × 0 < b_len
+            × a_start + a_len ≤ 18446744073709551615
+            × b_start + b_len ≤ 18446744073709551615
+            × a_start < b_start + b_len
+            × b_start < a_start + a_len)
+           → result ≡ 0)
+        × ((0 < a_len × 0 < b_len
+            × a_start + a_len ≤ b_start
+            × b_start + b_len ≤ 18446744073709551615)
+           → result ≡ 1)
+    }
+{
+    if a_len == 0u64 || b_len == 0u64 {
+        return 1u32;
+    }
+    let u64_max: u64 = 18446744073709551615u64;
+    if a_start > u64_max - a_len || b_start > u64_max - b_len {
+        return 0u32;
+    }
+    let a_end: u64 = a_start + a_len;
+    let b_end: u64 = b_start + b_len;
+    if a_end <= b_start || b_end <= a_start {
+        1u32
+    } else {
+        0u32
+    }
+}

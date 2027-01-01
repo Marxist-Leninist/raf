@@ -211,6 +211,8 @@ at `src` for `init`, and at the archive's own name for `pack`. A package's `test
 doc tests are built in a temporary folder, and a package that is downloaded for them goes into the
 `packages` of the target folder. A Bazel `test` and `install` use Bazel's output tree.
 
+**Python extensions and wheels.** `cargo rattle pyext` builds a library crate as a shared object, reads its `extern "C"` exports from `contracts`, generates a CPython 3.11+ stable ABI (`abi3`) C extension with PEP 3118 buffer checks, mutable-buffer alias checks, integer range checks, and IEEE-754 float-environment preservation (`rfcs/0000-python-interop.md`), writes `.pyi` type stubs, and optionally attaches `torch.library.custom_op` wrappers (`--torch-ops`), runs `prove` (`--prove`, `--require-proved`, `--no-cache`), and packages a reproducible PEP 427 wheel (`--wheel`). Use `--emit-only` to generate sources without compiling or `--library` to wrap a prebuilt shared library.
+
 **A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
 do under Bazel: `imports`, the C compiler with `-shared -fPIC -Wl,-z,nodelete` and `-lc`, then `link --unproved --image`.
