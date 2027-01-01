@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same as wordcount.rs, but with a hash function written here (the FxHash multiply), so that Rust and Rattle
 // hash with the same code and no random keys.

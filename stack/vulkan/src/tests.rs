@@ -1,3 +1,4 @@
+// Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
@@ -229,4 +230,18 @@ fn register_names_that_take_too_many_bytes_are_refused_before_any_is_made() {
     assert!(ptx::translate(&kernel(&[(1024, 1000)]), "k").is_ok());
     // These would take hundreds of gigabytes if they were made.
     refused(&[(1 << 20, 524_287)]);
+}
+
+#[test]
+fn a_device_for_kernels_has_to_have_what_they_ask_for() {
+    let version = |minor: u32| (1u32 << 22) | (minor << 12);
+    let mut full = [0u32; 55];
+    let mut full_1_2 = [0u32; 47];
+    // The places of `shaderFloat64`, `shaderInt64` and `bufferDeviceAddress` in Vulkan's two lists.
+    (full[39], full[40], full_1_2[38]) = (1, 1, 1);
+    let missing = runtime::missing_kernel_requirements;
+    assert_eq!(missing(version(2), &full, &full_1_2), Vec::<&str>::new());
+    assert_eq!(missing(version(1), &full, &full_1_2), ["Vulkan 1.2"]);
+    let none = missing(version(3), &[0; 55], &[0; 47]);
+    assert_eq!(none, ["shaderFloat64", "shaderInt64", "bufferDeviceAddress"]);
 }

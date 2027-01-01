@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """Builds each test program with no proofs, once with the checks at run time and once with `--unchecked`.

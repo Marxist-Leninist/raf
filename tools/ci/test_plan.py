@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -61,6 +62,57 @@ class Selection(unittest.TestCase):
             self.assertFalse(p["antt"]["all"], f)
             self.assertEqual(p["antt"]["crates"], [], f)
         self.assertFalse(plan(["rattle/compiler/limits/BUILD.bazel"])["antt"]["lib"])
+
+    def test_the_proofs_that_the_proved_kernel_rechecks_select_the_library_check(self):
+        for f in ("rattle/logic/semantics/integers/src/Lib.antt", "rattle/reference/antt-project.json",
+                  "rattle/compiler/backend/x86/assembler/specs/Assembler.antt"):
+            p = plan([f])
+            self.assertTrue(p["antt"]["lib"], f)
+            self.assertFalse(p["antt"]["run"], f)
+            self.assertIn("antt-proofs", p["required"], f)
+        for f in ("rattle/logic/README.md", "rattle/compiler/limits/BUILD.bazel"):
+            self.assertFalse(plan([f])["antt"]["lib"], f)
+
+    def test_what_the_recheck_script_reads_besides_the_proofs_selects_the_library_check(self):
+        for f in ("rattle/bootstrap/proof/src/Arithmetic.antt", "rattle/bootstrap/mounts/generate.sh",
+                  "rattle/bootstrap/steps.sh", "x86-model/x86/antt/X86/Init.antt", "x86-model/x86/a.lean",
+                  ".github/scripts/recheck_proved.sh"):
+            self.assertIn("antt-proofs", plan([f])["required"], f)
+
+    @mock.patch.object(P.unread.Tree, "reached_by", lambda tree, pattern: set())  # by the path alone, not through a link
+    def test_the_specs_that_the_mount_generator_takes_from_other_crates_select_the_library_check(self):
+        self.assertIn("antt-proofs", plan(["rattle/compiler/base/specs/Text.antt"])["required"])
+        sources = (Path(__file__).resolve().parents[2] / "rattle/bootstrap/mounts/sources").read_text("utf-8")
+        folders = [words[2] for words in map(str.split, sources.splitlines()) if words[1:2] == ["folder"]]
+        self.assertIn("compiler/base", folders)
+        for folder in folders:
+            for sub in ("specs", "lemmas"):
+                self.assertTrue(plan([f"rattle/{folder}/{sub}/X.antt"])["antt"]["lib"], (folder, sub))
+        self.assertFalse(plan(["rattle/compiler/base/specs/README.md"])["antt"]["lib"])
+
+    def test_what_a_link_leads_the_recheck_to_selects_the_library_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            git = lambda *words, **kw: subprocess.run(["git", *words], cwd=folder, check=True, capture_output=True, **kw).stdout
+            git("init", "-q")
+            # a link to a folder, a link in that folder to a file, and a link to a link
+            for path, target in (("rattle/logic/assertions/src/iris", "../../../third_party/iris"),
+                                 ("rattle/third_party/iris/Deep.antt", "../deep/Deep.antt"),
+                                 ("rattle/reference/mounts/body/src/Checking.antt", "../../../../compiler/hop/Checking.antt"),
+                                 ("rattle/compiler/hop", "body/specs"),
+                                 ("rattle/compiler/limits/src/aside", "../../../aside")):
+                sha = git("hash-object", "-w", "--stdin", input=target.encode()).decode().strip()
+                git("update-index", "--add", "--cacheinfo", "120000,%s,%s" % (sha, path))
+            for path in ("rattle/third_party/iris/Assertion.antt", "rattle/third_party/deep/Deep.antt",
+                         "rattle/compiler/body/specs/Checking.antt"):
+                self.assertIn("antt-proofs", plan([path], root=Path(folder))["required"], path)
+            for path in ("rattle/third_party/iris/README.md", "rattle/third_party/other/Other.antt", "rattle/aside/A.antt"):
+                self.assertFalse(plan([path], root=Path(folder))["antt"]["lib"], path)
+
+    def test_when_git_cannot_tell_the_links_every_antt_file_of_rattle_selects_the_library_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIn("antt-proofs", plan(["rattle/third_party/a/A.antt"], root=Path(folder))["required"])
+            for path in ("rattle/compiler/limits/BUILD.bazel", "rattle/benchmarks/everyday/a.antt"):
+                self.assertFalse(plan([path], root=Path(folder))["antt"]["lib"], path)
 
     def test_the_postgres_crate_selects_the_library_check_and_no_antt_test(self):
         for f in ("stack/postgres/src/message.rs", "stack/postgres/src/pool.rs", "stack/postgres/src/framing/src/Frame.antt",
@@ -292,6 +344,10 @@ class Other(unittest.TestCase):
         self.assertTrue(p["x86run"])
         self.assertIn("x86-run", p["required"])
 
+    def test_a_change_to_the_x86_lean_also_builds_the_windows_models_that_import_it(self):
+        self.assertEqual(plan(["x86-model/x86/lean/X86.lean"])["lean"], ["win-model", "x86-model"])
+        self.assertEqual(plan(["x86-model/x86-user/lean/X86User.lean"])["lean"], ["x86-model"])
+
     def test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests(self):
         p = plan(["antt/crates/core/src/lib.rs"], event="merge_group")
         self.assertIn("landing", p["required"])
@@ -412,6 +468,25 @@ class Workflow(unittest.TestCase):
             block = block[:block.index("runs-on")]
             self.assertIn("!failure()", block, job)
             self.assertIn("stage1-repo", block, job)
+
+    def test_the_compiler_build_does_not_wait_for_the_script_tests_and_a_red_one_still_blocks_the_merge(self):
+        def block(job):
+            found = self.text[self.text.index(f"\n  {job}:\n"):]
+            return found[:found.index("runs-on")]
+
+        def needs(job):
+            return re.search(r"^    needs: \[?([^]\n]*)", block(job), re.M).group(1).split(", ")
+
+        before = needs("rattle-compiler")
+        self.assertNotIn("stage1-scripts", before)
+        for job in before:  # nor through another job
+            if job != "plan":
+                self.assertEqual(needs(job), ["plan"], job)
+        self.assertIn("!failure()", block("rattle-compiler"))
+        self.assertIn("stage1-scripts", needs("rattle-select"))  # the tests and proofs still wait for it
+        # ci-ok runs always and fails on a required job that did not pass (other tests hold both)
+        self.assertLessEqual({"stage1-scripts", "rattle-compiler"}, set(needs("ci-ok")))
+        self.assertIn("stage1-scripts", P.ALWAYS)
 
     def test_the_antt_job_checks_the_framing_proof_with_the_checker_it_built(self):
         job = self.text[self.text.index("\n  antt-proofs:\n"):self.text.index("\n  stack-controls:\n")]
@@ -694,6 +769,26 @@ class Rattle(unittest.TestCase):
     def test_every_job_the_plan_can_require_is_a_heavy_one_or_always_there(self):
         for job in ("rattle-select", "rattle-tests", "rattle-proofs", "rattle-compiler", "lean"):
             self.assertIn(job, P.HEAVY)
+
+
+class ControlsParts(unittest.TestCase):
+    def test_few_rows_are_one_job_and_many_are_several_and_none_is_empty(self):
+        run = {"ci": True}
+        self.assertEqual(P.controls_parts(run, 1), [1])
+        self.assertEqual(P.controls_parts(run, P.ROWS_PER_PART), [1])
+        self.assertEqual(P.controls_parts(run, P.ROWS_PER_PART + 1), [1, 2])
+        self.assertEqual(P.controls_parts(run, 3 * P.ROWS_PER_PART), [1, 2, 3])
+        parts = P.controls_parts(run)
+        self.assertGreater(len(parts), 1)
+        self.assertLessEqual(len(parts), len(P.controls.CONTROLS))
+        self.assertEqual(P.controls_parts({"ci": False}), [1])
+
+    def test_the_plan_writes_the_parts_for_the_workflow(self):
+        out = io.StringIO()
+        made = plan(["tools/ci/plan.py"])
+        P.github_output(made, out)
+        line = next(l for l in out.getvalue().splitlines() if l.startswith("controls_parts="))
+        self.assertEqual(json.loads(line.partition("=")[2]), P.controls_parts(made))
 
 
 class NoGraph(unittest.TestCase):

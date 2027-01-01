@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Plants wrong lines in a copy of our model, one at a time, and requires the cross-check to find each.
 

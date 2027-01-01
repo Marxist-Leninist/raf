@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! A constant's value is laid out once, so its type can't name a closure or a future whose size depends

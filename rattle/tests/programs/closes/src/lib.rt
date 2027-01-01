@@ -1,0 +1,549 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the default tactic `auto` closes with no help: `proofs/` turns `auto` on and has no lemma. A change of a
+//! rule set in `library/core/specs/Lemmas/Auto.antt` that costs a goal fails here, and the error names the goal.
+//! Don't mend such a failure by adding a lemma or a rule to this package: the goals stand for code outside this
+//! repository, which has none.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn larger(a: u32, b: u32) -> u32
+    ensures { a ≤ result }
+    ensures { b ≤ result }
+{
+    if a < b { b } else { a }
+}
+
+#[total]
+pub fn add_small(a: u32, b: u32) -> u32
+    requires { a < 1000 }
+    requires { b < 1000 }
+    ensures { result ≡ a + b }
+{
+    a + b
+}
+
+#[total]
+pub fn difference(a: u64, b: u64) -> u64
+    ensures { result ≤ a ⊎ result ≤ b }
+{
+    if a < b { b - a } else { a - b }
+}
+
+#[total]
+pub fn halves(n: u32) -> u32
+    ensures { result ≤ n }
+{
+    n / 2 + n % 2
+}
+
+#[total]
+pub fn low_byte(x: u32) -> u32
+    ensures { result < 256 }
+{
+    x & 0xff
+}
+
+#[total]
+pub fn join_words(low: u32, high: u32) -> u32
+    ensures { result < 2 ^ 32 }
+{
+    (low & 0xffff) | ((high & 0xffff) << 16)
+}
+
+#[total]
+pub fn top_bits(x: u32) -> u32
+    ensures { result < 16 }
+{
+    x >> 28
+}
+
+#[total]
+pub fn mix(a: u8, b: u8) -> u8
+    ensures { result < 256 }
+{
+    a ^ b
+}
+
+#[total]
+pub fn is_digit(b: u8) -> bool
+    ensures { result ≡ true → 48 ≤ b }
+    ensures { result ≡ true → b ≤ 57 }
+{
+    b >= 48 && b <= 57
+}
+
+#[total]
+pub fn digit_value(b: u8) -> u8
+    requires { 48 ≤ b }
+    requires { b ≤ 57 }
+    ensures { result ≤ 9 }
+{
+    b - 48
+}
+
+#[total]
+pub fn first_or_zero(items: &[u32]) -> u32
+    ensures { length items.now ≡ 0 → result ≡ 0 }
+{
+    if items.len() == 0 { 0 } else { items[0] }
+}
+
+#[total]
+pub fn last_index(items: &[u32]) -> Option<usize>
+    ensures { (i : ℕ) → result ≡ Some i → i < length items.now }
+{
+    let n = items.len();
+    if n == 0 { None } else { Some(n - 1) }
+}
+
+#[total]
+pub fn push_two(a: u32, b: u32) -> Vec<u32>
+    ensures { length result ≡ 2 }
+{
+    let mut out = Vec::new();
+    out.push(a);
+    out.push(b);
+    out
+}
+
+#[total]
+pub fn pushed_one(items: &mut Vec<u32>, a: u32)
+    requires { length items.old < 100 }
+    ensures { length items.new ≡ length items.old + 1 }
+{
+    items.push(a);
+}
+
+#[total]
+pub fn swap_length(items: &mut [u32])
+    ensures { length items.new ≡ length items.old }
+{
+    let n = items.len();
+    if n > 1 {
+        items.swap(0, n - 1);
+    }
+}
+
+#[total]
+pub fn write_front(items: &mut [u32])
+    ensures { length items.new ≡ length items.old }
+{
+    if items.len() > 0 {
+        items[0] = 7;
+    }
+}
+
+#[total]
+pub fn count_up(n: u32) -> u32
+    ensures { result ≡ n }
+{
+    let mut i = 0;
+    while i < n {
+        i += 1;
+    }
+    i
+}
+
+#[total]
+pub fn count_small(items: &[u8]) -> usize
+    ensures { result ≤ length items.now }
+{
+    let mut found = 0;
+    let mut i = 0;
+    while i < items.len() {
+        if items[i] < 10 {
+            found += 1;
+        }
+        i += 1;
+    }
+    found
+}
+
+#[total]
+pub fn halve_down(mut n: u64) -> u32
+    requires { n < 2 ^ 20 }
+{
+    let mut steps: u32 = 0;
+    while n > 0 {
+        n = n / 2;
+        if steps < 100 {
+            steps += 1;
+        }
+    }
+    steps
+}
+
+#[total]
+pub fn gcd(a: u64, b: u64) -> u64
+{
+    let mut x = a;
+    let mut y = b;
+    while y != 0 {
+        let r = x % y;
+        x = y;
+        y = r;
+    }
+    x
+}
+
+#[total]
+pub fn walk(nodes: &[usize], root: usize) -> usize
+{
+    let mut at = root;
+    let mut steps = 0;
+    while steps < nodes.len() {
+        if at >= nodes.len() {
+            return at;
+        }
+        at = nodes[at];
+        steps += 1;
+    }
+    at
+}
+
+#[total]
+pub fn same_bytes(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ true → length a.now ≡ length b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+const TURNS: [u32; 16] = [11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8];
+
+#[total]
+fn turn_of(turn: u32, x: u32) -> u32
+    requires { 0 < turn }
+    requires { turn < 32 }
+{
+    x.rotate_left(turn)
+}
+
+#[total]
+pub fn turned(j: usize, x: u32) -> u32
+    requires { j < 16 }
+{
+    turn_of(TURNS[j], x)
+}
+
+#[total]
+pub fn turned_loop(x: u32) -> u32
+{
+    let mut acc = x;
+    let mut j = 0;
+    while j < 16 {
+        acc = turn_of(TURNS[j], acc);
+        acc = turn_of(TURNS[15 - j], acc);
+        j += 1;
+    }
+    acc
+}
+
+#[total]
+pub fn sum_bounded(items: &[u8]) -> u64
+    requires { length items.now ≤ 1000 }
+    ensures { result ≤ 255 * length items.now }
+{
+    let mut total: u64 = 0;
+    let mut i = 0;
+    while i < items.len() {
+        total += items[i] as u64;
+        i += 1;
+    }
+    total
+}
+
+#[total]
+pub fn copy_all(items: &[u8]) -> Vec<u8>
+    ensures { length result ≡ length items.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < items.len() {
+        out.push(items[i]);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn pairs_of(items: &[u8]) -> Vec<u8>
+    requires { length items.now < 1000 }
+    ensures { length result % 2 ≡ 0 }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < items.len() {
+        out.push(1);
+        out.push(items[i]);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+pub fn parse_small(bytes: &[u8]) -> Option<u64>
+    ensures { result ≡ None → 0 < length bytes.now ⊎ length bytes.now ≡ 0 }
+{
+    let n = bytes.len();
+    if n == 0 {
+        return None;
+    }
+    let mut acc: u64 = 0;
+    for i in 0..n {
+        let b = bytes[i];
+        if b < b'0' || b > b'9' {
+            return None;
+        }
+        acc = acc.wrapping_mul(10).wrapping_add((b - b'0') as u64);
+    }
+    Some(acc)
+}
+
+#[total]
+pub fn match_length(input: &[u8], start: usize, distance: usize) -> usize
+    requires { 1 ≤ distance }
+    requires { distance ≤ start }
+    requires { start + 5 ≤ length input.now }
+    ensures fits { start + result + 5 ≤ length input.now }
+{
+    let mut i = 0;
+    while i < input.len() - 5 - start {
+        if input[start + i] != input[start + i - distance] {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Colour {
+    Red,
+    Green,
+    Blue,
+}
+
+#[total]
+pub fn next(c: Colour) -> Colour
+    ensures { result ≢ c }
+{
+    match c {
+        Colour::Red => Colour::Green,
+        Colour::Green => Colour::Blue,
+        Colour::Blue => Colour::Red,
+    }
+}
+
+#[total]
+pub fn clone_len(items: &Vec<u32>) -> Vec<u32>
+    ensures { length result ≡ length items.now }
+{
+    items.clone()
+}
+
+#[total]
+pub fn clamp_i(x: i32) -> i32
+    ensures { pos 0 ≤ℤ result }
+    ensures { result ≤ℤ pos 100 }
+{
+    if x < 0 { 0 } else if x > 100 { 100 } else { x }
+}
+
+#[total]
+pub fn chunk_count(len: usize) -> usize
+    requires { len ≤ 1000 }
+    ensures { len ≤ result * 6 }
+    ensures { result * 6 < len + 6 }
+{
+    (len + 5) / 6
+}
+
+// ---- Round trips, prefixes and trees
+
+#[total]
+pub fn split_word(x: u32) -> (u32, u32)
+    ensures { result.0 * 65536 + result.1 ≡ x }
+    ensures { result.0 < 65536 }
+    ensures { result.1 < 65536 }
+{
+    (x / 65536, x % 65536)
+}
+
+#[total]
+pub fn split_and_join(x: u32) -> u32
+    ensures { result ≡ x }
+{
+    let (high, low) = split_word(x);
+    high * 65536 + low
+}
+
+#[total]
+pub fn longer_is_no_prefix(text: &[u8], head: &[u8]) -> bool
+    ensures { result ≡ true → length head.now ≤ length text.now }
+{
+    head.len() <= text.len()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Node {
+    pub left: usize,
+    pub right: usize,
+    pub key: u32,
+}
+
+#[total]
+pub fn key_at(nodes: &[Node], at: usize) -> Option<u32>
+    ensures { length nodes.now ≤ at → result ≡ None }
+{
+    if at < nodes.len() { Some(nodes[at].key) } else { None }
+}
+
+#[total]
+pub fn search(nodes: &[Node], root: usize, key: u32) -> usize
+{
+    let mut at = root;
+    let mut steps = 0;
+    while at < nodes.len() && steps < nodes.len() {
+        if key < nodes[at].key {
+            at = nodes[at].left;
+        } else if key > nodes[at].key {
+            at = nodes[at].right;
+        } else {
+            return at;
+        }
+        steps += 1;
+    }
+    at
+}
+
+// ---- The end of a loop, stated alone: the facts that are left and what follows from them. The body is empty,
+// since what is checked is only that `auto` gets the claim from the facts.
+
+#[total]
+pub fn after_the_last_digit(bytes: &[u8], value: u64, i: usize)
+    requires { specs.digits_go value (drop i bytes.now) ≡ specs.number bytes.now }
+    requires { i ≤ length bytes.now }
+    requires { length bytes.now ≤ i }
+    ensures { specs.number bytes.now ≡ Some value }
+{
+}
+
+#[total]
+pub fn same_to_the_end(a: &[u8], b: &[u8], c: &[u8], i: usize, k: usize)
+    requires { specs.same a.now b.now ≡ specs.same (drop i a.now) (drop i b.now) }
+    requires { length a.now ≤ i }
+    requires { b.now ++ drop k c.now ≡ c.now }
+    requires { i ≤ length a.now }
+    requires { length a.now ≡ length b.now }
+    ensures { specs.same a.now b.now ≡ true }
+{
+}
+
+#[total]
+pub fn sum_to_the_end(a: &[u8], b: &[u8], acc: u64, i: usize, k: usize)
+    requires { acc + specs.total (drop i a.now) ≡ specs.total a.now }
+    requires { i ≤ length a.now }
+    requires { b.now ++ drop k b.now ≡ b.now }
+    requires { length a.now ≤ i }
+    ensures { acc ≡ specs.total a.now }
+{
+}
+
+#[total]
+pub fn same_with_a_second_reader(a: &[u8], b: &[u8], c: &[u8], value: u64, i: usize, k: usize)
+    requires { specs.same a.now b.now ≡ specs.same (drop i a.now) (drop i b.now) }
+    requires { specs.digits_go value (drop k c.now) ≡ specs.number c.now }
+    requires { i ≤ length a.now }
+    requires { length a.now ≤ i }
+    requires { length a.now ≡ length b.now }
+    ensures { specs.same a.now b.now ≡ true }
+{
+}
+
+#[total]
+pub fn sum_beside_a_prefix(a: &[u8], acc: u64, i: usize, k: usize)
+    requires { i ≤ length a.now }
+    requires { length a.now ≤ i }
+    requires { a.now ≡ take k a.now }
+    requires { acc + specs.total (drop i a.now) ≡ specs.total a.now }
+    ensures { acc ≡ specs.total a.now }
+{
+}
+
+#[total]
+pub fn push_then_pop(x: u32) -> Option<u32>
+    ensures { result ≡ Some x }
+{
+    let mut held = Vec::new();
+    held.push(x);
+    held.pop()
+}
+
+#[total]
+pub fn pushes_in_order(a: u32, b: u32) -> Vec<u32>
+    ensures { result ≡ [ a, b ] }
+{
+    let mut out = Vec::new();
+    out.push(a);
+    out.push(b);
+    out
+}
+
+// ---- Clones and masks
+
+#[total]
+pub fn masked(mask: u32, x: u32) -> u32
+    ensures { result ≤ mask }
+{
+    mask & x
+}
+
+#[total]
+pub fn cloned_words(items: &Vec<u32>) -> Vec<u32>
+    ensures { result ≡ items.now }
+{
+    items.clone()
+}
+
+#[total]
+pub fn copied_words(items: &[u32]) -> Vec<u32>
+    ensures { result ≡ items.now }
+{
+    items.to_vec()
+}
+
+#[total]
+pub fn cloned_any<T: Clone>(items: &Vec<T>) -> Vec<T>
+    ensures { length result ≡ length items.now }
+{
+    items.clone()
+}
+
+#[total]
+pub fn pair_of_nodes(first: Node, second: Node) -> [Node; 2]
+    ensures { result ≡ [ first, second ] }
+{
+    [first, second]
+}
+
+#[total]
+pub fn joined_words(out: &mut Vec<u32>, items: &[u32])
+    requires { length out.old < 100 }
+    requires { length items.now < 100 }
+    ensures { out.new ≡ out.old ++ items.now }
+{
+    out.extend_from_slice(items);
+}

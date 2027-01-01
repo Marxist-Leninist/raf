@@ -29,9 +29,8 @@ ghost { from Rattle.syntax.specs.Internal.TypeProductions use after_type_argumen
 
 use crate::error::Error;
 use crate::form::Form;
-use crate::lexer::Lexer;
+use crate::lexer::{is_at, Lexer};
 use crate::parser::blocks::at_block;
-use crate::parser::macros::is_at;
 use crate::parser::primaries::at_literal;
 use crate::parser::signatures::at_logic;
 use crate::parser::tasks::Task;

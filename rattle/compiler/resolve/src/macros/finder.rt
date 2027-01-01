@@ -3,16 +3,33 @@
 
 //! Finding the macro that a path names.
 
-use super::Found;
 use super::bodies::{Local, local_at};
 use super::imports::{BlockImport, through_blocks};
 use super::whereabouts::{Whereabouts, module_path};
+use super::{Found, KnownMacro};
+use crate::collect::FileId;
 use crate::collect::blocks::Blocks;
 use crate::names::{Namespace, Position, Target, dollar_crate};
 use crate::{Definitions, Error};
 use base::{ItemId, Name, Span};
 use expansion::{Conditions, Expander, Macro, Origins, Question, Scope};
 use syntax::{Input, Origin, ParsedFile};
+
+impl Definitions {
+    /// Whether a path written here names the crate's own rules, before looking inside any function body.
+    pub fn names_own_macro(
+        &self,
+        module: ItemId,
+        file: (usize, ItemId),
+        call: Span,
+        path: &[(Name, Origin)],
+    ) -> bool {
+        let place = Position::new(FileId { index: file.0, source: file.1 }, call);
+        let mut finder = Finder::new(self, module, Some(place), &[], &[]);
+        let Ok(id) = finder.follow(path) else { return false };
+        matches!(self.macros.get(&id), Some(it) if matches!(&**it, KnownMacro::Own(_)))
+    }
+}
 
 /// Finds macros from one module.
 #[derive(Drop)]

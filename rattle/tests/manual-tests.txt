@@ -38,6 +38,9 @@
 //tests/dialect/constructor_lookup:constructor_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/constructor_lookup:constructor_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/constructor_lookup:constructor_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/cow_lookup:cow_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/cow_lookup:cow_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/cow_lookup:cow_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/deref_str_lookup:deref_str_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/deref_str_lookup:deref_str_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/deref_str_lookup:deref_str_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
@@ -68,6 +71,9 @@
 //tests/dialect/mut_dyn_fn_lookup:mut_dyn_fn_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/mut_dyn_fn_lookup:mut_dyn_fn_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/mut_dyn_fn_lookup:mut_dyn_fn_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/mut_str_lookup:mut_str_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/mut_str_lookup:mut_str_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
+//tests/dialect/mut_str_lookup:mut_str_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/operand_call_lookup:operand_call_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/operand_call_lookup:operand_call_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/operand_call_lookup:operand_call_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
@@ -101,8 +107,8 @@
 //tests/dialect/where_clause_lookup:where_clause_lookup.baseline_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/where_clause_lookup:where_clause_lookup_interpreter_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
 //tests/dialect/where_clause_lookup:where_clause_lookup_test | records a lookup gotcha where Rattle differs from rustc (#22), fails until the behavior matches | red
-//tests/ffi/closed_peer:closed_peer.baseline_test | large objects, runs only when named (about 22 GB of memory) | run
-//tests/ffi/closed_peer:closed_peer_test | large objects, runs only when named (about 22 GB of memory) | run
+//tests/ffi/closed_peer:closed_peer.baseline_test | opens sockets, needs a loopback | run
+//tests/ffi/closed_peer:closed_peer_test | opens sockets, needs a loopback | run
 //tests/ffi/large:large.baseline_test | large objects, runs only when named (about 22 GB of memory) | run
 //tests/ffi/large:large_test | large objects, runs only when named (about 22 GB of memory) | run
 //tests/ffi/large_values:large_values.baseline_test | large objects, runs only when named (about 22 GB of memory) | run

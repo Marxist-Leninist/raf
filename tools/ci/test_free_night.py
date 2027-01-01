@@ -451,14 +451,14 @@ class Levels(unittest.TestCase):
             d = Path(t, "fuzz-result-0")
             d.mkdir()
             result = F.empty_result(0, F.EPOCH, 0)
-            result.update(seeds=8, status=0, counts={"default same": 2, "-O3 --whole-program same": 3, "-O3 --whole-program differs": 1,
-                                                   "interp same": 1})
+            result.update(seeds=8, status=0, counts={"default same": 2, "default refused": 6, "-O3 --whole-program same": 3,
+                                                   "-O3 --whole-program differs": 1, "interp same": 1})
             (d / "result.json").write_text(json.dumps(result), encoding="utf-8")
             text, red = F.fuzz_sum(t, "v1", "success", expected=1)
         self.assertTrue(red)
         self.assertIn("8 programs, 6 builds compared", text)
         self.assertIn("6 same, 1 differ", text)
-        self.assertIn("| 0 | linux | 0 | 8 | 6 | 1 | 0 |", text)
+        self.assertIn("| 0 | linux | 0 | 8 | 6 | 1 | 0 | 6 |", text)
 
 
 class Summary(unittest.TestCase):
@@ -503,12 +503,41 @@ class Summary(unittest.TestCase):
                       [ok, ok, {"shard": 2, "first_seed": F.STRIDE * 2, **ok}],
                       [ok, {"date": tomorrow.isoformat(), "first_seed": F.seed_start(tomorrow, 1), **ok}],
                       [ok, {"os": "windows", **ok}], [ok, {"first_seed": 1, **ok}],
-                      [ok, {**ok, "seeds": F.STRIDE + 1}]):
+                      [ok, {"seeds": F.STRIDE + 1, "counts": {"default same": F.STRIDE + 1, "interp same": 1}}]):
             with self.subTest(batch=batch), tempfile.TemporaryDirectory() as t:
                 self.results(t, batch)
                 text, red = F.fuzz_sum(t, "v1", "success success", expected=2)
                 self.assertTrue(red)
                 self.assertNotIn("programs,", text)
+
+    def test_invalid_counts_cannot_cancel_a_real_difference_or_inflate_coverage(self):
+        bad = {"seeds": 8, "counts": {"default same": 7, "default differs": 1, "interp same": 1}}
+        for extra in ({"default same": 9, "default differs": -1}, {"default same": 7}, {"interp same": True},
+                      {"interp same": 1.5}, {"-O3 same": 9}, {"rustc same": 1}, {"default generator": 1},
+                      {"private message": 1}):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as t:
+                counts = {"default same": 8, "interp same": 1, **extra}
+                self.results(t, [bad, {"seeds": 8, "counts": counts}])
+                text, red = F.fuzz_sum(t, expected=2)
+                self.assertTrue(red)
+                self.assertNotIn("programs,", text)
+                self.assertNotIn("private message", text)
+
+    def test_unreadable_or_ambiguous_report_is_red_without_quoting_it(self):
+        base = F.empty_result(0, F.EPOCH, 0)
+        base.update(status=0, seeds=8, counts={"default same": 8, "interp same": 1})
+        good = json.dumps(base).encode()
+        for raw in (b"\xff", b'{"private message":', b"{}", b"null", good.replace(b'"os": "linux", ', b""),
+                    good.replace(b'"default same"', b'"default differs": 1, "default differs": 0, "default same"'),
+                    *(json.dumps({**base, **fields}).encode() for fields in (
+                        {"status": False}, {"shard": False}, {"seconds": None}, {"date": "private message"},
+                        {"counts": []}, {"generator_seeds": ["private message"]}))):
+            with self.subTest(raw=raw), tempfile.TemporaryDirectory() as t:
+                Path(t, "result.json").write_bytes(raw)
+                text, red = F.fuzz_sum(t, expected=1)
+                self.assertTrue(red)
+                self.assertNotIn("programs,", text)
+                self.assertNotIn("private message", text)
 
     def test_an_interpreter_result_cannot_replace_a_compiled_comparison(self):
         with tempfile.TemporaryDirectory() as t:

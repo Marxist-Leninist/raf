@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! A function's name takes no space in a constant either, unless a pointer is expected there.

@@ -1,0 +1,26 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lexer {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+use Rattle.syntax.crate.given {𝓁} as goal
+from Rattle.syntax.specs.Input use size
+from Rattle.syntax.specs.Lookahead use attr_path_len, attr_path_up_to, token_len
+from std.Path use ◌≡◌
+
+abbrev pub lexer-impl-Lexer-src-attr_path_len : goal.lexer-impl-Lexer-src-attr_path_len-given {0}
+lexer-impl-Lexer-src-attr_path_len = record {
+  loop-prev = λ now.
+      loops.Ranged now.for-counter-initial
+        (λ at. now.for-counter-initial ≤ now.for-end → at ≤ now.for-end) now.for-counter
+        λ prev-at.
+          (now.prev.input ≡ now.args.self.now.input)
+          × (size now.prev.rest ≤ size now.args.self.now.rest)
+          × (attr_path_len now.args.self.now.rest
+              ≡ attr_path_up_to (MAX_FILE_BYTES - prev-at) now.prev.rest
+                  (size now.args.self.now.rest - size now.prev.rest
+                      + token_len now.prev.rest));
+}

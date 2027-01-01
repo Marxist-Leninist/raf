@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """A package that `new` makes proves with no change by hand, and `prove` says what to add when an

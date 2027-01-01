@@ -81,20 +81,20 @@ prefix b target s pc fits gap lim h0 h1 h2 last =
 pub shortMac : (s : State) → s.pc ≡ macMainBase →
   s.sp < s.regs 28 + 176 → s.regs 28 < 9223372036854775808 →
   ((i : ℕ) → i < 4 → s.code (macMainBase + 4 * i) ≡ some (nth macMainWords i)) →
-  runN 4 s ≡ some (shortState 0x10000c27c s)
+  runN 4 s ≡ some (shortState 0x10000c280 s)
 unfolding decode
-shortMac s pc gap lim m = prefix macMainBase 0x10000c27c s pc omega gap lim (m 0 omega) (m 1 omega) (m 2 omega) last
+shortMac s pc gap lim m = prefix macMainBase 0x10000c280 s pc omega gap lim (m 0 omega) (m 1 omega) (m 2 omega) last
   where
-    last : step (shortState (macMainBase + 12) s) ≡ some (shortState 0x10000c27c s)
+    last : step (shortState (macMainBase + 12) s) ≡ some (shortState 0x10000c280 s)
     last = stepAt (shortState (macMainBase + 12) s) (macMainBase + 12) (nth macMainWords 3) refl (m 3 omega) refl ∙ refl
 
 -- The Linux image. No assumption on the other words or on stack memory.
 pub shortLinux : (s : State) → s.pc ≡ mainBase →
   s.sp < s.regs 28 + 176 → s.regs 28 < 9223372036854775808 →
   ((i : ℕ) → i < 4 → s.code (mainBase + 4 * i) ≡ some (nth mainWords i)) →
-  runN 4 s ≡ some (shortState 0x102c4 s)
+  runN 4 s ≡ some (shortState 0x102c8 s)
 unfolding decode
-shortLinux s pc gap lim m = prefix mainBase 0x102c4 s pc omega gap lim (m 0 omega) (m 1 omega) (m 2 omega) last
+shortLinux s pc gap lim m = prefix mainBase 0x102c8 s pc omega gap lim (m 0 omega) (m 1 omega) (m 2 omega) last
   where
-    last : step (shortState (mainBase + 12) s) ≡ some (shortState 0x102c4 s)
+    last : step (shortState (mainBase + 12) s) ≡ some (shortState 0x102c8 s)
     last = stepAt (shortState (mainBase + 12) s) (mainBase + 12) (nth mainWords 3) refl (m 3 omega) refl ∙ refl

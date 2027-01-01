@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What `open_in_place` needs of the comparison of the tag: `bytes_eq` is true exactly for equal lists.

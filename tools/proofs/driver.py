@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Runs INSIDE the container (python3, no network, user without rights) and does the Bazel part of tools/proofs.
 

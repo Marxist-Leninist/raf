@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # Checks that `rattle build` notes each `.rs` crate that names no edition, since some temporaries end at another time

@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! `ioctl_tcgets` of `std` (`os/windows/streams.rt`), which `is_terminal` asks, run on Linux over a `kernel32` of the

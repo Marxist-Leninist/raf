@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- AES-128-GCM and AES-256-GCM as the standards define them: AES in FIPS 197 (May 2023, "Advanced Encryption

@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! `addresses_of` of `std` (`os/windows/net/resolve.rt`), run on Linux over a `GetAddrInfoW` of the program's own

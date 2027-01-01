@@ -266,12 +266,19 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           EVENT: ${{ github.event_name }}
           PINNED: ${{ needs.changed.outputs.pinned }}
+          OURS: ${{ github.repository == 'rattle-foundation/rattle' }}
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           state=green
           case " $RESULTS " in *" failure "*) state=red;; esac
           if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi
           case " $RESULTS " in *" cancelled "*) if [ "$EVENT" = schedule ]; then state=red; else echo "cancelled by hand: nothing to report"; exit 0; fi;; esac
+          # Here a compiler is always pinned, so a night that found none skipped what needs it: red, so that the commit does not count as
+          # checked. A fork without a pinned compiler stays as quiet as before.
+          if [ "$OURS" = true ] && [ "$PINNED" != true ]; then
+            state=red
+            echo "::error::not run: nightly benchmarks. tools/ci/compiler.json pins no usable compiler."
+          fi
           if [ "$state" = green ] && [ "$PINNED" != true ]; then
             echo "no compiler pinned: nothing ran, leaving any open issue untouched"
             exit 0

@@ -38,6 +38,13 @@ def output_of(name):
     return lines_of((FIXTURES / name / "output.jsonl").read_text(encoding="utf-8"))
 
 
+def add_function(lines, function):
+    """Change the list, not the validity of its envelope or totals."""
+    lines.insert(-1, function)
+    lines[-1]["functions"] += 1
+    lines[-1]["clauses"] += sum(not c["inherited"] for c in function["clauses"])
+
+
 class Replayed(ProveBase):
     """The stand-in writes the lists of functions, and fails where the compiler did, with its text."""
 
@@ -120,7 +127,7 @@ class Checked(Replayed):
         def planted(kind, text):
             lines = lines_of(text)
             one = next(x for x in lines if x.get("path") == "proved::midpoint")
-            lines.insert(0, dict(one, path="proved::never_checked", name="never_checked"))
+            add_function(lines, dict(one, path="proved::never_checked", name="never_checked"))
             return "".join(json.dumps(x) + "\n" for x in lines)
         found, may_lack = self.declarations(lists=planted)
         self.assertNotIn("never_checked", found)
@@ -132,6 +139,7 @@ class Checked(Replayed):
             return [n for n in names if n != "tests-halfway"] if kind.endswith(".tests") else names + ["tests-halfway"]
         found, may_lack = self.declarations(exports=moved)
         self.assertNotIn("tests-halfway", found)
+        self.assertIn("midpoint", found)
         self.assertTrue(may_lack)
 
     def test_two_functions_with_one_spelling_are_both_left_out(self):
@@ -139,10 +147,11 @@ class Checked(Replayed):
             lines = lines_of(text)
             one = next((x for x in lines if x.get("path") == "proved::impl-Counter::left"), None)
             if one:
-                lines.insert(0, dict(one, path="proved::impl::Counter::left"))
+                add_function(lines, dict(one, path="proved::impl::Counter::left"))
             return "".join(json.dumps(x) + "\n" for x in lines)
         found, may_lack = self.declarations(lists=twice)
         self.assertNotIn("impl-Counter-left", found)
+        self.assertIn("midpoint", found)
         self.assertTrue(may_lack)
 
     def test_a_large_crates_names_are_those_that_it_uses_from_its_pieces(self):

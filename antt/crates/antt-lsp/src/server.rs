@@ -829,6 +829,10 @@ pub fn token_type_name(k: TokenKind) -> &'static str {
 /// `file://localhost/a/b%20c.antt` (RFC 8089 §2); anything else, a file on another host too, is
 /// returned unchanged (the front end only looks at the extension).
 pub fn uri_to_path(uri: &str) -> String {
+    uri_to_path_for(uri, cfg!(windows))
+}
+
+pub(crate) fn uri_to_path_for(uri: &str, windows: bool) -> String {
     let Some((scheme, rest)) = uri.split_once(':') else {
         return uri.to_owned();
     };
@@ -841,12 +845,28 @@ pub fn uri_to_path(uri: &str) -> String {
         };
         let (host, path) = authority.split_at(end);
         if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
-            return uri.to_owned();
+            // On Windows another host's file is `\\host\share\...`. A host of `.` or `?` would name a device instead.
+            let name = percent_decoded(host);
+            if !windows || name == "." || name.contains(['?', '/', '\\']) {
+                return uri.to_owned();
+            }
+            return format!("//{name}{}", percent_decoded(path));
         }
         path
     } else {
         rest
     };
+    let path = percent_decoded(rest);
+    // (on Windows the path of `file:///C:/dir/f.antt` is `C:/dir/f.antt`)
+    match path.as_bytes() {
+        [b'/', d, b':', b'/', ..] | [b'/', d, b':'] if windows && d.is_ascii_alphabetic() => {
+            path[1..].to_owned()
+        }
+        _ => path,
+    }
+}
+
+fn percent_decoded(rest: &str) -> String {
     let bytes = rest.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -865,38 +885,67 @@ pub fn uri_to_path(uri: &str) -> String {
         out.push(bytes[i]);
         i += 1;
     }
-    let path = String::from_utf8(out).unwrap_or_else(|_| rest.to_owned());
-    // (on Windows the path of `file:///C:/dir/f.antt` is `C:/dir/f.antt`)
-    match path.as_bytes() {
-        [b'/', d, b':', b'/', ..] | [b'/', d, b':'] if cfg!(windows) && d.is_ascii_alphabetic() => {
-            path[1..].to_owned()
-        }
-        _ => path,
-    }
+    String::from_utf8(out).unwrap_or_else(|_| rest.to_owned())
 }
 
 /// An editor knows a file by the text of its URI, so an absolute path loses its `.`, `..` and empty segments (RFC 3986,
-/// section 5.2.4). The file system is not asked: `/tmp` stays `/tmp` where it is a link.
+/// section 5.2.4). On Windows `\\host\share\...` or `//host/share/...` puts the host in the URI's authority (RFC 8089
+/// §E.3.2). Elsewhere leading slashes are one: POSIX leaves `//` to the system and RFC 3986 allows `file:////x`, but VS Code
+/// refuses that address, which is worse than losing the second slash.
+/// The file system is not asked: `/tmp` stays `/tmp` where it is a link.
 pub fn path_to_uri(path: &str) -> String {
-    // (a Windows path `C:\dir\f.antt` is `/C:/dir/f.antt` in a URI)
-    let drive = cfg!(windows)
+    path_to_uri_for(path, cfg!(windows))
+}
+
+pub(crate) fn path_to_uri_for(path: &str, windows: bool) -> String {
+    // (`canonicalize` on Windows writes `\\?\C:\...` and `\\?\UNC\host\share\...`: the same files as without)
+    let shared;
+    let path = match path.strip_prefix(r"\\?\") {
+        Some(rest) if windows => {
+            if let Some(share) = rest.strip_prefix(r"UNC\") {
+                shared = format!(r"\\{share}");
+                &shared
+            } else if matches!(rest.as_bytes(), [d, b':', b'\\', ..] if d.is_ascii_alphabetic()) {
+                rest
+            } else {
+                path
+            }
+        }
+        _ => path,
+    };
+    // (a Windows path `C:\dir\f.antt` is `/C:/dir/f.antt` in a URI, and `\\host\share\f.antt` is `file://host/share/f.antt`)
+    let drive = windows
         && matches!(path.as_bytes(), [d, b':', b'/' | b'\\', ..] if d.is_ascii_alphabetic());
+    let share = windows
+        && matches!(path.as_bytes(), [b'/' | b'\\', b'/' | b'\\', c, ..] if *c != b'/' && *c != b'\\');
     let path = &(if drive {
         format!("/{}", path.replace('\\', "/"))
+    } else if share {
+        path.replace('\\', "/")
     } else {
         path.to_owned()
     });
     let mut plain = path.to_owned();
-    if path.starts_with('/') {
-        let mut segments = Vec::new();
-        for segment in path.split('/') {
-            match segment {
-                "" | "." => {}
-                ".." => _ = segments.pop(),
-                _ => segments.push(segment),
-            }
+    if share {
+        // Keep the host (and share name, when present) out of reach of parent segments.
+        let after = &path[2..];
+        if let Some((host, tail)) = after.split_once('/') {
+            // (more than one separator after the host: the share still comes next)
+            let tail = tail.trim_start_matches('/');
+            let (root, rest) = match tail.split_once('/') {
+                Some((share_name, rest)) if !matches!(share_name, "" | "." | "..") => {
+                    (format!("{host}/{share_name}/"), rest)
+                }
+                _ => (format!("{host}/"), tail),
+            };
+            plain = format!("{root}{}", normalize_segments(rest).join("/"));
+        } else {
+            plain = after.to_owned();
         }
-        plain = format!("/{}", segments.join("/"));
+    } else if path.starts_with('/') {
+        // Keep the drive root out of reach of parent segments.
+        let (root, rest) = path.split_at(if drive { 4 } else { 1 });
+        plain = format!("{root}{}", normalize_segments(rest).join("/"));
     }
     let mut s = String::from("file://");
     for b in plain.bytes() {
@@ -907,6 +956,18 @@ pub fn path_to_uri(path: &str) -> String {
         }
     }
     s
+}
+
+fn normalize_segments(rest: &str) -> Vec<&str> {
+    let mut segments = Vec::new();
+    for segment in rest.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => _ = segments.pop(),
+            _ => segments.push(segment),
+        }
+    }
+    segments
 }
 
 /// The analysis of a document whose front end panicked: one diagnostic, nothing else.

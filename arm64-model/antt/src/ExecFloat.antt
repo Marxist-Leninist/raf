@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The floating-point, vector and atomic half of A64/Exec.lean (docs/ANTT.md says who writes it). `exec` is `none` for a form that is not

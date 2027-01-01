@@ -24,6 +24,12 @@ JOBS = [
     ["SumFixedCode", "sumFixedCodeWords", "SumFixedStraight", "fixedPass", "SumFixedPassSym", "--entry", "14", "--last", "49", "--stop", "14", "--assume", "16:not", "--assume", "39:taken"],
     ["SumFixedCode", "sumFixedCodeWords", "SumFixedStraight", "fixedExit", "SumFixedExitSym", "--entry", "14", "--last", "36", "--assume", "16:taken",
      "--reg", "29=sp+208", "--slot", "168=?c21", "--slot", "176=?c22", "--slot", "184=?c19", "--slot", "192=?c20", "--slot", "208=?c29", "--slot", "216=?c30"],
+    # The code between prologue and epilogue, for the theorems that take the two from `framed` (SumFramed.antt, LargestFramed.antt).
+    ["SumFixedCode", "sumFixedCodeWords", "SumFixedStraight", "bodyIn", "SumFixedInSym", "--entry", "9", "--last", "36", "--stop", "14"],
+    ["SumFixedCode", "sumFixedCodeWords", "SumFixedStraight", "bodyOut", "SumFixedOutSym", "--entry", "14", "--last", "36", "--stop", "32",
+     "--assume", "16:taken"],
+    ["LargestFixedCode", "largestFixedCodeWords", "LargestFixedStraight", "bodyMax", "LargestFixedBodySym", "--entry", "8", "--last", "20",
+     "--stop", "17"],
 ]
 
 status = 0

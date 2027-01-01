@@ -16,10 +16,11 @@ from Rattle.syntax.specs.Grammar.Words use
 from Rattle.syntax.specs.Hints use at_hinted_call, at_tool
 from Rattle.syntax.specs.Input use Input, braced_len
 from Rattle.syntax.specs.Lookahead use
-    Test, at, at_clause, at_ellipsis, at_list_end, at_word, next, non, second, second_is, third_is, ◌and◌, ◌or◌
+    Test, at, at_clause, at_ellipsis, at_list_end, at_word, attr_path_len, next, non, second,
+    second_is, third_is, ◌and◌, ◌or◌
 from Rattle.syntax.specs.Notation use
-    Rule, any_token, braced, flag, group, is, its_kind, just, list, maybe_token, optional, token,
-    until, when, while, ◌<·◌, ◌>>=◌, ◌~◌, ◌·◌, ◌⇒◌, ◌∣◌
+    Rule, any_token, braced, bytes, flag, group, is, its_kind, just, list, maybe_token,
+    optional, token, until, when, while, ◌<·◌, ◌>>=◌, ◌~◌, ◌·◌, ◌⇒◌, ◌∣◌
 from Rattle.syntax.types use
     As, Bang, CloseBrace, CloseFragment, CloseParen, ColonColon, Const, Gt, Identifier, Lifetime,
     Lt, OpenBlock, OpenBrace, OpenParen, OpenPath, Pound, Shl, Shr
@@ -41,6 +42,7 @@ attribute =
     · in_path (
         when (next "unsafe") any_token
         ∣ when at_tool (identifier <· any_token <· identifier)
+        ∣ when (at Identifier and second_is ColonColon) (bytes attr_path_len)
         ∣ identifier)
     · optional "=" expr
     · ("(" ⇒ list expr ")" ∣ is Ast.nil)

@@ -46,40 +46,51 @@ theorem find_sound {s u : State} {n : Nat} (h : findLoad n s = some u) :
 
 open Darwin.ReadSearch Darwin.InlineRead
 
-def matchesSlot (b : ByteArray) (i : Nat) (l : State) : Bool :=
-  let a := address b i
+def matchesAddress (b : ByteArray) (a : Nat) (l : State) : Bool :=
   (l.regs 16).toNat == a && present l a 8 &&
     (List.range 8).all fun j => l.mem (a+j) == (init b).mem (a+j)
 
 /-- Search the executed path for the LDR X16 and BLR X16 pair. -/
-def via (b : ByteArray) (i : Nat) (pc : Word) (fuel : Nat) (u : State) : Option State := do
+def viaAt (b : ByteArray) (a : Nat) (pc : Word) (fuel : Nat) (u : State) : Option State := do
   let l ← findLoad (fuel-2) u
-  guard (matchesSlot b i l && l.code l.pc.toNat == some 0xf9400210)
+  guard (matchesAddress b a l && l.code l.pc.toNat == some 0xf9400210)
   let m ← step l
   guard (m.code m.pc.toNat == some 0xd63f0200 && m.regs 16 == pc)
   let t ← step m
   guard (t.pc == pc && (t.code t.pc.toNat).isNone)
   return t
 
-def Via (b : ByteArray) (i : Nat) (pc : Word) (fuel : Nat) (u t : State) : Prop :=
+def ViaAt (b : ByteArray) (a : Nat) (pc : Word) (fuel : Nat) (u t : State) : Prop :=
   ∃ k l m, k+2 < fuel ∧ run k u = some l ∧
-    (l.regs 16).toNat = address b i ∧
-    (∀ j < 8, (l.mem (address b i+j)).isSome ∧
-      l.mem (address b i+j) = (init b).mem (address b i+j)) ∧
+    (l.regs 16).toNat = a ∧
+    (∀ j < 8, (l.mem (a+j)).isSome ∧
+      l.mem (a+j) = (init b).mem (a+j)) ∧
     l.code l.pc.toNat = some 0xf9400210 ∧ step l = some m ∧
     m.regs 16 = pc ∧ m.code m.pc.toNat = some 0xd63f0200 ∧
     step m = some t ∧ t.pc = pc ∧ t.code t.pc.toNat = none
 
-theorem via_sound {b : ByteArray} {u t : State} {i n : Nat} {pc : Word}
-    (h : via b i pc n u = some t) : Via b i pc n u t := by
-  simp [via,guard,Option.bind_eq_some_iff] at h
+theorem viaAt_sound {b : ByteArray} {u t : State} {a n : Nat} {pc : Word}
+    (h : viaAt b a pc n u = some t) : ViaAt b a pc n u t := by
+  simp [viaAt,guard,Option.bind_eq_some_iff] at h
   obtain ⟨l,found,⟨slot,ldr⟩,m,ld,⟨blr,reg⟩,br,target,miss⟩ := h
-  simp only [matchesSlot,Bool.and_eq_true,beq_iff_eq] at slot
+  simp only [matchesAddress,Bool.and_eq_true,beq_iff_eq] at slot
   obtain ⟨⟨addr,existsBytes⟩,same⟩ := slot
   obtain ⟨k,lt,path⟩ := find_sound found
   refine ⟨k,l,m,by omega,path,addr,?_,ldr,ld,reg,blr,br,target,miss⟩
   intro j hj
   exact ⟨present_at existsBytes j hj,eq_of_beq (List.all_eq_true.mp same j (List.mem_range.mpr hj))⟩
+
+/-- Specializations for the original file-sum import table. -/
+def matchesSlot (b : ByteArray) (i : Nat) (l : State) : Bool :=
+  matchesAddress b (address b i) l
+def via (b : ByteArray) (i : Nat) (pc : Word) (fuel : Nat) (u : State) : Option State :=
+  viaAt b (address b i) pc fuel u
+def Via (b : ByteArray) (i : Nat) (pc : Word) (fuel : Nat) (u t : State) : Prop :=
+  ViaAt b (address b i) pc fuel u t
+
+theorem via_sound {b : ByteArray} {u t : State} {i n : Nat} {pc : Word}
+    (h : via b i pc n u = some t) : Via b i pc n u t :=
+  viaAt_sound h
 
 theorem seek {b : ByteArray} {u t : State} {i n : Nat} {pc : Word} {ok : State → Bool}
     (h : Via b i pc n u t) (good : ok t = true) : seekBoundary ok n u = some t := by

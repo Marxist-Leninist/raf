@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The key schedule of TLS 1.3 as RFC 9846 (which replaces RFC 8446), sections 7.1 to 7.3, 4.4.4 and 7.2, define it,

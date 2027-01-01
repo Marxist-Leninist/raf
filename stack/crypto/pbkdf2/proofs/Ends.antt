@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- No HMAC of `pbkdf2_sha256` is ever near the longest message that it takes: the first of a block reads the salt,

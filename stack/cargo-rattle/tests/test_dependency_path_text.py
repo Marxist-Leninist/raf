@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """A dependency whose `path` cannot be a path (a NUL byte in it) is listed as unreadable, with a message, and

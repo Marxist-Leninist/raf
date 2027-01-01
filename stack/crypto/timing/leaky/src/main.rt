@@ -1,0 +1,18 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A control that must be caught: a comparison that stops at the first difference.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+
+#[inline(never)]
+fn same(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    for i in 0..32 {
+        if a[i] != b[i] { return false; }
+    }
+    true
+}
+
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    core::hint::black_box(same(&secret, &[0u8; 32]));
+}

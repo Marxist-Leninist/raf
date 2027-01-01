@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Reject broken observations. Independently plant call bugs in disposable model copies."""
+import random
 import shutil
 import struct
 import subprocess
@@ -59,6 +60,34 @@ class TestFunctions(unittest.TestCase):
         r = subprocess.run([functions.ORACLE], input=self.sample, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "1 functions, 1 cases, 9 model steps: all agree")
+
+    def test_indirect_calls(self):
+        # X16 holds only the target. X30 is both target and link.
+        for name in ("blr16", "blr30"):
+            with self.subTest(program=name), tempfile.TemporaryDirectory() as tmp:
+                app = functions.build(Path(tmp), [name])
+                self.assertEqual(functions.compare(app, functions.ORACLE, random.Random(459),
+                                                   [name], 128), 0)
+
+    def test_wrong_indirect_register(self):
+        # Same layout and result. A trace for X16 cannot stand in for X30.
+        with tempfile.TemporaryDirectory() as tmp:
+            app = functions.build(Path(tmp), ["blr16"])
+            trace = subprocess.run([app], input="0 1\n3 7 9\n", text=True,
+                                   capture_output=True, check=True).stdout
+        self.check_rejected(trace.replace("blr16 ", "blr30 ", 1), "linked words differ")
+
+    def test_a_chip_that_writes_the_link_first(self):
+        # BLR X30 would go to its own return site: no crash, and only x0 lacks the link.
+        with tempfile.TemporaryDirectory() as tmp:
+            app = functions.build(Path(tmp), ["blr30"])
+            trace = subprocess.run([app], input="0 1\n3 7 9\n", text=True,
+                                   capture_output=True, check=True).stdout
+        header, row = trace.splitlines()
+        fields = row.split(" ")
+        self.assertEqual(int(fields[6]), 3 + int(header.split(" ")[2]) + 16 + 7)
+        fields[6] = str(3 + 7)
+        self.check_rejected(f"{header}\n{' '.join(fields)}\n", " x0: spec=")
 
     def test_no_vacuous_success(self):
         self.check_rejected("", "no observations")
@@ -203,6 +232,25 @@ BUGS = [
 ]
 
 
+def check_blr_order(oracle):
+    # A call through X16 must still agree. Only X30 reads the register BLR writes.
+    data = "0 1\n3 7 9\n"
+    for name in ("blr16", "blr30"):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = functions.build(Path(tmp), [name])
+            trace = subprocess.run([app], input=data, capture_output=True, text=True, check=True, timeout=30).stdout
+        functions.check_cases(data, trace, [name], 1)
+        for model, should_fail in ((functions.ORACLE, False), (oracle, name == "blr30")):
+            r = subprocess.run([model], input=trace, capture_output=True, text=True, timeout=30)
+            if should_fail:
+                expected = "DIFFERENCE blr30 x=3 y=7 nzcv=9: BLR target or link"
+                if r.returncode != 1 or r.stdout or not r.stderr.strip().endswith(expected):
+                    sys.exit(f"MISSED BLR writes X30 first\n{r.stdout}{r.stderr}")
+            elif r.returncode or r.stdout.strip() != "1 functions, 1 cases, 9 model steps: all agree":
+                sys.exit(f"expected agreement for {name} with {model}\n{r.stdout}{r.stderr}")
+    print("FOUND BLR writes X30 before reading the target (X16 still agrees)", flush=True)
+
+
 def plant():
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "arm64-model"
@@ -210,17 +258,26 @@ def plant():
         shutil.copytree(HERE.parent, copy, ignore=shutil.ignore_patterns("__pycache__"))
         source = copy / "A64/Exec.lean"
         text = source.read_text(encoding="utf-8")
-        for title, before, after, expected in BUGS:
+
+        def rebuild(title, before, after):
             if text.count(before) != 1:
                 sys.exit(f"cannot plant {title}: expected exactly one match")
             source.write_text(text.replace(before, after), encoding="utf-8")
             subprocess.run(["lake", "build", "a64-functions"], cwd=copy, check=True)
+            return copy / ".lake/build/bin/a64-functions"
+
+        for title, before, after, expected in BUGS:
+            oracle = rebuild(title, before, after)
             r = subprocess.run([sys.executable, "-I", HERE / "functions.py", "--count", "8",
-                                "--functions", "11", "--oracle", copy / ".lake/build/bin/a64-functions"],
+                                "--functions", "11", "--oracle", oracle],
                                capture_output=True, text=True)
             if r.returncode != 1 or "DIFFERENCE " not in r.stderr or expected not in r.stderr:
                 sys.exit(f"MISSED {title}\n{r.stdout}{r.stderr}")
             print(f"FOUND {title}\n  {r.stderr.strip()}", flush=True)
+
+        before = "| .blr rn => writeReg { s with pc := readReg s rn } 30 (s.pc + 4)"
+        after = before.replace("readReg s rn", "readReg (writeReg s 30 (s.pc + 4)) rn")
+        check_blr_order(rebuild("BLR writes X30 first", before, after))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! `os/windows/process/search.rt` of `std`, run on Linux over a `kernel32` of the program's own (`os/windows.rt`): the

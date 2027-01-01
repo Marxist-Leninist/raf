@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // The DLL of the red-zone check: `trace` sets the trap flag, calls `callback(argument)`, clears it, and returns what the callback returned.

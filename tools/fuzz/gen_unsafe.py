@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The groups `unsafe` and `layout` of generate.py: raw pointers, `ptr::copy`, unaligned access, `Vec::set_len`, the allocator,
 `transmute`, and the size, alignment and field offsets of `repr(C)` types."""

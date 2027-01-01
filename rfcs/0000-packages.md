@@ -170,7 +170,7 @@ The reserved names stay a rule: a package or crate can't take the name of one of
 So two packages may bring crates of one name. apenugon found 330 crate names in more than one of those packages, and no dependency tree with two of a name, though such a tree could hardly have been published. Aureliolo found a package and one that it depends on which both had a crate `keys`, and no program that used both. Refusing the pair would have stopped programs that work. Instead:
 
 - `rules.bzl` already stops a build in which two crates of one name meet, and names both targets.
-- `cargo rattle add` warns when two packages bring a crate of the same name. It names both packages and who asked for them, and still adds the package.
+- `cargo rattle add` warns when two packages bring a crate of the same name. It names both packages and who asked for them, and still adds the package. The warning is as good as what `add` can read: the crate names of a package listed earlier by URL come from an index, so it can miss a clash with a version that no index lists. A build stops only if one target meets both.
 - `add` prints the crate names that differ from the package's name, so that nobody gets a `json` without being told.
 
 The cost is that a clash shows when somebody adds or builds, and not when a package is published. A program that needs both crates of one name can't have them until crates have ids. A clash with a crate of your own program is an error, as it is today.
@@ -252,3 +252,4 @@ Can wait:
 - 2026-12-27: each `requires` says which project it means, with `from` (#706). The code still has the old form.
 - 2026-12-28: naming crates after the package is a recommendation and no longer a rule, and only the names of the seven crates of `std` are reserved (#706). `crates.bzl` (#976), `cargo rattle publish` and the index's validator (#980) all no longer require the prefix. The seven names are reserved in the code since #893, and the warning and the printed names of `add` are in `main` since #888.
 - 2026-12-28: `http___codec` is the recommended form for a package's other crates, and the name of a new package follows `[owner__]package`, with no other two underscores in a row and none at its end (#706). `crates.bzl` (#976), `cargo rattle publish` and the index's validator (#980) enforce that any `___` crate name (other than the package's own normalized name) starts with `<package>___` followed by a non-empty suffix; no tool checks the `__` / trailing-underscore rule on package names yet.
+- 2026-12-30: the `add` warning about two crates of one name is said to be best effort, with the case it misses (#965). Text only.

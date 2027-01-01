@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """A package with src/lib.rt and src/main.rt, in the commands other than `prove`: the library is the crate

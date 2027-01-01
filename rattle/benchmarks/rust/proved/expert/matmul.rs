@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same product as ../../programs/matmul.rs, written the way an expert writes it for speed: rows by chunks and
 // iterators, no indexing in the inner loops, and no checks that the iterators don't need.

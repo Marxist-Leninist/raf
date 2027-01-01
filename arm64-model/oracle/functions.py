@@ -29,6 +29,19 @@ ASM = {
     ret
 1:""",
 }
+# Fixed images, separate from the seeded programs above. The callee adds
+# its link to x0 so the result records the address seen before the return.
+INDIRECT = {
+    f"blr{reg}": f"""stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    adr x{reg}, 1f
+    blr x{reg}
+    add x0, x0, x1
+    ldp x29, x30, [sp], #16
+    ret
+1:  add x0, x0, x30"""
+    for reg in (16, 30)
+}
 EDGES = [0, 1, 2**63 - 1, 2**63, 2**64 - 1, 0xaaaaaaaaaaaaaaaa]
 
 
@@ -56,7 +69,10 @@ def build(directory, ops):
                          f"extern const unsigned char {name}_end[];"]
         rows.append(f'    {{"{seq or "-"}", {name}, {name}_end}},')
         assembly += [f".globl {label}", f"{label}:"]
-        assembly += ["    " + ASM[op] for op in seq]
+        if seq in INDIRECT:
+            assembly.append("    " + INDIRECT[seq])
+        else:
+            assembly += ["    " + ASM[op] for op in seq]
         assembly += ["    ret", f".globl {label}_end", f"{label}_end:"]
     if sys.platform != "darwin":
         assembly.append('.section .note.GNU-stack,"",%progbits')
@@ -111,7 +127,7 @@ def compare(binary, oracle, rng, ops, count):
     if model.returncode:
         print(model.stderr.strip(), file=sys.stderr)
         return 1 if "DIFFERENCE " in model.stderr else 2
-    steps = sum(1 + len(seq) + 5 * seq.count("c") for seq in ops) * count
+    steps = sum(9 if seq in INDIRECT else 1 + len(seq) + 5 * seq.count("c") for seq in ops) * count
     expected = f"{len(ops)} functions, {len(ops)*count} cases, {steps} model steps: all agree"
     if model.stdout.strip() != expected:
         raise RuntimeError(f"expected {expected}, got {model.stdout!r}")

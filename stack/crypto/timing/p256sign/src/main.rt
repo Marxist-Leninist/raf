@@ -1,0 +1,11 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! P-256: the public key and an ECDSA signature of a secret key.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    let key = match crypto::p256::SigningKey::from_bytes(&secret) { Ok(k) => k, Err(_) => panic!("key out of range") };
+    core::hint::black_box(key.public_key());
+    core::hint::black_box(key.sign(&[1u8, 2, 3]).to_bytes());
+}

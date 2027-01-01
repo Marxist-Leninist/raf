@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! A lifetime that is only in a named impl's arguments, as in `Set<ByAge<'a>>`, decides no function pointer's result

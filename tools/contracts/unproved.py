@@ -44,12 +44,16 @@ from library import (  # noqa: E402
     MOST_DEPTH,
     MOST_MODULES,
     OPEN,
+    after_attributes,
     angle_end,
     flat_template,
     is_name,
+    module_path,
     over,
     read_text,
+    split,
     starts_clause,
+    starts_where,
     until,
 )
 
@@ -156,9 +160,16 @@ def read_library_rules(root: str = LIBRARY) -> list[LibraryRule]:
             continue
         crate_dir = os.path.join(root, entry)
         build_path = os.path.join(crate_dir, "BUILD.bazel")
-        if not os.path.isdir(crate_dir) or not os.path.isfile(build_path):
+        if not os.path.isdir(crate_dir):
             continue
-        tree = ast.parse(read_text(build_path), filename=build_path)
+        if not os.path.isfile(build_path):
+            if os.path.isdir(os.path.join(crate_dir, "src")):
+                raise ValueError(f"{build_path}: missing build file for library sources")
+            continue
+        try:
+            tree = ast.parse(read_text(build_path), filename=build_path)
+        except SyntaxError as exc:
+            raise ValueError(f"{build_path}:{exc.lineno}: {exc.msg}") from exc
         rule_names: set[str] = {"rattle_library"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load":
@@ -192,18 +203,24 @@ def _is_test_marked(marks: Iterable[str]) -> bool:
     return any(m == "test" or m == "cfg ( test )" for m in marks)
 
 
-def _skip_fn_header(toks: Sequence[Token], i: int) -> int:
-    """Return index of `{` or `;` after a `fn` signature and its contract clauses."""
+def _skip_fn_header(toks: Sequence[Token], i: int, nested: list[ParsedItem]) -> int:
+    """Collect items in parameter and result types, stopping before the body."""
     n = len(toks)
     i += 2  # past `fn` and name
     if i < n and toks[i][0] == "<":
         i = angle_end(toks, i)
     if i >= n or toks[i][0] != "(":
         return i
-    i = match_close(toks, i, "(", ")") + 1
+    end = match_close(toks, i, "(", ")")
+    if any(toks[j][0] == "{" for j in range(i + 1, end)):
+        nested.extend(_field_items(toks[i + 1 : end], False))
+    i = end + 1
     if i + 1 < n and toks[i][0] == "-" and toks[i + 1][0] == ">":
-        i = until(toks, i + 2, ("where",))
-    if i < n and toks[i][0] == "where":
+        start = i + 2
+        i = until(toks, start, before_where=True)
+        if any(toks[j][0] == "{" for j in range(start, i)):
+            nested.extend(_parse_body_items(toks[start:i]))
+    if i < n and starts_where(toks, i):
         i = until(toks, i + 1)
     while i < n and starts_clause(toks, i):
         while i < n and toks[i][0] != "{":
@@ -216,6 +233,43 @@ def _skip_fn_header(toks: Sequence[Token], i: int) -> int:
 def _parse_body_items(toks: Sequence[Token]) -> list[ParsedItem]:
     """Find nested `fn`, `mod`, `impl`, `trait`, `extern`, or `macro_rules!` inside a function body."""
     return parse_items(toks, in_body=True)
+
+
+def _variants(toks: Sequence[Token]) -> Iterable[Sequence[Token]]:
+    """At variant level `<` can shift or compare. Only `::<...>` opens arguments there."""
+    i = start = 0
+    while i < len(toks):
+        t = toks[i][0]
+        if t == ",":
+            yield toks[start:i]
+            start = i + 1
+        if t in OPEN or (t == "<" and i >= 2 and toks[i - 2][0] == toks[i - 1][0] == ":"):
+            i = over(toks, i)
+        else:
+            i += 1
+    if start < len(toks):
+        yield toks[start:]
+
+
+def _field_items(fields: Sequence[Token], variants: bool) -> list[ParsedItem]:
+    """A cfg on one field or variant must not hide the next one or expose a test-only block."""
+    found = []
+    for field in _variants(fields) if variants else split(fields):
+        first = after_attributes(field)
+        i = 0
+        marks = []
+        while i < first:
+            end = over(field, i + 1)
+            marks.append(" ".join(t for t, _ in field[i + 2 : end - 1]))
+            i = end
+        if _is_test_marked(marks):
+            continue
+        if variants and first + 1 < len(field) and field[first + 1][0] in ("(", "{"):
+            end = over(field, first + 1)
+            found.extend(_field_items(field[first + 2 : end - 1], False))
+            first = end
+        found.extend(_parse_body_items(field[first:]))
+    return found
 
 
 def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedItem]:
@@ -252,11 +306,11 @@ def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedI
         item: ParsedItem | None = None
         if t == "fn" and a0 and is_name(a0):
             # Avoid matching `fn(...)` function pointer types (where a0 == "(").
-            body_idx = _skip_fn_header(toks, i)
             nested: list[ParsedItem] = []
+            body_idx = _skip_fn_header(toks, i, nested)
             if body_idx < n and toks[body_idx][0] == "{":
                 close = match_close(toks, body_idx, "{", "}")
-                nested = _parse_body_items(toks[body_idx + 1 : close])
+                nested.extend(_parse_body_items(toks[body_idx + 1 : close]))
                 i = close + 1
             elif body_idx < n and toks[body_idx][0] == ";":
                 i = body_idx + 1
@@ -322,13 +376,34 @@ def parse_items(toks: Sequence[Token], *, in_body: bool = False) -> list[ParsedI
                 out.extend(_parse_body_items(toks[i + 2 : end]))
             i = end + 1
             continue
-        elif t in ("struct", "enum", "union", "type") and a0 and is_name(a0):
+        elif (t in ("struct", "enum", "union", "type") and a0 and is_name(a0)
+              and (t != "union" or a1 in ("<", "where", "{"))):  # `union` can also be a value
             end = i + 2
             while end < n and toks[end][0] != ";":
                 has_ended = toks[end][0] == "{" and t in ("struct", "enum", "union")
-                end = over(toks, end) if toks[end][0] in OPEN else end + 1
+                # A const argument like Trait<{ ... }> is not the field list.
+                end = over(toks, end)
                 if has_ended:
                     break
+            # Discriminants, array lengths and const arguments may contain
+            # blocks with local functions. A bare fn pointer has no name.
+            if not _is_test_marked(marks):
+                start = i + 2
+                if t != "type":
+                    if start < end and toks[start][0] == "<":
+                        start = angle_end(toks, start)
+                    # Only a tuple struct can have its fields immediately in
+                    # parentheses. Fn(...) in a where clause is still the header.
+                    if start < end and toks[start][0] != "(":
+                        while start < end and toks[start][0] != "{":
+                            start = over(toks, start)
+                if t != "type" and start < end:
+                    close = over(toks, start)
+                    out.extend(_parse_body_items(toks[i + 2 : start]))
+                    out.extend(_field_items(toks[start + 1 : close - 1], t == "enum"))
+                    out.extend(_parse_body_items(toks[close:end]))
+                else:
+                    out.extend(_parse_body_items(toks[i + 2 : end]))
             marks = set()
             i = end if end > 0 and toks[end - 1][0] == "}" and t in ("struct", "enum", "union") else end + 1
             continue
@@ -395,18 +470,14 @@ def _variant_files(base_path: str) -> list[str]:
     return found
 
 
-def _child_files(item: ParsedItem, parent_file: str, folder: str) -> tuple[list[str], bool]:
-    """Locate source files (including platform variants) for an external `mod foo;`, plus whether `#[path]` was used."""
-    given = [m.split('"')[1] for m in item.marks if m.startswith('path = "') and m.count('"') >= 2]
-    if given:
-        target = os.path.normpath(os.path.join(os.path.dirname(parent_file), given[0]))
-        return _variant_files(target), True
+def _child_files(item: ParsedItem, folder: str) -> list[str]:
+    """Locate source files (including platform variants) for an ordinary `mod foo;`."""
     found: list[str] = []
     for ext in SOURCE_EXTS:
         found.extend(_variant_files(os.path.join(folder, item.name + ext)))
         found.extend(_variant_files(os.path.join(folder, item.name, "mod" + ext)))
     # Deduplicate while preserving deterministic order.
-    return list(dict.fromkeys(os.path.normpath(p) for p in found)), False
+    return list(dict.fromkeys(os.path.normpath(p) for p in found))
 
 
 def _matching_region(mod_path: tuple[str, ...], regions: Sequence[tuple[str, tuple[str, ...]]]) -> str | None:
@@ -426,8 +497,9 @@ class _CrateScanner:
         self.rule = rule
         self.src_dir = os.path.join(rule.directory, "src")
         self.regions: list[tuple[str, tuple[str, ...]]] = [
-            (entry, tuple(entry.split("-"))) for entry in rule.unproved
+            (entry, tuple(entry.split("-"))) for entry in rule.unproved if rule.proved
         ]
+        self.whole_files: dict[str, list[ParsedItem]] = {}
         self.counts: Counter[EntryKey] = Counter()
         self.matched_regions: set[str] = set()
         self.visited: set[tuple[tuple[str, ...], str]] = set()
@@ -436,13 +508,16 @@ class _CrateScanner:
 
     def scan(self) -> None:
         if not self.rule.proved:
+            # Count each physical file once, including files that no `mod`
+            # names. The module walk below checks declarations, not counts.
             self._scan_whole_crate()
-            return
-        if not self.regions:
+        elif not self.regions:
             return
         root_files: list[str] = []
         for ext in SOURCE_EXTS:
             root_files.extend(_variant_files(os.path.join(self.src_dir, "lib" + ext)))
+        if not root_files and not self.rule.proved:
+            raise ValueError(f"{self.src_dir}: no library root in an unproved crate")
         for path in root_files:
             self._load_file(path, self.src_dir, ())
         unmatched = [name for name, _ in self.regions if name not in self.matched_regions]
@@ -461,20 +536,24 @@ class _CrateScanner:
         return os.path.relpath(path, self.src_dir).replace(os.sep, "/")
 
     def _scan_whole_crate(self) -> None:
-        if not os.path.isdir(self.src_dir):
-            return
-        for dirpath, dirnames, filenames in os.walk(self.src_dir):
+        def failed(error):
+            raise error
+
+        for dirpath, dirnames, filenames in os.walk(self.src_dir, onerror=failed):
             dirnames.sort()
             for filename in sorted(filenames):
                 if not filename.endswith(SOURCE_EXTS):
                     continue
-                path = os.path.join(dirpath, filename)
+                path = os.path.normpath(os.path.join(dirpath, filename))
                 items = parse_items(rt_tokens(self._read(path)))
+                self.whole_files[path] = items
                 names: list[str] = []
                 _collect_fn_names(items, names, descend_mods=True)
                 rel = self._rel_file(path)
                 for fn_name in names:
                     self.counts[(self.rule.crate, WHOLE_CRATE_REGION, rel, fn_name)] += 1
+        if not self.whole_files:
+            raise ValueError(f"{self.src_dir}: no source files in an unproved crate")
 
     def _load_file(self, path: str, folder: str, mod_path: tuple[str, ...]) -> None:
         norm = os.path.normpath(path)
@@ -482,8 +561,13 @@ class _CrateScanner:
         if visit_key in self.visited:
             return
         self.visited.add(visit_key)
-        items = parse_items(rt_tokens(self._read(norm)))
-        self._walk_module(items, norm, folder, mod_path)
+        if self.rule.proved:
+            items = parse_items(rt_tokens(self._read(norm)))
+        else:
+            if norm not in self.whole_files:
+                raise ValueError(f"{norm}: declared module outside the unproved source inventory")
+            items = self.whole_files[norm]
+        self._walk_module(items, norm, folder, mod_path, os.path.dirname(norm))
 
     def _walk_module(
         self,
@@ -491,6 +575,7 @@ class _CrateScanner:
         file_path: str,
         folder: str,
         mod_path: tuple[str, ...],
+        path_base: str,
     ) -> None:
         self.modules_seen += 1
         if self.modules_seen > MOST_MODULES or len(mod_path) > MOST_DEPTH:
@@ -511,16 +596,22 @@ class _CrateScanner:
             if item.kind != "mod":
                 continue
             child_path = mod_path + (item.name,)
-            child_folder = os.path.join(folder, item.name)
+            given = module_path(item.marks, path_base)
+            child_folder = given or os.path.join(folder, item.name)
             if item.is_inline:
-                self._walk_module(item.items, file_path, child_folder, child_path)
+                self._walk_module(item.items, file_path, child_folder, child_path, child_folder)
             else:
-                child_files, has_path_attr = _child_files(item, file_path, folder)
+                child_files = _variant_files(given) if given else _child_files(item, folder)
+                # A missing branch can hide a whole region. Finding the same
+                # region along another cfg path does not account for this one.
+                if not child_files and (not self.rule.proved or region is not None or any(
+                        prefix[:len(child_path)] == child_path for _, prefix in self.regions)):
+                    raise ValueError(f"{file_path}: missing source for unproved module {'::'.join(child_path)}")
                 for child_file in child_files:
                     # Children of `foo/mod.rt` or a `#[path = "..."]` file live beside that file.
                     next_folder = (
                         os.path.dirname(child_file)
-                        if has_path_attr or os.path.basename(child_file).startswith("mod.")
+                        if given or os.path.basename(child_file).startswith("mod.")
                         else child_folder
                     )
                     self._load_file(child_file, next_folder, child_path)
@@ -528,8 +619,14 @@ class _CrateScanner:
 
 def scan_library(root: str = LIBRARY) -> dict[EntryKey, int]:
     """Count all named `fn` declarations covered by `unproved` or `proved = False` under `root`."""
+    return _scan_rules(root, read_library_rules(root))
+
+
+def _scan_rules(root: str, rules: Sequence[LibraryRule]) -> dict[EntryKey, int]:
     total: Counter[EntryKey] = Counter()
-    for rule in read_library_rules(root):
+    if not rules:
+        raise ValueError(f"{root}: no rattle_library rules found")
+    for rule in rules:
         scanner = _CrateScanner(rule)
         scanner.scan()
         total.update(scanner.counts)
@@ -684,8 +781,9 @@ def main(argv: Sequence[str]) -> int:
     args = ap.parse_args(argv)
 
     try:
-        actual = scan_library(args.root)
-    except ValueError as err:
+        rules = read_library_rules(args.root)
+        actual = _scan_rules(args.root, rules)
+    except (OSError, ValueError) as err:
         print(f"error: {err}")
         return 1
 
@@ -698,6 +796,13 @@ def main(argv: Sequence[str]) -> int:
         if parse_errors:
             for parse_err in parse_errors:
                 print(f"error: {parse_err}")
+            return 1
+        # No rule for an entire crate can mean a sparse checkout. A rule with
+        # no exceptions, on the other hand, can legitimately shed its last row.
+        missing = {row.crate for row in rows} - {rule.crate for rule in rules}
+        if missing:
+            print("error: no library rule for locked crate(s): " + ", ".join(sorted(missing))
+                  + "; check the source tree or remove retired crates from the lock by hand")
             return 1
         shrunk = shrink_rows(actual, rows)
         write_text(args.lockfile, format_lockfile(shrunk))

@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """source_check.py: which crates it translates, what it says, and that only a whole good run passes."""
 import contextlib

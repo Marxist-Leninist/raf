@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # planted.sh COPY: plants the bug "IFMA is missing from the features that the processor level has to have", and requires that a

@@ -1,5 +1,5 @@
 {
-  "about": "Partner projects that the check builds with a published compiler package. layout: 'third_party' puts the Rattle checkout at third_party/rattle of the project (Bob); 'sibling' puts it at ../rattle. 'module' also overrides the Bazel module rattle with the release checkout. A target is a list of Bazel labels built by one command, and its product is every output file of those labels. Commits are pinned: change one on purpose, in a pull request.",
+  "about": "Partner projects that the check builds with a published compiler package. layout: 'third_party' puts the Rattle checkout at third_party/rattle of the project (Bob); 'sibling' puts it at ../rattle. 'module' also overrides the Bazel module rattle with the release checkout. 'package' is a project with a Rattle.json, which has no targets: cargo rattle proves and tests it, and 'proved' is the number of functions that have to be proved. A target is a list of Bazel labels built by one command, and its product is every output file of those labels. Commits are pinned: change one on purpose, in a pull request.",
   "projects": [
     {
       "name": "bob",
@@ -50,6 +50,13 @@
         ["//:rattlesql"],
         ["//bindings:librattlesql.so"]
       ]
+    },
+    {
+      "name": "clamp",
+      "address": "https://github.com/mansoor-mamnoon/clamp.git",
+      "commit": "e631540aa09d70986f38d959d3e2bc6a8164af7d",
+      "layout": "package",
+      "proved": 210
     }
   ]
 }

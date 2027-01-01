@@ -1969,7 +1969,7 @@ fn what_a_glob_brings_has_a_key_of_its_own() {
 
 #[test]
 fn uris_and_paths() {
-    use crate::server::{path_to_uri, uri_to_path};
+    use crate::server::{path_to_uri, path_to_uri_for, uri_to_path, uri_to_path_for};
     assert_eq!(uri_to_path("file:///a/b%20c.antt"), "/a/b c.antt");
     // (RFC 8089 §2: the authority may be left out, empty or `localhost`, and all three name the same file)
     assert_eq!(uri_to_path("file:/a/b%20c.antt"), "/a/b c.antt");
@@ -1979,8 +1979,23 @@ fn uris_and_paths() {
     assert_eq!(uri_to_path("FiLe://LocalHost/A%20B.antt"), "/A B.antt");
     // a file on another host is no local path, least of all a relative one
     for other in ["file://server/a/b.antt", "file://localhosts/a.antt"] {
-        assert_eq!(uri_to_path(other), other);
+        assert_eq!(uri_to_path_for(other, false), other);
     }
+    // on Windows it is a share's path, and the address of that path is the one it came from
+    let there = "file://server/share/a%20b.antt";
+    assert_eq!(uri_to_path_for(there, true), "//server/share/a b.antt");
+    assert_eq!(path_to_uri_for(&uri_to_path_for(there, true), true), there);
+    // (no host name: it would name a device)
+    for device in [
+        "file://./pipe/x",
+        "file://.%2Fpipe/x",
+        "file://%3F/C:/x",
+        "file://a%5Cb/x",
+    ] {
+        assert_eq!(uri_to_path_for(device, true), device);
+    }
+    // (elsewhere a drive letter is the name of a folder)
+    assert_eq!(uri_to_path_for("file:///C:/a.antt", false), "/C:/a.antt");
     assert_eq!(uri_to_path("untitled:Untitled-1"), "untitled:Untitled-1");
     assert_eq!(path_to_uri("/a/b c.antt"), "file:///a/b%20c.antt");
     assert_eq!(uri_to_path(&path_to_uri("/tmp/λ.antt")), "/tmp/λ.antt");
@@ -2011,5 +2026,64 @@ fn a_uri_has_no_dot_segments() {
         ("/a/..b/c...antt", "file:///a/..b/c...antt"),
     ] {
         assert_eq!(path_to_uri(path), uri, "{path}");
+    }
+}
+
+/// Two leading slashes name a share host on Windows. Elsewhere they are one, since VS Code refuses `file:////x`.
+#[test]
+fn a_leading_double_slash_is_a_host_on_windows() {
+    use crate::server::{path_to_uri, path_to_uri_for};
+    let posix_cases = [
+        ("//x", "file:///x"),
+        ("//x/a/../b.antt", "file:///x/b.antt"),
+        ("//x/./a//b.antt", "file:///x/a/b.antt"),
+        ("//x/b c.antt", "file:///x/b%20c.antt"),
+        ("//", "file:///"),
+        ("///a/b.antt", "file:///a/b.antt"),
+        // (no prefix of Windows here: these are the letters of a file's name)
+        (r"\\?\C:\f.antt", "file://%5C%5C%3F%5CC%3A%5Cf.antt"),
+    ];
+    let windows_cases = [
+        (
+            r"\\server\share\dir\f.antt",
+            "file://server/share/dir/f.antt",
+        ),
+        (
+            "//server/share/dir/f.antt",
+            "file://server/share/dir/f.antt",
+        ),
+        (
+            r"\\server\share\dir\..\..\f.antt",
+            "file://server/share/f.antt",
+        ),
+        (r"\\server\share\..", "file://server/share/"),
+        (r"\\server\share\..\f.antt", "file://server/share/f.antt"),
+        (r"\\server\\share\..\f.antt", "file://server/share/f.antt"),
+        (
+            r"\\server\share\a b\c.antt",
+            "file://server/share/a%20b/c.antt",
+        ),
+        (r"\\server\share", "file://server/share"),
+        ("//x", "file://x"),
+        ("///a/b.antt", "file:///a/b.antt"),
+        (r"C:\d\..\..\f.antt", "file:///C%3A/f.antt"),
+        (r"\\?\C:\d\f.antt", "file:///C%3A/d/f.antt"),
+        (r"\\?\UNC\server\share\f.antt", "file://server/share/f.antt"),
+        (r"\\?\Volume{1}\f.antt", "file://%3F/Volume%7B1%7D/f.antt"),
+    ];
+    for (path, uri) in posix_cases {
+        assert_eq!(path_to_uri_for(path, false), uri, "posix: {path}");
+    }
+    for (path, uri) in windows_cases {
+        assert_eq!(path_to_uri_for(path, true), uri, "windows: {path}");
+    }
+    if cfg!(windows) {
+        for (path, uri) in windows_cases {
+            assert_eq!(path_to_uri(path), uri, "{path}");
+        }
+    } else {
+        for (path, uri) in posix_cases {
+            assert_eq!(path_to_uri(path), uri, "{path}");
+        }
     }
 }

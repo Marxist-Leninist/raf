@@ -8,7 +8,7 @@ from native.Bool use eqb, ltb
 from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Option use Option, none, some
 from a64.Word use Word, field, isZero, msb, sext, shl, wadd, wmul, wnot, wrap, wsub
-from a64.Insn use Instr, addImm, addReg, addsImm, addsReg, andReg, andsReg, b, bCond, bl, cbnz, cbz, eorReg, ldp, ldr, movK, movZ, orrReg, ret, stp, str, subImm, subReg, subsImm, subsReg, ubfm
+from a64.Insn use Instr, addImm, addReg, addsImm, addsReg, andReg, andsReg, b, bCond, bl, cbnz, cbz, eorReg, ldp, ldr, ldur, movK, movZ, orrReg, ret, stp, str, stur, subImm, subImmHigh, subReg, subsImm, subsReg, ubfm
 from a64.State use Flags, mkFlags, State, nextPc, readMem, readReg, readRegSP, writeMem, writeReg, writeRegSP
 
 -- NZCV of `a + b + cin`: C is the carry out, V is set when both operands have one sign and the result the other.
@@ -51,6 +51,12 @@ exec s (movK rd imm hw) =
   some (writeReg (nextPc s) rd (bit_or (bit_and (readReg s rd) (wnot (shl 65535 (hw * 16)))) (shl (imm % 65536) (hw * 16))))
 exec s (addImm rd rn imm) = some (writeRegSP (nextPc s) rd (wadd (readRegSP s rn) imm))
 exec s (subImm rd rn imm) = some (writeRegSP (nextPc s) rd (wsub (readRegSP s rn) imm))
+exec s (subImmHigh rd rn imm) = some (writeRegSP (nextPc s) rd (wsub (readRegSP s rn) (imm * 4096)))
+-- The 64-bit forms only (size 3): the narrow ones have no case here and stop the model.
+exec s (ldur size rt rn imm) =
+  cond (eqb size 3) (some (writeReg (nextPc s) rt (readMem s (wadd (readRegSP s rn) (sext 9 imm))))) none
+exec s (stur size rt rn imm) =
+  cond (eqb size 3) (some (writeMem (nextPc s) (wadd (readRegSP s rn) (sext 9 imm)) (readReg s rt))) none
 exec s (addReg rd rn rm amt) = some (writeReg (nextPc s) rd (wadd (readReg s rn) (shl (readReg s rm) amt)))
 exec s (subReg rd rn rm amt) = some (writeReg (nextPc s) rd (wsub (readReg s rn) (shl (readReg s rm) amt)))
 exec s (addsImm rd rn imm) =

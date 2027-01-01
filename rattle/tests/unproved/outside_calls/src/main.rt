@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! The calls of `std::os::unproved` that need no child: `kill` of this process with signal 0, `kill` of a process

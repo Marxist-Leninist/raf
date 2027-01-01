@@ -309,24 +309,75 @@ class StartedFromAThread(unittest.TestCase):
             self.assertEqual((status, out.strip()), (0, "finished"), err)
 
 
+# Put into the driver on Linux: in the step, after `_die_with_parent` has run, ask the kernel which signal the death of
+# the parent sends (PR_GET_PDEATHSIG, 9 is SIGKILL) and write it down. The call is cargo-rattle's own.
+WATCH_THE_GUARD = """
+def watched(guard):
+    def made():
+        inner = guard()
+        if inner is None:
+            open(SAID, 'w').write('no guard')
+            return None
+        import ctypes
+        prctl, got = ctypes.CDLL(None).prctl, ctypes.c_int(-1)
+        def in_the_step():
+            inner()
+            prctl(2, ctypes.byref(got), 0, 0, 0)
+            with open(SAID, 'w') as f:
+                f.write(str(got.value))
+        return in_the_step
+    return made
+m._die_with_parent = watched(m._die_with_parent)
+"""
+
+
+def start_time(pid):
+    """When the process PID started, in ticks since the start of Linux: its number with this tells it from a later one."""
+    return Path("/proc/%d/stat" % pid).read_text().rsplit(") ", 1)[1].split()[19]
+
+
+def what_proc_says(pid):
+    """What Linux tells of the process PID, for the message of a test that found it still running."""
+    def read(name):
+        try:
+            return Path(name).read_text(errors="replace")
+        except OSError as e:
+            return "(%s)" % e.strerror
+
+    status = read("/proc/%d/status" % pid)
+    wanted = ("Name:", "State:", "PPid:", "SigPnd:", "ShdPnd:", "SigCgt:")
+    try:
+        started = start_time(pid)
+    except (OSError, IndexError) as e:
+        started = "(%r)" % e
+    return "; ".join([" ".join(line.split()) for line in status.splitlines() if line.startswith(wanted)] or [status]) + (
+        "\nwchan %s; started %s; cmdline %r; load %s"
+        % (read("/proc/%d/wchan" % pid), started, read("/proc/%d/cmdline" % pid)[:300], read("/proc/loadavg").strip()))
+
+
 class Kill:
+    left = ""  # what was seen of a step that was still running
+
     def step_is_gone_after_the_kill(self, planted="", start="m._prove_exec([sys.executable, '-c', %r], %r, {}, 'a step')"):
         """Whether a step has ended soon after its `prove` was killed. PLANTED is run before, to take the guard away."""
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
-        pidfile = tmp / "step.pid"
+        pidfile, guard = tmp / "step.pid", tmp / "guard"
+        linux = sys.platform.startswith("linux")
+        watch = "SAID = %r%s" % (str(guard), WATCH_THE_GUARD) if linux else ""
         step = "import os, time; open(%r, 'w').write(str(os.getpid())); time.sleep(120)" % str(pidfile)
         driver = (
             "import contextlib, importlib.machinery, importlib.util, sys\n"
             "l = importlib.machinery.SourceFileLoader('cr', %r)\n"
             "s = importlib.util.spec_from_loader('cr', l); m = importlib.util.module_from_spec(s); l.exec_module(m)\n"
-            "%s\n%s\n" % (str(SCRIPT), planted, start % ((step, str(tmp))[:start.count("%r")])))
+            "%s\n%s\n%s\n" % (str(SCRIPT), planted, watch, start % ((step, str(tmp))[:start.count("%r")])))
         proc = subprocess.Popen([sys.executable, "-c", driver])
         deadline = time.monotonic() + 20
         while not (pidfile.exists() and pidfile.read_text()) and time.monotonic() < deadline:
             time.sleep(0.05)
         time.sleep(0.2)
         child = int(pidfile.read_text())
+        born = start_time(child) if linux else ""
         proc.kill()  # no chance to clean up
         proc.wait()
         gone = False
@@ -335,12 +386,18 @@ class Kill:
                 gone = not cargo_rattle._process_runs(child)
                 if POSIX and not gone:
                     gone = Path("/proc/%d/stat" % child).read_text().split(") ")[1][0] == "Z"
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):  # it ended before the open, or between that and the read
                 gone = True
             if gone:
                 break
             time.sleep(0.05)
         if not gone:
+            if linux:
+                signal_set = guard.read_text() if guard.exists() else "not written"
+                # A SIGKILL that is pending (bit 0x100 of ShdPnd) was sent, and the step has not run since. State S and
+                # none pending: it was never sent. An exit status other than -9: the `prove` ended by itself.
+                self.left = ("the prove ended with %s, as number %d; the step is %d, started %s; parent-death signal "
+                             "in it: %s\n%s" % (proc.returncode, proc.pid, child, born, signal_set, what_proc_says(child)))
             os.kill(child, signal.SIGKILL if POSIX else signal.SIGTERM)  # on Windows this one ends it at once too
         return gone
 
@@ -348,7 +405,8 @@ class Kill:
 @unittest.skipUnless(sys.platform.startswith("linux"), "the step dies with its parent on Linux")
 class KilledParent(Kill, unittest.TestCase):
     def test_a_step_does_not_outlive_a_prove_that_is_killed(self):
-        self.assertTrue(self.step_is_gone_after_the_kill(), "the step is still running after its parent was killed")
+        gone = self.step_is_gone_after_the_kill()
+        self.assertTrue(gone, "the step is still running after its parent was killed\n" + self.left)
 
     def test_control_without_the_parent_death_signal_the_step_would_run_on(self):
         self.assertFalse(self.step_is_gone_after_the_kill("m._die_with_parent = lambda: None"))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """What `capture.py` asks of the other end of its sockets: a record in time, from the program it
 started. Uses only its own sockets; no `openssl`, no `curl`."""

@@ -9,6 +9,8 @@
     python3 crater.py volume  --name VOL --dir DIR            # DIR/rattle-x86_64-linux of a release, into a Docker volume
     python3 crater.py compare preview2.jsonl preview3.jsonl   # Markdown: counts, differences, causes
     python3 crater.py causes  preview2.jsonl                  # the causes of the refusals, most frequent first
+    python3 crater.py between --old VOL --new VOL --manifest DIR/manifest.jsonl --archives DIR/archives --out DIR/cmp
+                                                              # before a release: prove with both, print what changed
 
 `fetch` reads `search.json` of an index in the layout of rfcs/0000-package-index.md (default
 https://maraca.dev/rattle-index/), then `packages/XX/NAME.json` of each name, takes the newest version that is not
@@ -39,6 +41,7 @@ Standard library only; Python 3.9 or newer.
 import argparse
 import collections
 import concurrent.futures
+import contextlib
 import errno
 import hashlib
 import json
@@ -46,6 +49,7 @@ import os
 import random
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -87,6 +91,20 @@ for i in infos:
         with z.open(i) as s, open(p, "wb") as d: d.write(s.read())
 """
 
+# Prints the first goal that a log leaves open, with the item that it belongs to. It reads the whole log, in the
+# container: what is kept of a long log may not hold that line.
+FIRST_GOAL = r"""
+import re, sys
+item = ""
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    m = re.match(r"\s*error(?:\[[\w.-]+\])?:\s*`([^`]*)`", line)
+    if m: item = m.group(1) + ": "
+    m = re.match(r"\s*goal\s+(\S.*)", line)
+    if m:
+        print((item + m.group(1).strip())[:300])
+        break
+"""
+
 # Runs inside the container. Every line of its own starts with the marker $M, which is new for each run.
 CONTAINER = r"""
 cd /tmp || exit 3
@@ -113,6 +131,7 @@ for step in check build prove; do
   if [ "$(wc -l < /tmp/log.$step)" -gt 80 ]; then head -n 30 /tmp/log.$step; echo '[...]'; tail -n 50 /tmp/log.$step; else cat /tmp/log.$step; fi | head -c 8000
   echo
   echo "$M END"
+  [ $rc = 0 ] || echo "$M GOAL $step $(python3 -I -c "$FIRST_GOAL" /tmp/log.$step 2>/dev/null)"
 done
 oom=$(grep '^oom_kill ' /sys/fs/cgroup/memory.events 2>/dev/null | cut -d' ' -f2)
 echo "$M PEAK $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) ${oom:-0}"
@@ -426,6 +445,9 @@ def parse_output(text, marker):
             i += 1
             if word[1] in result["steps"]:
                 result["steps"][word[1]]["log"] = "\n".join(body).strip()
+        elif word[0] == "GOAL" and len(word) > 2:
+            if word[1] in result["steps"]:
+                result["steps"][word[1]]["goal"] = " ".join(word[2:])
         elif word[0] == "PEAK" and len(word) >= 3:
             result["peak_memory_bytes"] = int(word[1]) if word[1].isdigit() else 0
             result["oom_kills"] = int(word[2]) if word[2].isdigit() else 0
@@ -497,8 +519,12 @@ def judge(entry, out, expected_sha, container_failed=None):
     row["steps"] = out["steps"]
     row["peak_memory_bytes"] = out.get("peak_memory_bytes", 0)
     row["verdict"] = "ok" if row["sha256_ok"] and all(s["verdict"] == "ok" for s in out["steps"].values()) and len(out["steps"]) == 3 else "refused"
+    # every step is run and said, also after one that failed, so a step that is missing was cut off with the container
+    gone = next((name for name in STEPS if name not in out["steps"]), None)
     if not row["sha256_ok"]:
         row["verdict"], row["cause"] = "sha256", "the archive's hash is not the index's"
+    elif gone:
+        row["verdict"], row["cause"] = "error", "container: no result of %s" % gone
     else:
         for name in STEPS:
             s = out["steps"].get(name)
@@ -516,8 +542,9 @@ def run_one(docker, args, entry, by_key):
     name = "crater-%s-%s" % (args.label, uuid.uuid4().hex[:8])
     cmd = docker + ["run", "--name", name, "--cpus", str(args.cpus), "-m", args.memory, "--memory-swap", args.memory,
                     "--tmpfs", "/tmp:rw,exec,nosuid,size=2g", *SAFE,
+                    *(["--cpu-shares", str(args.cpu_shares)] if getattr(args, "cpu_shares", None) else []),
                     "-e", "M=" + marker, "-e", "FILE=" + entry["file"], "-e", "TOP=" + args.top, "-e", "LIMIT=%d" % args.limit,
-                    "-e", "EXTRACT=" + EXTRACT, "-e", "DEPS=" + json.dumps(dependencies(entry, by_key)),
+                    "-e", "EXTRACT=" + EXTRACT, "-e", "FIRST_GOAL=" + FIRST_GOAL, "-e", "DEPS=" + json.dumps(dependencies(entry, by_key)),
                     "-v", "%s:/p:ro" % args.package_volume, "-v", "%s:/a:ro" % args.archives_volume,
                     args.image, "bash", "-c", CONTAINER]
     try:
@@ -587,6 +614,12 @@ def unique_rows(rows, expected=None):
     return found
 
 
+def disk_is_low(args):
+    """Whether the disk that holds the results has less than `--min-free-gb` free."""
+    least = getattr(args, "min_free_gb", 0)
+    return least > 0 and shutil.disk_usage(Path(args.out).resolve().parent).free < least * 10**9
+
+
 def run(args):
     docker = split_docker(args.docker)
     manifest = load_jsonl(args.manifest)
@@ -611,7 +644,13 @@ def run(args):
         lock = threading.Lock()
         mode = "a" if args.resume else "w"
         with open(args.out, mode, encoding="utf-8", newline="\n") as f, concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            for count, row in enumerate(pool.map(lambda e: run_one(docker, args, e, by_key), entries), 1):
+            def one(entry):
+                # a package that would start on a full disk gets no row: --resume runs it later
+                return None if disk_is_low(args) else run_one(docker, args, entry, by_key)
+
+            for count, row in enumerate(pool.map(one, entries), 1):
+                if row is None:
+                    continue
                 with lock:
                     f.write(json.dumps(row, separators=(",", ":"), sort_keys=True) + "\n")
                     f.flush()
@@ -685,6 +724,115 @@ def report(a, b=None, names=("A", "B")):
     return "\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------------- two compilers, before a release
+
+def quoted(goal):
+    """A goal as a code span: its signs stay readable, and nothing in it is markup, a mention or a link."""
+    text = "".join(c if c.isprintable() else " " for c in str(goal)).replace("`", "'")
+    return "`%s`" % " ".join(text.split())[:300]
+
+
+def described(row):
+    """One line for a result that is not ok: the step, why, and the first open goal if there is one."""
+    if row["verdict"] == "ok":
+        return "ok"
+    for name in STEPS:
+        step = row.get("steps", {}).get(name)
+        if step and step.get("verdict", "ok") != "ok":
+            said = " ".join(step.get("error", ["", ""])).strip()
+            text = "%s %s: %s" % (name, step["verdict"], clean(said))
+            return text + ("\n    first open goal: %s" % quoted(step["goal"]) if step.get("goal") else "")
+    return "%s: %s" % (row["verdict"], clean(row.get("cause", "")))
+
+
+def reason(row):
+    """What tells two failures apart. Each open goal has the same cause, so the first one of each step counts too."""
+    return row.get("summary"), row["verdict"], row.get("cause"), [row.get("steps", {}).get(name, {}).get("goal") for name in STEPS]
+
+
+def changes(old, new, names):
+    """What the new compiler does otherwise than the old one, and nothing else. Returns (text, how many packages are
+    refused by the new one that the old one passed, how many have no result on a side)."""
+    old, new = unique_rows(old), unique_rows(new)
+    lost, gained, other = [], [], []
+    for name in sorted(set(old) & set(new) & set(names)):
+        x, y = old[name], new[name]
+        if x["verdict"] == "ok" and y["verdict"] != "ok":
+            lost.append("- %s %s: %s" % (clean(name), clean(y["version"]), described(y)))
+        elif x["verdict"] != "ok" and y["verdict"] == "ok":
+            gained.append("- %s %s" % (clean(name), clean(y["version"])))
+        elif reason(x) != reason(y):
+            other.append("- %s %s: before %s\n  now %s" % (clean(name), clean(y["version"]), described(x), described(y)))
+    missing = sorted(n for n in names if n not in old or n not in new)
+    lines = []
+    for title, found in (("No longer passes", lost), ("Passes now", gained), ("Fails differently", other)):
+        if found:
+            lines += ["%s (%d):" % (title, len(found))] + found + [""]
+    if missing:
+        lines += ["NOT RUN (%d), so this is not a whole answer: %s" % (len(missing), ", ".join(map(clean, missing[:50]))), ""]
+    lines.append("%d packages compared: %d no longer pass, %d pass now, %d fail differently." % (
+        len(names) - len(missing), len(lost), len(gained), len(other)))
+    return "\n".join(lines) + "\n", len(lost), len(missing)
+
+
+def compiler_sum(docker, image, volume, top):
+    """The SHA-256 of the compiler in the volume. A volume that is filled again keeps its name, so the name says too little."""
+    done = subprocess.run(docker + ["run", *SAFE, "-v", volume + ":/p:ro", "--entrypoint", "sha256sum", image,
+                                    "/p/%s/rattle" % top], capture_output=True)
+    words = done.stdout.decode("utf-8", "replace").split()
+    if done.returncode or not words or not re.fullmatch("[0-9a-f]{64}", words[0]):
+        raise SystemExit("the volume %s: %s/rattle can't be read: %s" % (volume, top, done.stderr.decode("utf-8", "replace")[-200:]))
+    return words[0]
+
+
+def pin(out, what):
+    """Keeps a resumed run from mixing the rows of two different questions."""
+    path = out / "between.json"
+    if path.exists():
+        had = json.loads(path.read_text("utf-8"))
+        if had != what:
+            if {k for k in set(had) | set(what) if had.get(k) != what.get(k)} <= {"old_sha256", "new_sha256"}:
+                raise SystemExit("%s: a volume holds another compiler than the one that made these results (its `rattle` has "
+                                 "another SHA-256): take another --out" % out)
+            raise SystemExit("%s holds the results of another comparison (%s): take another --out" % (out, had))
+    else:
+        path.write_text(json.dumps(what) + "\n", "utf-8")
+
+
+def between(args):
+    """Proves the same packages with two compiler packages and prints what changed. 0: nothing that passed fails now.
+    1: something does. 2: a package has no result (run it again, the finished rows are kept)."""
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    docker = split_docker(args.docker)
+    sums = {side + "_sha256": compiler_sum(docker, args.image, volume, args.top)
+            for side, volume in (("old", args.old), ("new", args.new))}
+    pin(out, {**sums, "old": args.old, "new": args.new, "manifest": sha256_of(args.manifest),
+              "image": args.image, "limit": args.limit, "memory": args.memory,  # with more time a package can pass
+              "top": args.top, "cpus": args.cpus})
+    manifest = load_jsonl(args.manifest)
+    names = [e["name"] for e in select(manifest, args.only, args.sample, args.seed)]
+    names += sorted(set(args.only or ()) - {e["name"] for e in select(manifest)})  # a typo is not an answer
+    rows = {}
+    for side, volume in (("old", args.old), ("new", args.new)):
+        one = argparse.Namespace(**vars(args))
+        one.package_volume, one.out, one.label = volume, str(out / (side + ".jsonl")), "%s-%s" % (args.label, side)
+        one.resume, one.shard = True, None
+        if Path(one.out).exists():  # a container that failed is not an answer about the package: ask again
+            kept = [r for r in load_jsonl(one.out) if r["verdict"] != "error"]
+            with open(one.out, "w", encoding="utf-8", newline="\n") as f:
+                f.write("".join(json.dumps(r, separators=(",", ":"), sort_keys=True) + "\n" for r in kept))
+        print("== %s: %s" % (side, volume), file=sys.stderr, flush=True)
+        with contextlib.redirect_stdout(sys.stderr):
+            run(one)
+        rows[side] = [r for r in load_jsonl(one.out) if r["verdict"] != "error"]
+    text, lost, missing = changes(rows["old"], rows["new"], names)
+    sys.stdout.write(text)
+    with open(out / "changes.md", "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    return 2 if missing or not names else 1 if lost else 0
+
+
 # ---------------------------------------------------------------- command line
 
 def main(argv=None):
@@ -713,6 +861,25 @@ def main(argv=None):
     r.add_argument("--only", nargs="*")
     r.add_argument("--shard", metavar="I/N", help="only the I-th of N equal parts of the packages (I from 0)")
     r.add_argument("--resume", action="store_true", help="reuse rows from this manifest; use a new --out if a version changed")
+    t = sub.add_parser("between", help="prove with two compiler packages, print only what changed (before a release)")
+    t.add_argument("--old", required=True, help="Docker volume with the package of the last release")
+    t.add_argument("--new", required=True, help="Docker volume with the package that is about to be released")
+    t.add_argument("--manifest", required=True)
+    t.add_argument("--archives", required=True)
+    t.add_argument("--out", required=True, help="a folder; running again goes on where this stopped")
+    t.add_argument("--top", default="rattle-x86_64-linux")
+    t.add_argument("--label", default="between")
+    t.add_argument("--docker", default="docker")
+    t.add_argument("--image", default="python:3.12-slim")
+    t.add_argument("--jobs", type=int, default=2, help="packages at once; memory needed is this times --memory")
+    t.add_argument("--cpus", type=float, default=2, help="CPUs for each")
+    t.add_argument("--memory", default="4g", help="memory for each, without swap")
+    t.add_argument("--cpu-shares", type=int, help="weight against other containers, for a shared machine (Docker: 1024)")
+    t.add_argument("--limit", type=int, default=900, help="seconds for the three steps of a package")
+    t.add_argument("--min-free-gb", type=float, default=20, help="start no package when the disk of --out has less free")
+    t.add_argument("--sample", type=int)
+    t.add_argument("--seed", type=int, default=1)
+    t.add_argument("--only", nargs="*")
     v = sub.add_parser("volume", help="put the compiler package into a Docker volume")
     v.add_argument("--docker", default="docker")
     v.add_argument("--image", default="python:3.12-slim")
@@ -731,6 +898,10 @@ def main(argv=None):
         if not re.fullmatch(r"[0-9]+(\.[0-9]+)?[gm]", args.memory):
             p.error("--memory: like 8g")
         return run(args)
+    elif args.command == "between":
+        if not re.fullmatch(r"[0-9]+(\.[0-9]+)?[gm]", args.memory):
+            p.error("--memory: like 4g")
+        return between(args)
     elif args.command == "volume":
         load_volume(split_docker(args.docker), args.image, args.name, args.dir, args.top)
     elif args.command == "compare":

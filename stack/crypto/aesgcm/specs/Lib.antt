@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What the public AES-GCM types promise: the specification is that of //gcm, and `payload` reads the bytes of an `Ok`.

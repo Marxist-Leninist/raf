@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """Ctrl+C stops what `cargo-rattle.exe` started. The launcher itself waits for the end of it, and must do that with a

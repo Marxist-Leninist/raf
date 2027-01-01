@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same work as ../../programs/sort.rs, with the numbers read by chunks and the order checked by windows.
 fn main() {

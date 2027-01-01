@@ -5,6 +5,34 @@
 
 use core::iter;
 
+/// `None` alone need not mean the callback was skipped. A rejected item stays cached.
+pub fn probe(items: &mut iter::Peekable<iter::Once<u8>>, seen: &mut bool)
+    ensures { items.new.peeked ≡ Some None → seen.new ≡ seen.old }
+{
+    items.next_if(move |_| {
+        *seen = true;
+        false
+    });
+}
+
+pub fn try_map(items: &mut iter::Peekable<iter::Once<u8>>, seen: &mut bool)
+    ensures { items.new.peeked ≡ Some None → seen.new ≡ seen.old }
+{
+    items.next_if_map(move |n| {
+        *seen = true;
+        Ok(n)
+    });
+}
+
+pub fn try_edit(items: &mut iter::Peekable<iter::Once<u8>>, seen: &mut bool)
+    ensures { items.new.peeked ≡ Some None → seen.new ≡ seen.old }
+{
+    items.next_if_map_mut(move |n| {
+        *seen = true;
+        Some(*n)
+    });
+}
+
 ghost { from Rattle.core.specs.Lemmas.Traits.Sortedness use is_in_order };
 
 #[partial]

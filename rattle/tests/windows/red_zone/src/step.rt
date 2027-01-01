@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // The single-step half of the check: a vectored handler (tracer.dll) single-steps `work`, every instruction of every function, and after each

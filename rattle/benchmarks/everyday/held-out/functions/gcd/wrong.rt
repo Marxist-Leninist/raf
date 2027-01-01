@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 /// Wrong on purpose: `y > 1` in place of `y != 0`, so it stops when the remainder is 1.

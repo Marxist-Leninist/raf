@@ -1,0 +1,1317 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- THE FRAME that the ARM64 Mac backend writes around the body of a function (rattle/compiler/backend/arm64/src on branch test/mac-joined-3:
+-- the prologue and `Statement::Return` in emit.rt, `preserve` in buf/promote.rt). The theorem `framed` is about every function of that
+-- shape, not about one program: for every frame size below 2^24 that is a multiple of 16 and at least 64, every number of registers
+-- that `promote` keeps (0 to 7) and every body that leaves the frame record and the save slots alone, the call ends with the calling
+-- convention (`Convention`: back at x30, sp as before, x19 to x29 as before).
+--
+--   prologue   stp x29, x30, [sp, #-16]!;  mov x29, sp;  sub sp, sp, #size (two words for a size of 4096 or more);  the saves
+--   epilogue   the restores;  mov sp, x29;  ldp x29, x30, [sp], #16;  ret
+--
+-- What it takes as premises: SP at entry is a multiple of 16, at least `size + 16`, below 2^63; the registers hold 64-bit words; the
+-- code map holds these words; the body ends at the epilogue, leaves x29, the frame record, the save slots and the callee-saved
+-- registers that are not saved as they were, and does not change the code. It says nothing about the body, about the stack check in
+-- front of the prologue, about threads, about signals or about how a system starts `main`.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from std.Bool use Bool, false, true, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+from a64.Word use Word, field, sext, wadd, wsub
+from a64.State use State, readMem, writeMem, nextPc
+from a64.Exec use pairOffset
+from a64.Insn use subImm, subImmHigh
+from a64.Decode use decode, f
+from a64.Step use step, stepDecoded, SpOk, aligned-ok
+from a64.Proof use runN, stepAt
+from a64.Block use BlockRes, Fit, Straight, AlignedAlong, exe, exes, runBlock
+from a64.Seq use runSeq
+from a64.MemLemmas use readMem-same, readMem-apart, readMem-mem
+from a64.Convention use Convention
+
+-- ---------------------------------------------------------------- words
+
+-- The registers that are saved: none, x19 x20, up to x22, up to x24, and x25 too.
+pub data Saves : Type 0 where
+  s0 : Saves
+  s2 : Saves
+  s4 : Saves
+  s6 : Saves
+  s7 : Saves
+
+-- `preserve(used)` in promote.rt for used = 0; 1 or 2; 3 or 4; 5 or 6; 7.
+abbrev pub savesOf : ℕ → Saves
+savesOf zero = s0
+savesOf (suc zero) = s2
+savesOf (suc (suc zero)) = s2
+savesOf (suc (suc (suc zero))) = s4
+savesOf (suc (suc (suc (suc zero)))) = s4
+savesOf (suc (suc (suc (suc (suc zero))))) = s6
+savesOf (suc (suc (suc (suc (suc (suc zero)))))) = s6
+savesOf n = s7
+
+abbrev pub saveWords : Saves → List ℕ
+saveWords s0 = []
+saveWords s2 = [ 0xa93ed3b3 ]
+saveWords s4 = [ 0xa93ed3b3, 0xa93ddbb5 ]
+saveWords s6 = [ 0xa93ed3b3, 0xa93ddbb5, 0xa93ce3b7 ]
+saveWords s7 = [ 0xa93ed3b3, 0xa93ddbb5, 0xa93ce3b7, 0xf81c03b9 ]
+
+abbrev pub restoreWords : Saves → List ℕ
+restoreWords s0 = []
+restoreWords s2 = [ 0xa97ed3b3 ]
+restoreWords s4 = [ 0xa97ed3b3, 0xa97ddbb5 ]
+restoreWords s6 = [ 0xa97ed3b3, 0xa97ddbb5, 0xa97ce3b7 ]
+restoreWords s7 = [ 0xa97ed3b3, 0xa97ddbb5, 0xa97ce3b7, 0xf85c03b9 ]
+
+-- `sub_const(SP, SP, size)` for 0 < size < 2^24: `sub sp, sp, #(size / 4096), lsl #12` and `sub sp, sp, #(size % 4096)`, whichever is not zero.
+abbrev pub subLow : ℕ → ℕ
+subLow n = 0xD10003FF + n * 1024
+
+abbrev pub subHigh : ℕ → ℕ
+subHigh n = 0xD14003FF + n * 1024
+
+-- ---------------------------------------------------------------- what the two symbolic words decode to
+
+pub dec-subLow : (n : ℕ) → n < 4096 → decode (subLow n) ≡ some (subImm 31 31 n)
+unfolding decode
+dec-subLow n h = rw (a, b, c, d, e, g, i, j, k) refl
+  where
+    a : f (subLow n) 31 26 ≡ 52
+    a = omega
+    b : f (subLow n) 31 31 ≡ 1
+    b = omega
+    c : f (subLow n) 28 24 ≡ 17
+    c = omega
+    d : f (subLow n) 23 22 ≡ 0
+    d = omega
+    e : f (subLow n) 30 30 ≡ 1
+    e = omega
+    g : f (subLow n) 29 29 ≡ 0
+    g = omega
+    i : f (subLow n) 4 0 ≡ 31
+    i = omega
+    j : f (subLow n) 9 5 ≡ 31
+    j = omega
+    k : f (subLow n) 21 10 ≡ n
+    k = omega
+
+pub dec-subHigh : (n : ℕ) → n < 4096 → decode (subHigh n) ≡ some (subImmHigh 31 31 n)
+unfolding decode
+dec-subHigh n h = rw (a, b, c, d, e, g, i, j, k, l, m, o) refl
+  where
+    a : f (subHigh n) 31 26 ≡ 52
+    a = omega
+    b : f (subHigh n) 31 31 ≡ 1
+    b = omega
+    c : f (subHigh n) 28 24 ≡ 17
+    c = omega
+    d : f (subHigh n) 23 22 ≡ 1
+    d = omega
+    e : f (subHigh n) 31 24 ≡ 209
+    e = omega
+    g : f (subHigh n) 31 25 ≡ 104
+    g = omega
+    i : f (subHigh n) 28 23 ≡ 34
+    i = omega
+    j : eqb (f (subHigh n) 31 16) 54879 ≡ false
+    j = (eqb-eq-false_iff _ _).1 (λ x. omega)
+    k : f (subHigh n) 31 22 ≡ 0x345
+    k = omega
+    l : f (subHigh n) 4 0 ≡ 31
+    l = omega
+    m : f (subHigh n) 9 5 ≡ 31
+    m = omega
+    o : f (subHigh n) 21 10 ≡ n
+    o = omega
+
+-- ---------------------------------------------------------------- the frame in memory
+
+-- `s` is the state at the call. The frame record is at sp-16 and sp-8, the saved registers below it, at x29-24 (x19) to x29-64 (x25).
+pub record Record (s t : State) : Type 0 where
+  pub fp : readMem t (s.sp - 16) ≡ s.regs 29
+  pub lr : readMem t (s.sp - 8) ≡ s.regs 30
+
+pub record At (s t : State) (below r : ℕ) : Type 0 where
+  pub holds : readMem t (s.sp - below) ≡ s.regs r
+
+abbrev pub Saved : Saves → State → State → Type 0
+Saved s0 s t = Unit
+Saved s2 s t = At s t 40 19 × At s t 32 20
+Saved s4 s t = At s t 40 19 × At s t 32 20 × At s t 56 21 × At s t 48 22
+Saved s6 s t = At s t 40 19 × At s t 32 20 × At s t 56 21 × At s t 48 22 × At s t 72 23 × At s t 64 24
+Saved s7 s t = At s t 40 19 × At s t 32 20 × At s t 56 21 × At s t 48 22 × At s t 72 23 × At s t 64 24 × At s t 80 25
+
+-- What the body has to leave alone.
+pub record Frame (k : Saves) (s t : State) : Type 0 where
+  pub frec : Record s t
+  pub saved : Saved k s t
+
+-- The callee-saved registers that `k` does not save. The body has to leave them as they were.
+abbrev pub FirstFree : Saves → ℕ
+FirstFree s0 = 19
+FirstFree s2 = 21
+FirstFree s4 = 23
+FirstFree s6 = 25
+FirstFree s7 = 26
+
+pub record Entry (s : State) (size : ℕ) : Type 0 where
+  pub aligned : s.sp % 16 ≡ 0
+  pub low : size + 16 ≤ s.sp
+  pub high : s.sp < 9223372036854775808
+  pub room : 64 ≤ size
+  pub step16 : size % 16 ≡ 0
+  pub small : size < 16777216
+  pub words : (i : ℕ) → s.regs i < 18446744073709551616
+
+-- ---------------------------------------------------------------- code in the map
+
+abbrev pub Holds : (ℕ → Option ℕ) → ℕ → List ℕ → Type 0
+Holds c p [] = Unit
+Holds c p (w ∷ ws) = (c p ≡ some w) × Holds c (p + 4) ws
+
+abbrev pub Straights : List ℕ → Type 0
+Straights [] = Unit
+Straights (w ∷ ws) = Straight w × Straights ws
+
+pub fitOf : (c : ℕ → Option ℕ) (p : ℕ) (ws : List ℕ) → Holds c p ws → Straights ws → Fit ws p c
+fitOf c p [] h st = tt
+fitOf c p (w ∷ ws) h st = (h.0, st.0, fitOf c (p + 4) ws h.1 st.1)
+
+-- Every concrete word of the two frames is straight.
+pub st-a9bf7bfd : Straight 0xa9bf7bfd
+unfolding decode
+st-a9bf7bfd t = (refl, refl, refl)
+
+pub st-910003fd : Straight 0x910003fd
+unfolding decode
+st-910003fd t = (refl, refl, refl)
+
+pub st-910003bf : Straight 0x910003bf
+unfolding decode
+st-910003bf t = (refl, refl, refl)
+
+pub st-a8c17bfd : Straight 0xa8c17bfd
+unfolding decode
+st-a8c17bfd t = (refl, refl, refl)
+
+pub st-a93ed3b3 : Straight 0xa93ed3b3
+unfolding decode
+st-a93ed3b3 t = (refl, refl, refl)
+
+pub st-a93ddbb5 : Straight 0xa93ddbb5
+unfolding decode
+st-a93ddbb5 t = (refl, refl, refl)
+
+pub st-a93ce3b7 : Straight 0xa93ce3b7
+unfolding decode
+st-a93ce3b7 t = (refl, refl, refl)
+
+pub st-f81c03b9 : Straight 0xf81c03b9
+unfolding decode
+st-f81c03b9 t = (refl, refl, refl)
+
+pub st-a97ed3b3 : Straight 0xa97ed3b3
+unfolding decode
+st-a97ed3b3 t = (refl, refl, refl)
+
+pub st-a97ddbb5 : Straight 0xa97ddbb5
+unfolding decode
+st-a97ddbb5 t = (refl, refl, refl)
+
+pub st-a97ce3b7 : Straight 0xa97ce3b7
+unfolding decode
+st-a97ce3b7 t = (refl, refl, refl)
+
+pub st-f85c03b9 : Straight 0xf85c03b9
+unfolding decode
+st-f85c03b9 t = (refl, refl, refl)
+
+pub st-subLow : (n : ℕ) → n < 4096 → Straight (subLow n)
+st-subLow n h t = rw (dec-subLow n h) (refl, refl, refl)
+
+pub st-subHigh : (n : ℕ) → n < 4096 → Straight (subHigh n)
+st-subHigh n h t = rw (dec-subHigh n h) (refl, refl, refl)
+
+-- ---------------------------------------------------------------- two words next to each other in memory
+
+pub record Pair (t u : State) (a v w : ℕ) : Type 0 where
+  pub first : readMem u a ≡ v
+  pub second : readMem u (a + 8) ≡ w
+  pub rest : (x : ℕ) → x + 8 ≤ 18446744073709551616 → (x + 8 ≤ a ⊎ a + 16 ≤ x) → readMem u x ≡ readMem t x
+
+pub pairMem : (t u : State) (a v w : ℕ) → a + 16 ≤ 18446744073709551616 → v < 18446744073709551616 → w < 18446744073709551616
+  → u.mem ≡ (writeMem (writeMem t a v) (a + 8) w).mem → Pair t u a v w
+pairMem t u a v w ha hv hw hm = record { first = f1; second = f2; rest = f3 }
+  where
+    one : State
+    one = writeMem t a v
+    two : State
+    two = writeMem one (a + 8) w
+    f1 : readMem u a ≡ v
+    f1 = readMem-mem u two a hm ∙ readMem-apart one (a + 8) w a omega omega (inr omega) ∙ readMem-same t a v omega hv
+    f2 : readMem u (a + 8) ≡ w
+    f2 = readMem-mem u two (a + 8) hm ∙ readMem-same one (a + 8) w omega hw
+    f3 : (x : ℕ) → x + 8 ≤ 18446744073709551616 → (x + 8 ≤ a ⊎ a + 16 ≤ x) → readMem u x ≡ readMem t x
+    f3 x hx away = readMem-mem u two x hm ∙ readMem-apart one (a + 8) w x omega hx (side away) ∙ readMem-apart t a v x omega hx (side2 away)
+      where
+        side : (x + 8 ≤ a ⊎ a + 16 ≤ x) → (a + 8 + 8 ≤ x ⊎ x + 8 ≤ a + 8)
+        side (inl q) = inr omega
+        side (inr q) = inl omega
+        side2 : (x + 8 ≤ a ⊎ a + 16 ≤ x) → (a + 8 ≤ x ⊎ x + 8 ≤ a)
+        side2 (inl q) = inr omega
+        side2 (inr q) = inl omega
+
+pub record One (t u : State) (a v : ℕ) : Type 0 where
+  pub here : readMem u a ≡ v
+  pub rest : (x : ℕ) → x + 8 ≤ 18446744073709551616 → (x + 8 ≤ a ⊎ a + 8 ≤ x) → readMem u x ≡ readMem t x
+
+pub oneMem : (t u : State) (a v : ℕ) → a + 8 ≤ 18446744073709551616 → v < 18446744073709551616 → u.mem ≡ (writeMem t a v).mem → One t u a v
+oneMem t u a v ha hv hm = record { here = f1; rest = f2 }
+  where
+    f1 : readMem u a ≡ v
+    f1 = readMem-mem u (writeMem t a v) a hm ∙ readMem-same t a v omega hv
+    f2 : (x : ℕ) → x + 8 ≤ 18446744073709551616 → (x + 8 ≤ a ⊎ a + 8 ≤ x) → readMem u x ≡ readMem t x
+    f2 x hx away = readMem-mem u (writeMem t a v) x hm ∙ readMem-apart t a v x ha hx (side away)
+      where
+        side : (x + 8 ≤ a ⊎ a + 8 ≤ x) → (a + 8 ≤ x ⊎ x + 8 ≤ a)
+        side (inl q) = inr omega
+        side (inr q) = inl omega
+
+-- ---------------------------------------------------------------- a run of one block
+
+pub record Run (n p : ℕ) (t u : State) : Type 0 where
+  pub steps : runN n t ≡ some u
+  pub pc : u.pc ≡ p + 4 * n
+  pub code : u.code ≡ t.code
+
+pub runOf : (ws : List ℕ) (p n : ℕ) (t : State) → Holds t.code p ws → Straights ws → t.pc ≡ p → AlignedAlong ws t
+  → a64.Proof.length ws ≡ n → p + 4 * n < 18446744073709551616 → Run n p t (exes ws t)
+runOf ws p n t h st hp al hn hb = record { steps = rw (sym hn) r.0; pc = rw (sym hn) r.1; code = r.2 }
+  where
+    r : BlockRes ws p t t.code
+    r = runBlock ws p t t.code hp refl (fitOf t.code p ws h st) al (rw hn hb)
+
+-- ---------------------------------------------------------------- the offsets
+
+pub off16 : pairOffset 126 ≡ 18446744073709551600
+off16 = refl
+
+pub off24 : pairOffset 125 ≡ 18446744073709551592
+off24 = refl
+
+pub off40 : pairOffset 123 ≡ 18446744073709551576
+off40 = refl
+
+pub off56 : pairOffset 121 ≡ 18446744073709551560
+off56 = refl
+
+pub off64 : sext 9 448 ≡ 18446744073709551552
+off64 = refl
+
+pub offUp : pairOffset 2 ≡ 16
+offUp = refl
+
+-- ---------------------------------------------------------------- stp x29, x30, [sp, #-16]!; mov x29, sp
+
+pub record Linked (s t : State) : Type 0 where
+  pub sp : t.sp ≡ s.sp - 16
+  pub fp : t.regs 29 ≡ s.sp - 16
+  pub others : (i : ℕ) → eqb i 29 ≡ false → t.regs i ≡ s.regs i
+  pub frec : Record s t
+
+pub link : (s : State) (size p : ℕ) → Entry s size → s.pc ≡ p → Holds s.code p [ 0xa9bf7bfd, 0x910003fd ] → p + 8 < 18446744073709551616
+  → (t : State) × Run 2 p s t × Linked s t
+unfolding decode
+link s size p h hp hc hb = (t, run, record { sp = tsp; fp = tfp; others = oth; frec = record { fp = m.first; lr = lr } })
+  where
+    t : State
+    t = exes [ 0xa9bf7bfd, 0x910003fd ] s
+    al : AlignedAlong [ 0xa9bf7bfd, 0x910003fd ] s
+    al = (aligned-ok s h.aligned, (refl, tt))
+    run : Run 2 p s t
+    run = runOf [ 0xa9bf7bfd, 0x910003fd ] p 2 s hc (st-a9bf7bfd, (st-910003fd, tt)) hp al refl omega
+    a : wadd s.sp (pairOffset 126) ≡ s.sp - 16
+    a = ap (λ x. wadd s.sp x) off16 ∙ omega (h.low, h.high)
+    tsp : t.sp ≡ s.sp - 16
+    tsp = a
+    tfp : t.regs 29 ≡ s.sp - 16
+    tfp = ap (λ x. wadd x 0) a ∙ omega (h.low, h.high)
+    oth : (i : ℕ) → eqb i 29 ≡ false → t.regs i ≡ s.regs i
+    oth i ne = rw ne refl
+    mm : t.mem ≡ (writeMem (writeMem s (s.sp - 16) (s.regs 29)) (s.sp - 16 + 8) (s.regs 30)).mem
+    mm = rw a (rw (a8) refl)
+      where
+        a8 : wadd (s.sp - 16) 8 ≡ s.sp - 16 + 8
+        a8 = omega (h.low, h.high)
+    m : Pair s t (s.sp - 16) (s.regs 29) (s.regs 30)
+    m = pairMem s t (s.sp - 16) (s.regs 29) (s.regs 30) omega (h.words 29) (h.words 30) mm
+    lr : readMem t (s.sp - 8) ≡ s.regs 30
+    lr = ap (readMem t) e8 ∙ m.second
+      where
+        e8 : s.sp - 8 ≡ s.sp - 16 + 8
+        e8 = omega (h.low)
+
+-- ---------------------------------------------------------------- sub sp, sp, #size
+
+abbrev pub subWords : ℕ → List ℕ
+subWords n = cond (ltb n 4096) [ subLow n ] (cond (eqb (n % 4096) 0) [ subHigh (n / 4096) ] [ subHigh (n / 4096), subLow (n % 4096) ])
+
+abbrev pub subCount : ℕ → ℕ
+subCount n = a64.Proof.length (subWords n)
+
+pub record Lowered (t u : State) (n : ℕ) : Type 0 where
+  pub sp : u.sp ≡ t.sp - n
+  pub regs : u.regs ≡ t.regs
+  pub mem : u.mem ≡ t.mem
+
+abbrev pub SubGoal : State → ℕ → ℕ → List ℕ → Type 0
+SubGoal t n p ws = Holds t.code p ws → t.pc ≡ p → p + 4 * a64.Proof.length ws < 18446744073709551616
+  → (u : State) × Run (a64.Proof.length ws) p t u × Lowered t u n
+
+pub lowOne : (t : State) (n p : ℕ) → n < 4096 → n ≤ t.sp → t.sp < 9223372036854775808 → SubGoal t n p [ subLow n ]
+unfolding decode
+lowOne t n p hn hle hsp h hp hb = (u, run, record { sp = usp; regs = uregs; mem = umem })
+  where
+    u : State
+    u = exe (subLow n) t
+    al : AlignedAlong [ subLow n ] t
+    al = (rw (dec-subLow n hn) refl, tt)
+    run : Run 1 p t u
+    run = runOf [ subLow n ] p 1 t h (st-subLow n hn, tt) hp al refl hb
+    usp : u.sp ≡ t.sp - n
+    usp = rw (dec-subLow n hn) omega
+    uregs : u.regs ≡ t.regs
+    uregs = rw (dec-subLow n hn) refl
+    umem : u.mem ≡ t.mem
+    umem = rw (dec-subLow n hn) refl
+
+pub highOne : (t : State) (n m p : ℕ) → m < 4096 → m * 4096 ≡ n → n ≤ t.sp → t.sp < 9223372036854775808 → SubGoal t n p [ subHigh m ]
+unfolding decode
+highOne t n m p hm hmn hle hsp h hp hb = (u, run, record { sp = usp; regs = uregs; mem = umem })
+  where
+    u : State
+    u = exe (subHigh m) t
+    al : AlignedAlong [ subHigh m ] t
+    al = (rw (dec-subHigh m hm) refl, tt)
+    run : Run 1 p t u
+    run = runOf [ subHigh m ] p 1 t h (st-subHigh m hm, tt) hp al refl hb
+    usp : u.sp ≡ t.sp - n
+    usp = rw (dec-subHigh m hm) omega
+    uregs : u.regs ≡ t.regs
+    uregs = rw (dec-subHigh m hm) refl
+    umem : u.mem ≡ t.mem
+    umem = rw (dec-subHigh m hm) refl
+
+pub twoSubs : (t : State) (n m k p : ℕ) → m < 4096 → k < 4096 → m * 4096 + k ≡ n → n ≤ t.sp → t.sp < 9223372036854775808
+  → SubGoal t n p [ subHigh m, subLow k ]
+unfolding decode
+twoSubs t n m k p hm hk hmn hle hsp h hp hb = (u, run, record { sp = usp; regs = uregs; mem = umem })
+  where
+    v : State
+    v = exe (subHigh m) t
+    u : State
+    u = exe (subLow k) v
+    al : AlignedAlong [ subHigh m, subLow k ] t
+    al = (rw (dec-subHigh m hm) refl, (rw (dec-subLow k hk) refl, tt))
+    run : Run 2 p t u
+    run = runOf [ subHigh m, subLow k ] p 2 t h (st-subHigh m hm, (st-subLow k hk, tt)) hp al refl hb
+    vsp : v.sp ≡ t.sp - m * 4096
+    vsp = rw (dec-subHigh m hm) omega
+    usp : u.sp ≡ t.sp - n
+    usp = rw (dec-subLow k hk) (rw vsp omega)
+    uregs : u.regs ≡ t.regs
+    uregs = rw (dec-subHigh m hm, dec-subLow k hk) refl
+    umem : u.mem ≡ t.mem
+    umem = rw (dec-subHigh m hm, dec-subLow k hk) refl
+
+pub lower : (t : State) (n p : ℕ) → n < 16777216 → n ≤ t.sp → t.sp < 9223372036854775808 → SubGoal t n p (subWords n)
+lower t n p hn hle hsp = small (ltb n 4096) refl
+  where
+    whole : (b : Bool) → eqb (n % 4096) 0 ≡ b → ltb n 4096 ≡ false
+      → SubGoal t n p (cond b [ subHigh (n / 4096) ] [ subHigh (n / 4096), subLow (n % 4096) ])
+    whole true e big = highOne t n (n / 4096) p omega (omega ((eqb-eq-true_iff _ _).0 e)) hle hsp
+    whole false e big = twoSubs t n (n / 4096) (n % 4096) p omega omega omega hle hsp
+    small : (b : Bool) → ltb n 4096 ≡ b
+      → SubGoal t n p (cond b [ subLow n ] (cond (eqb (n % 4096) 0) [ subHigh (n / 4096) ] [ subHigh (n / 4096), subLow (n % 4096) ]))
+    small true e = lowOne t n p ((ltb-eq-true_iff _ _).0 e) hle hsp
+    small false e = whole (eqb (n % 4096) 0) refl e
+
+-- ---------------------------------------------------------------- the saves
+
+pub record Stored (s t u : State) (k : Saves) : Type 0 where
+  pub sp : u.sp ≡ t.sp
+  pub regs : u.regs ≡ t.regs
+  pub frame : Frame k s u
+
+-- ---------------------------------------------------------------- one saving word each
+
+pub offOk : (s : State) (size below : ℕ) (off : ℕ) → Entry s size → off ≡ 18446744073709551616 + 16 - below → 16 < below → below ≤ 80
+  → wadd (s.sp - 16) off ≡ s.sp - below
+offOk s size below off h e l u = omega (h.low, h.high, h.room)
+
+pub save19 : (s t : State) (size : ℕ) → Entry s size → t.regs 29 ≡ s.sp - 16 → t.regs 19 ≡ s.regs 19 → t.regs 20 ≡ s.regs 20
+  → Pair t (exe 0xa93ed3b3 t) (s.sp - 40) (s.regs 19) (s.regs 20) × ((exe 0xa93ed3b3 t).regs ≡ t.regs) × ((exe 0xa93ed3b3 t).sp ≡ t.sp)
+unfolding decode
+save19 s t size h hfp h1 h2 = (pairMem t (exe 0xa93ed3b3 t) (s.sp - 40) (s.regs 19) (s.regs 20) omega (h.words 19) (h.words 20) mm, refl, refl)
+  where
+    a : wadd (t.regs 29) (pairOffset 125) ≡ s.sp - 40
+    a = ap (λ x. wadd x (pairOffset 125)) hfp ∙ ap (λ x. wadd (s.sp - 16) x) off24 ∙ offOk s size 40 _ h omega omega omega
+    a8 : wadd (s.sp - 40) 8 ≡ s.sp - 40 + 8
+    a8 = omega (h.low, h.high, h.room)
+    raw : (exe 0xa93ed3b3 t).mem ≡ (writeMem (writeMem t (wadd (t.regs 29) (pairOffset 125)) (t.regs 19)) (wadd (wadd (t.regs 29) (pairOffset 125)) 8) (t.regs 20)).mem
+    raw = refl
+    mm : (exe 0xa93ed3b3 t).mem ≡ (writeMem (writeMem t (s.sp - 40) (s.regs 19)) (s.sp - 40 + 8) (s.regs 20)).mem
+    mm = raw ∙ rw (a, a8, h1, h2) refl
+
+pub save21 : (s t : State) (size : ℕ) → Entry s size → t.regs 29 ≡ s.sp - 16 → t.regs 21 ≡ s.regs 21 → t.regs 22 ≡ s.regs 22
+  → Pair t (exe 0xa93ddbb5 t) (s.sp - 56) (s.regs 21) (s.regs 22) × ((exe 0xa93ddbb5 t).regs ≡ t.regs) × ((exe 0xa93ddbb5 t).sp ≡ t.sp)
+unfolding decode
+save21 s t size h hfp h1 h2 = (pairMem t (exe 0xa93ddbb5 t) (s.sp - 56) (s.regs 21) (s.regs 22) omega (h.words 21) (h.words 22) mm, refl, refl)
+  where
+    a : wadd (t.regs 29) (pairOffset 123) ≡ s.sp - 56
+    a = ap (λ x. wadd x (pairOffset 123)) hfp ∙ ap (λ x. wadd (s.sp - 16) x) off40 ∙ offOk s size 56 _ h omega omega omega
+    a8 : wadd (s.sp - 56) 8 ≡ s.sp - 56 + 8
+    a8 = omega (h.low, h.high, h.room)
+    raw : (exe 0xa93ddbb5 t).mem ≡ (writeMem (writeMem t (wadd (t.regs 29) (pairOffset 123)) (t.regs 21)) (wadd (wadd (t.regs 29) (pairOffset 123)) 8) (t.regs 22)).mem
+    raw = refl
+    mm : (exe 0xa93ddbb5 t).mem ≡ (writeMem (writeMem t (s.sp - 56) (s.regs 21)) (s.sp - 56 + 8) (s.regs 22)).mem
+    mm = raw ∙ rw (a, a8, h1, h2) refl
+
+pub save23 : (s t : State) (size : ℕ) → Entry s size → t.regs 29 ≡ s.sp - 16 → t.regs 23 ≡ s.regs 23 → t.regs 24 ≡ s.regs 24
+  → Pair t (exe 0xa93ce3b7 t) (s.sp - 72) (s.regs 23) (s.regs 24) × ((exe 0xa93ce3b7 t).regs ≡ t.regs) × ((exe 0xa93ce3b7 t).sp ≡ t.sp)
+unfolding decode
+save23 s t size h hfp h1 h2 = (pairMem t (exe 0xa93ce3b7 t) (s.sp - 72) (s.regs 23) (s.regs 24) omega (h.words 23) (h.words 24) mm, refl, refl)
+  where
+    a : wadd (t.regs 29) (pairOffset 121) ≡ s.sp - 72
+    a = ap (λ x. wadd x (pairOffset 121)) hfp ∙ ap (λ x. wadd (s.sp - 16) x) off56 ∙ offOk s size 72 _ h omega omega omega
+    a8 : wadd (s.sp - 72) 8 ≡ s.sp - 72 + 8
+    a8 = omega (h.low, h.high, h.room)
+    raw : (exe 0xa93ce3b7 t).mem ≡ (writeMem (writeMem t (wadd (t.regs 29) (pairOffset 121)) (t.regs 23)) (wadd (wadd (t.regs 29) (pairOffset 121)) 8) (t.regs 24)).mem
+    raw = refl
+    mm : (exe 0xa93ce3b7 t).mem ≡ (writeMem (writeMem t (s.sp - 72) (s.regs 23)) (s.sp - 72 + 8) (s.regs 24)).mem
+    mm = raw ∙ rw (a, a8, h1, h2) refl
+
+pub save25 : (s t : State) (size : ℕ) → Entry s size → t.regs 29 ≡ s.sp - 16 → t.regs 25 ≡ s.regs 25
+  → One t (exe 0xf81c03b9 t) (s.sp - 80) (s.regs 25) × ((exe 0xf81c03b9 t).regs ≡ t.regs) × ((exe 0xf81c03b9 t).sp ≡ t.sp)
+unfolding decode
+save25 s t size h hfp h1 = (oneMem t (exe 0xf81c03b9 t) (s.sp - 80) (s.regs 25) omega (h.words 25) mm, refl, refl)
+  where
+    a : wadd (t.regs 29) (sext 9 448) ≡ s.sp - 80
+    a = ap (λ x. wadd x (sext 9 448)) hfp ∙ ap (λ x. wadd (s.sp - 16) x) off64 ∙ offOk s size 80 _ h omega omega omega
+    raw : (exe 0xf81c03b9 t).mem ≡ (writeMem t (wadd (t.regs 29) (sext 9 448)) (t.regs 25)).mem
+    raw = refl
+    mm : (exe 0xf81c03b9 t).mem ≡ (writeMem t (s.sp - 80) (s.regs 25)).mem
+    mm = raw ∙ rw (a, h1) refl
+
+-- ---------------------------------------------------------------- the saves of each shape
+
+abbrev pub saveCount : Saves → ℕ
+saveCount s0 = 0
+saveCount s2 = 1
+saveCount s4 = 2
+saveCount s6 = 3
+saveCount s7 = 4
+
+pub record Before (s t : State) (size p : ℕ) : Type 0 where
+  pub fp : t.regs 29 ≡ s.sp - 16
+  pub others : (i : ℕ) → eqb i 29 ≡ false → t.regs i ≡ s.regs i
+  pub frec : Record s t
+  pub pc : t.pc ≡ p
+
+abbrev pub SavesGoal : Saves → State → State → ℕ → Type 0
+SavesGoal k s t p = (u : State) × Run (saveCount k) p t u × Stored s t u k
+
+pub saves : (k : Saves) (s t : State) (size p : ℕ) → Entry s size → Before s t size p → Holds t.code p (saveWords k)
+  → p + 4 * saveCount k < 18446744073709551616 → SavesGoal k s t p
+unfolding decode
+saves s0 s t size p h b hc hb = (t, record { steps = refl; pc = b.pc ∙ omega; code = refl }, record { sp = refl; regs = refl; frame = record { frec = b.frec; saved = tt } })
+saves s2 s t size p h b hc hb = (u, run, record { sp = usp; regs = uregs; frame = record { frec = record { fp = kfp; lr = klr }; saved = sv } })
+  where
+    t1 : State
+    t1 = exe 0xa93ed3b3 t
+    u : State
+    u = t1
+    q1 : Pair t t1 (s.sp - 40) (s.regs 19) (s.regs 20) × (t1.regs ≡ t.regs) × (t1.sp ≡ t.sp)
+    q1 = save19 s t size h (b.fp) (b.others 19 refl) (b.others 20 refl)
+    r1 : t1.regs ≡ t.regs
+    r1 = q1.1
+    p1 : t1.sp ≡ t.sp
+    p1 = q1.2
+    uregs : u.regs ≡ t.regs
+    uregs = r1
+    usp : u.sp ≡ t.sp
+    usp = p1
+    run : Run 1 p t u
+    run = runOf (saveWords s2) p 1 t hc (st-a93ed3b3, tt) b.pc (refl, tt) refl hb
+    kfp : readMem u (s.sp - 16) ≡ s.regs 29
+    kfp = q1.0.rest (s.sp - 16) omega (inr omega) ∙ b.frec.fp
+    klr : readMem u (s.sp - 8) ≡ s.regs 30
+    klr = q1.0.rest (s.sp - 8) omega (inr omega) ∙ b.frec.lr
+    e1 : readMem t1 (s.sp - 32) ≡ readMem t1 (s.sp - 40 + 8)
+    e1 = ap (readMem t1) (omega (h.low, h.room))
+    k19 : readMem u (s.sp - 40) ≡ s.regs 19
+    k19 = q1.0.first
+    k20 : readMem u (s.sp - 32) ≡ s.regs 20
+    k20 = e1 ∙ q1.0.second
+    sv : Saved s2 s u
+    sv = (record { holds = k19 }, record { holds = k20 })
+saves s4 s t size p h b hc hb = (u, run, record { sp = usp; regs = uregs; frame = record { frec = record { fp = kfp; lr = klr }; saved = sv } })
+  where
+    t1 : State
+    t1 = exe 0xa93ed3b3 t
+    t2 : State
+    t2 = exe 0xa93ddbb5 t1
+    u : State
+    u = t2
+    q1 : Pair t t1 (s.sp - 40) (s.regs 19) (s.regs 20) × (t1.regs ≡ t.regs) × (t1.sp ≡ t.sp)
+    q1 = save19 s t size h (b.fp) (b.others 19 refl) (b.others 20 refl)
+    r1 : t1.regs ≡ t.regs
+    r1 = q1.1
+    p1 : t1.sp ≡ t.sp
+    p1 = q1.2
+    q2 : Pair t1 t2 (s.sp - 56) (s.regs 21) (s.regs 22) × (t2.regs ≡ t1.regs) × (t2.sp ≡ t1.sp)
+    q2 = save21 s t1 size h (ap (λ f. f 29) r1 ∙ b.fp) (ap (λ f. f 21) r1 ∙ b.others 21 refl) (ap (λ f. f 22) r1 ∙ b.others 22 refl)
+    r2 : t2.regs ≡ t.regs
+    r2 = q2.1 ∙ r1
+    p2 : t2.sp ≡ t.sp
+    p2 = q2.2 ∙ p1
+    uregs : u.regs ≡ t.regs
+    uregs = r2
+    usp : u.sp ≡ t.sp
+    usp = p2
+    run : Run 2 p t u
+    run = runOf (saveWords s4) p 2 t hc (st-a93ed3b3, (st-a93ddbb5, tt)) b.pc (refl, (refl, tt)) refl hb
+    kfp : readMem u (s.sp - 16) ≡ s.regs 29
+    kfp = q2.0.rest (s.sp - 16) omega (inr omega) ∙ q1.0.rest (s.sp - 16) omega (inr omega) ∙ b.frec.fp
+    klr : readMem u (s.sp - 8) ≡ s.regs 30
+    klr = q2.0.rest (s.sp - 8) omega (inr omega) ∙ q1.0.rest (s.sp - 8) omega (inr omega) ∙ b.frec.lr
+    e1 : readMem t1 (s.sp - 32) ≡ readMem t1 (s.sp - 40 + 8)
+    e1 = ap (readMem t1) (omega (h.low, h.room))
+    k19 : readMem u (s.sp - 40) ≡ s.regs 19
+    k19 = q2.0.rest (s.sp - 40) omega (inr omega) ∙ q1.0.first
+    k20 : readMem u (s.sp - 32) ≡ s.regs 20
+    k20 = q2.0.rest (s.sp - 32) omega (inr omega) ∙ e1 ∙ q1.0.second
+    e2 : readMem t2 (s.sp - 48) ≡ readMem t2 (s.sp - 56 + 8)
+    e2 = ap (readMem t2) (omega (h.low, h.room))
+    k21 : readMem u (s.sp - 56) ≡ s.regs 21
+    k21 = q2.0.first
+    k22 : readMem u (s.sp - 48) ≡ s.regs 22
+    k22 = e2 ∙ q2.0.second
+    sv : Saved s4 s u
+    sv = (record { holds = k19 }, record { holds = k20 }, record { holds = k21 }, record { holds = k22 })
+saves s6 s t size p h b hc hb = (u, run, record { sp = usp; regs = uregs; frame = record { frec = record { fp = kfp; lr = klr }; saved = sv } })
+  where
+    t1 : State
+    t1 = exe 0xa93ed3b3 t
+    t2 : State
+    t2 = exe 0xa93ddbb5 t1
+    t3 : State
+    t3 = exe 0xa93ce3b7 t2
+    u : State
+    u = t3
+    q1 : Pair t t1 (s.sp - 40) (s.regs 19) (s.regs 20) × (t1.regs ≡ t.regs) × (t1.sp ≡ t.sp)
+    q1 = save19 s t size h (b.fp) (b.others 19 refl) (b.others 20 refl)
+    r1 : t1.regs ≡ t.regs
+    r1 = q1.1
+    p1 : t1.sp ≡ t.sp
+    p1 = q1.2
+    q2 : Pair t1 t2 (s.sp - 56) (s.regs 21) (s.regs 22) × (t2.regs ≡ t1.regs) × (t2.sp ≡ t1.sp)
+    q2 = save21 s t1 size h (ap (λ f. f 29) r1 ∙ b.fp) (ap (λ f. f 21) r1 ∙ b.others 21 refl) (ap (λ f. f 22) r1 ∙ b.others 22 refl)
+    r2 : t2.regs ≡ t.regs
+    r2 = q2.1 ∙ r1
+    p2 : t2.sp ≡ t.sp
+    p2 = q2.2 ∙ p1
+    q3 : Pair t2 t3 (s.sp - 72) (s.regs 23) (s.regs 24) × (t3.regs ≡ t2.regs) × (t3.sp ≡ t2.sp)
+    q3 = save23 s t2 size h (ap (λ f. f 29) r2 ∙ b.fp) (ap (λ f. f 23) r2 ∙ b.others 23 refl) (ap (λ f. f 24) r2 ∙ b.others 24 refl)
+    r3 : t3.regs ≡ t.regs
+    r3 = q3.1 ∙ r2
+    p3 : t3.sp ≡ t.sp
+    p3 = q3.2 ∙ p2
+    uregs : u.regs ≡ t.regs
+    uregs = r3
+    usp : u.sp ≡ t.sp
+    usp = p3
+    run : Run 3 p t u
+    run = runOf (saveWords s6) p 3 t hc (st-a93ed3b3, (st-a93ddbb5, (st-a93ce3b7, tt))) b.pc (refl, (refl, (refl, tt))) refl hb
+    kfp : readMem u (s.sp - 16) ≡ s.regs 29
+    kfp = q3.0.rest (s.sp - 16) omega (inr omega) ∙ q2.0.rest (s.sp - 16) omega (inr omega) ∙ q1.0.rest (s.sp - 16) omega (inr omega) ∙ b.frec.fp
+    klr : readMem u (s.sp - 8) ≡ s.regs 30
+    klr = q3.0.rest (s.sp - 8) omega (inr omega) ∙ q2.0.rest (s.sp - 8) omega (inr omega) ∙ q1.0.rest (s.sp - 8) omega (inr omega) ∙ b.frec.lr
+    e1 : readMem t1 (s.sp - 32) ≡ readMem t1 (s.sp - 40 + 8)
+    e1 = ap (readMem t1) (omega (h.low, h.room))
+    k19 : readMem u (s.sp - 40) ≡ s.regs 19
+    k19 = q3.0.rest (s.sp - 40) omega (inr omega) ∙ q2.0.rest (s.sp - 40) omega (inr omega) ∙ q1.0.first
+    k20 : readMem u (s.sp - 32) ≡ s.regs 20
+    k20 = q3.0.rest (s.sp - 32) omega (inr omega) ∙ q2.0.rest (s.sp - 32) omega (inr omega) ∙ e1 ∙ q1.0.second
+    e2 : readMem t2 (s.sp - 48) ≡ readMem t2 (s.sp - 56 + 8)
+    e2 = ap (readMem t2) (omega (h.low, h.room))
+    k21 : readMem u (s.sp - 56) ≡ s.regs 21
+    k21 = q3.0.rest (s.sp - 56) omega (inr omega) ∙ q2.0.first
+    k22 : readMem u (s.sp - 48) ≡ s.regs 22
+    k22 = q3.0.rest (s.sp - 48) omega (inr omega) ∙ e2 ∙ q2.0.second
+    e3 : readMem t3 (s.sp - 64) ≡ readMem t3 (s.sp - 72 + 8)
+    e3 = ap (readMem t3) (omega (h.low, h.room))
+    k23 : readMem u (s.sp - 72) ≡ s.regs 23
+    k23 = q3.0.first
+    k24 : readMem u (s.sp - 64) ≡ s.regs 24
+    k24 = e3 ∙ q3.0.second
+    sv : Saved s6 s u
+    sv = (record { holds = k19 }, record { holds = k20 }, record { holds = k21 }, record { holds = k22 }, record { holds = k23 }, record { holds = k24 })
+saves s7 s t size p h b hc hb = (u, run, record { sp = usp; regs = uregs; frame = record { frec = record { fp = kfp; lr = klr }; saved = sv } })
+  where
+    t1 : State
+    t1 = exe 0xa93ed3b3 t
+    t2 : State
+    t2 = exe 0xa93ddbb5 t1
+    t3 : State
+    t3 = exe 0xa93ce3b7 t2
+    t4 : State
+    t4 = exe 0xf81c03b9 t3
+    u : State
+    u = t4
+    q1 : Pair t t1 (s.sp - 40) (s.regs 19) (s.regs 20) × (t1.regs ≡ t.regs) × (t1.sp ≡ t.sp)
+    q1 = save19 s t size h (b.fp) (b.others 19 refl) (b.others 20 refl)
+    r1 : t1.regs ≡ t.regs
+    r1 = q1.1
+    p1 : t1.sp ≡ t.sp
+    p1 = q1.2
+    q2 : Pair t1 t2 (s.sp - 56) (s.regs 21) (s.regs 22) × (t2.regs ≡ t1.regs) × (t2.sp ≡ t1.sp)
+    q2 = save21 s t1 size h (ap (λ f. f 29) r1 ∙ b.fp) (ap (λ f. f 21) r1 ∙ b.others 21 refl) (ap (λ f. f 22) r1 ∙ b.others 22 refl)
+    r2 : t2.regs ≡ t.regs
+    r2 = q2.1 ∙ r1
+    p2 : t2.sp ≡ t.sp
+    p2 = q2.2 ∙ p1
+    q3 : Pair t2 t3 (s.sp - 72) (s.regs 23) (s.regs 24) × (t3.regs ≡ t2.regs) × (t3.sp ≡ t2.sp)
+    q3 = save23 s t2 size h (ap (λ f. f 29) r2 ∙ b.fp) (ap (λ f. f 23) r2 ∙ b.others 23 refl) (ap (λ f. f 24) r2 ∙ b.others 24 refl)
+    r3 : t3.regs ≡ t.regs
+    r3 = q3.1 ∙ r2
+    p3 : t3.sp ≡ t.sp
+    p3 = q3.2 ∙ p2
+    q4 : One t3 t4 (s.sp - 80) (s.regs 25) × (t4.regs ≡ t3.regs) × (t4.sp ≡ t3.sp)
+    q4 = save25 s t3 size h (ap (λ f. f 29) r3 ∙ b.fp) (ap (λ f. f 25) r3 ∙ b.others 25 refl)
+    r4 : t4.regs ≡ t.regs
+    r4 = q4.1 ∙ r3
+    p4 : t4.sp ≡ t.sp
+    p4 = q4.2 ∙ p3
+    uregs : u.regs ≡ t.regs
+    uregs = r4
+    usp : u.sp ≡ t.sp
+    usp = p4
+    run : Run 4 p t u
+    run = runOf (saveWords s7) p 4 t hc (st-a93ed3b3, (st-a93ddbb5, (st-a93ce3b7, (st-f81c03b9, tt)))) b.pc (refl, (refl, (refl, (refl, tt)))) refl hb
+    kfp : readMem u (s.sp - 16) ≡ s.regs 29
+    kfp = q4.0.rest (s.sp - 16) omega (inr omega) ∙ q3.0.rest (s.sp - 16) omega (inr omega) ∙ q2.0.rest (s.sp - 16) omega (inr omega) ∙ q1.0.rest (s.sp - 16) omega (inr omega) ∙ b.frec.fp
+    klr : readMem u (s.sp - 8) ≡ s.regs 30
+    klr = q4.0.rest (s.sp - 8) omega (inr omega) ∙ q3.0.rest (s.sp - 8) omega (inr omega) ∙ q2.0.rest (s.sp - 8) omega (inr omega) ∙ q1.0.rest (s.sp - 8) omega (inr omega) ∙ b.frec.lr
+    e1 : readMem t1 (s.sp - 32) ≡ readMem t1 (s.sp - 40 + 8)
+    e1 = ap (readMem t1) (omega (h.low, h.room))
+    k19 : readMem u (s.sp - 40) ≡ s.regs 19
+    k19 = q4.0.rest (s.sp - 40) omega (inr omega) ∙ q3.0.rest (s.sp - 40) omega (inr omega) ∙ q2.0.rest (s.sp - 40) omega (inr omega) ∙ q1.0.first
+    k20 : readMem u (s.sp - 32) ≡ s.regs 20
+    k20 = q4.0.rest (s.sp - 32) omega (inr omega) ∙ q3.0.rest (s.sp - 32) omega (inr omega) ∙ q2.0.rest (s.sp - 32) omega (inr omega) ∙ e1 ∙ q1.0.second
+    e2 : readMem t2 (s.sp - 48) ≡ readMem t2 (s.sp - 56 + 8)
+    e2 = ap (readMem t2) (omega (h.low, h.room))
+    k21 : readMem u (s.sp - 56) ≡ s.regs 21
+    k21 = q4.0.rest (s.sp - 56) omega (inr omega) ∙ q3.0.rest (s.sp - 56) omega (inr omega) ∙ q2.0.first
+    k22 : readMem u (s.sp - 48) ≡ s.regs 22
+    k22 = q4.0.rest (s.sp - 48) omega (inr omega) ∙ q3.0.rest (s.sp - 48) omega (inr omega) ∙ e2 ∙ q2.0.second
+    e3 : readMem t3 (s.sp - 64) ≡ readMem t3 (s.sp - 72 + 8)
+    e3 = ap (readMem t3) (omega (h.low, h.room))
+    k23 : readMem u (s.sp - 72) ≡ s.regs 23
+    k23 = q4.0.rest (s.sp - 72) omega (inr omega) ∙ q3.0.first
+    k24 : readMem u (s.sp - 64) ≡ s.regs 24
+    k24 = q4.0.rest (s.sp - 64) omega (inr omega) ∙ e3 ∙ q3.0.second
+    k25 : readMem u (s.sp - 80) ≡ s.regs 25
+    k25 = q4.0.here
+    sv : Saved s7 s u
+    sv = (record { holds = k19 }, record { holds = k20 }, record { holds = k21 }, record { holds = k22 }, record { holds = k23 }, record { holds = k24 }, record { holds = k25 })
+
+-- ---------------------------------------------------------------- the restores
+
+pub record Restored (k : Saves) (s u v : State) : Type 0 where
+  pub mem : v.mem ≡ u.mem
+  pub fp : v.regs 29 ≡ u.regs 29
+  pub result : v.regs 0 ≡ u.regs 0
+  pub kept : (i : ℕ) → 19 ≤ i → i ≤ 28 → (FirstFree k ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i
+
+pub tooBig : (n : ℕ) → suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n))))))))) ≤ 9 → ⊥
+tooBig n le = omega
+
+-- A case for each of x19 to x28.
+pub tenCases : {P : ℕ → Type 0} → P 19 → P 20 → P 21 → P 22 → P 23 → P 24 → P 25 → P 26 → P 27 → P 28 → (i : ℕ) → 19 ≤ i → i ≤ 28 → P i
+tenCases {P} a b c d e f g h j k i lo hi = rw at (go (i - 19) omega)
+  where
+    at : i ≡ 19 + (i - 19)
+    at = omega
+    go : (n : ℕ) → n ≤ 9 → P (19 + n)
+    go zero _ = a
+    go (suc zero) _ = b
+    go (suc (suc zero)) _ = c
+    go (suc (suc (suc zero))) _ = d
+    go (suc (suc (suc (suc zero)))) _ = e
+    go (suc (suc (suc (suc (suc zero))))) _ = f
+    go (suc (suc (suc (suc (suc (suc zero)))))) _ = g
+    go (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = h
+    go (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = j
+    go (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ = k
+    go (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc n)))))))))) le = absurd (tooBig n le)
+
+
+pub load19 : (s t : State) (size : ℕ) → Entry s size → t.regs 29 ≡ s.sp - 16
+  → ((exe 0xa97ed3b3 t).regs ≡ λ i. cond (eqb i 20) (readMem t (s.sp - 40 + 8)) (cond (eqb i 19) (readMem t (s.sp - 40)) (t.regs i)))
+    × ((exe 0xa97ed3b3 t).mem ≡ t.mem) × ((exe 0xa97ed3b3 t).sp ≡ t.sp)
+unfolding decode
+load19 s t size h hfp = (raw ∙ rw (a, a8) refl, refl, refl)
+  where
+    a : wadd (t.regs 29) (pairOffset 125) ≡ s.sp - 40
+    a = ap (λ x. wadd x (pairOffset 125)) hfp ∙ ap (λ x. wadd (s.sp - 16) x) off24 ∙ offOk s size 40 _ h omega omega omega
+    a8 : wadd (s.sp - 40) 8 ≡ s.sp - 40 + 8
+    a8 = omega (h.low, h.high, h.room)
+    raw : (exe 0xa97ed3b3 t).regs ≡ λ i. cond (eqb i 20) (readMem t (wadd (wadd (t.regs 29) (pairOffset 125)) 8)) (cond (eqb i 19) (readMem t (wadd (t.regs 29) (pairOffset 125))) (t.regs i))
+    raw = refl
+
+pub load21 : (s t : State) (size : ℕ) → Entry s size → t.regs 29 ≡ s.sp - 16
+  → ((exe 0xa97ddbb5 t).regs ≡ λ i. cond (eqb i 22) (readMem t (s.sp - 56 + 8)) (cond (eqb i 21) (readMem t (s.sp - 56)) (t.regs i)))
+    × ((exe 0xa97ddbb5 t).mem ≡ t.mem) × ((exe 0xa97ddbb5 t).sp ≡ t.sp)
+unfolding decode
+load21 s t size h hfp = (raw ∙ rw (a, a8) refl, refl, refl)
+  where
+    a : wadd (t.regs 29) (pairOffset 123) ≡ s.sp - 56
+    a = ap (λ x. wadd x (pairOffset 123)) hfp ∙ ap (λ x. wadd (s.sp - 16) x) off40 ∙ offOk s size 56 _ h omega omega omega
+    a8 : wadd (s.sp - 56) 8 ≡ s.sp - 56 + 8
+    a8 = omega (h.low, h.high, h.room)
+    raw : (exe 0xa97ddbb5 t).regs ≡ λ i. cond (eqb i 22) (readMem t (wadd (wadd (t.regs 29) (pairOffset 123)) 8)) (cond (eqb i 21) (readMem t (wadd (t.regs 29) (pairOffset 123))) (t.regs i))
+    raw = refl
+
+pub load23 : (s t : State) (size : ℕ) → Entry s size → t.regs 29 ≡ s.sp - 16
+  → ((exe 0xa97ce3b7 t).regs ≡ λ i. cond (eqb i 24) (readMem t (s.sp - 72 + 8)) (cond (eqb i 23) (readMem t (s.sp - 72)) (t.regs i)))
+    × ((exe 0xa97ce3b7 t).mem ≡ t.mem) × ((exe 0xa97ce3b7 t).sp ≡ t.sp)
+unfolding decode
+load23 s t size h hfp = (raw ∙ rw (a, a8) refl, refl, refl)
+  where
+    a : wadd (t.regs 29) (pairOffset 121) ≡ s.sp - 72
+    a = ap (λ x. wadd x (pairOffset 121)) hfp ∙ ap (λ x. wadd (s.sp - 16) x) off56 ∙ offOk s size 72 _ h omega omega omega
+    a8 : wadd (s.sp - 72) 8 ≡ s.sp - 72 + 8
+    a8 = omega (h.low, h.high, h.room)
+    raw : (exe 0xa97ce3b7 t).regs ≡ λ i. cond (eqb i 24) (readMem t (wadd (wadd (t.regs 29) (pairOffset 121)) 8)) (cond (eqb i 23) (readMem t (wadd (t.regs 29) (pairOffset 121))) (t.regs i))
+    raw = refl
+
+pub load25 : (s t : State) (size : ℕ) → Entry s size → t.regs 29 ≡ s.sp - 16
+  → ((exe 0xf85c03b9 t).regs ≡ λ i. cond (eqb i 25) (readMem t (s.sp - 80)) (t.regs i)) × ((exe 0xf85c03b9 t).mem ≡ t.mem) × ((exe 0xf85c03b9 t).sp ≡ t.sp)
+unfolding decode
+load25 s t size h hfp = (raw ∙ rw a refl, refl, refl)
+  where
+    a : wadd (t.regs 29) (sext 9 448) ≡ s.sp - 80
+    a = ap (λ x. wadd x (sext 9 448)) hfp ∙ ap (λ x. wadd (s.sp - 16) x) off64 ∙ offOk s size 80 _ h omega omega omega
+    raw : (exe 0xf85c03b9 t).regs ≡ λ i. cond (eqb i 25) (readMem t (wadd (t.regs 29) (sext 9 448))) (t.regs i)
+    raw = refl
+
+abbrev pub RestoresGoal : Saves → State → State → ℕ → Type 0
+RestoresGoal k s u q = (v : State) × Run (saveCount k) q u v × (v.sp ≡ u.sp) × Restored k s u v
+
+pub restores : (k : Saves) (s u : State) (size q : ℕ) → Entry s size → u.regs 29 ≡ s.sp - 16 → Saved k s u → u.pc ≡ q
+  → Holds u.code q (restoreWords k) → q + 4 * saveCount k < 18446744073709551616 → RestoresGoal k s u q
+unfolding decode
+restores s0 s u size q h hfp sv hp hc hb =
+  (u, record { steps = refl; pc = hp ∙ omega; code = refl }, refl, record { mem = refl; fp = refl; result = refl; kept = kp })
+  where
+    kp : (i : ℕ) → 19 ≤ i → i ≤ 28 → (FirstFree s0 ≤ i → u.regs i ≡ s.regs i) → u.regs i ≡ s.regs i
+    kp i lo hi free = free lo
+restores s2 s u size q h hfp sv hp hc hb = (v, run, vsp, record { mem = vmem; fp = vfp; result = res; kept = kp })
+  where
+    t1 : State
+    t1 = exe 0xa97ed3b3 u
+    q1 : (t1.regs ≡ λ i. cond (eqb i 20) (readMem u (s.sp - 40 + 8)) (cond (eqb i 19) (readMem u (s.sp - 40)) (u.regs i)))
+      × (t1.mem ≡ u.mem) × (t1.sp ≡ u.sp)
+    q1 = load19 s u size h hfp
+    f1 : t1.regs 29 ≡ s.sp - 16
+    f1 = ap (λ g. g 29) q1.0 ∙ hfp
+    m1 : t1.mem ≡ u.mem
+    m1 = q1.1
+    p1 : t1.sp ≡ u.sp
+    p1 = q1.2
+    v : State
+    v = t1
+    vmem : v.mem ≡ u.mem
+    vmem = m1
+    vsp : v.sp ≡ u.sp
+    vsp = p1
+    vfp : v.regs 29 ≡ u.regs 29
+    vfp = f1 ∙ sym hfp
+    run : Run 1 q u v
+    run = runOf (restoreWords s2) q 1 u hc (st-a97ed3b3, tt) hp (refl, tt) refl hb
+    res : v.regs 0 ≡ u.regs 0
+    res = ap (λ g. g 0) q1.0
+    v19 : v.regs 19 ≡ s.regs 19
+    v19 = ap (λ g. g 19) q1.0 ∙ sv.0.holds
+    v20 : v.regs 20 ≡ s.regs 20
+    v20 = ap (λ g. g 20) q1.0 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.1.holds
+    v21 : (FirstFree s2 ≤ 21 → u.regs 21 ≡ s.regs 21) → v.regs 21 ≡ s.regs 21
+    v21 free = ap (λ g. g 21) q1.0 ∙ free omega
+    v22 : (FirstFree s2 ≤ 22 → u.regs 22 ≡ s.regs 22) → v.regs 22 ≡ s.regs 22
+    v22 free = ap (λ g. g 22) q1.0 ∙ free omega
+    v23 : (FirstFree s2 ≤ 23 → u.regs 23 ≡ s.regs 23) → v.regs 23 ≡ s.regs 23
+    v23 free = ap (λ g. g 23) q1.0 ∙ free omega
+    v24 : (FirstFree s2 ≤ 24 → u.regs 24 ≡ s.regs 24) → v.regs 24 ≡ s.regs 24
+    v24 free = ap (λ g. g 24) q1.0 ∙ free omega
+    v25 : (FirstFree s2 ≤ 25 → u.regs 25 ≡ s.regs 25) → v.regs 25 ≡ s.regs 25
+    v25 free = ap (λ g. g 25) q1.0 ∙ free omega
+    v26 : (FirstFree s2 ≤ 26 → u.regs 26 ≡ s.regs 26) → v.regs 26 ≡ s.regs 26
+    v26 free = ap (λ g. g 26) q1.0 ∙ free omega
+    v27 : (FirstFree s2 ≤ 27 → u.regs 27 ≡ s.regs 27) → v.regs 27 ≡ s.regs 27
+    v27 free = ap (λ g. g 27) q1.0 ∙ free omega
+    v28 : (FirstFree s2 ≤ 28 → u.regs 28 ≡ s.regs 28) → v.regs 28 ≡ s.regs 28
+    v28 free = ap (λ g. g 28) q1.0 ∙ free omega
+    kp : (i : ℕ) → 19 ≤ i → i ≤ 28 → (FirstFree s2 ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i
+    kp = tenCases {P = λ i. (FirstFree s2 ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i} (λ _. v19) (λ _. v20) v21 v22 v23 v24 v25 v26 v27 v28
+restores s4 s u size q h hfp sv hp hc hb = (v, run, vsp, record { mem = vmem; fp = vfp; result = res; kept = kp })
+  where
+    t1 : State
+    t1 = exe 0xa97ed3b3 u
+    q1 : (t1.regs ≡ λ i. cond (eqb i 20) (readMem u (s.sp - 40 + 8)) (cond (eqb i 19) (readMem u (s.sp - 40)) (u.regs i)))
+      × (t1.mem ≡ u.mem) × (t1.sp ≡ u.sp)
+    q1 = load19 s u size h hfp
+    f1 : t1.regs 29 ≡ s.sp - 16
+    f1 = ap (λ g. g 29) q1.0 ∙ hfp
+    m1 : t1.mem ≡ u.mem
+    m1 = q1.1
+    p1 : t1.sp ≡ u.sp
+    p1 = q1.2
+    t2 : State
+    t2 = exe 0xa97ddbb5 t1
+    q2 : (t2.regs ≡ λ i. cond (eqb i 22) (readMem t1 (s.sp - 56 + 8)) (cond (eqb i 21) (readMem t1 (s.sp - 56)) (t1.regs i)))
+      × (t2.mem ≡ t1.mem) × (t2.sp ≡ t1.sp)
+    q2 = load21 s t1 size h f1
+    f2 : t2.regs 29 ≡ s.sp - 16
+    f2 = ap (λ g. g 29) q2.0 ∙ f1
+    m2 : t2.mem ≡ u.mem
+    m2 = q2.1 ∙ m1
+    p2 : t2.sp ≡ u.sp
+    p2 = q2.2 ∙ p1
+    v : State
+    v = t2
+    vmem : v.mem ≡ u.mem
+    vmem = m2
+    vsp : v.sp ≡ u.sp
+    vsp = p2
+    vfp : v.regs 29 ≡ u.regs 29
+    vfp = f2 ∙ sym hfp
+    run : Run 2 q u v
+    run = runOf (restoreWords s4) q 2 u hc (st-a97ed3b3, (st-a97ddbb5, tt)) hp (refl, (refl, tt)) refl hb
+    res : v.regs 0 ≡ u.regs 0
+    res = ap (λ g. g 0) q2.0 ∙ ap (λ g. g 0) q1.0
+    v19 : v.regs 19 ≡ s.regs 19
+    v19 = ap (λ g. g 19) q2.0 ∙ ap (λ g. g 19) q1.0 ∙ sv.0.holds
+    v20 : v.regs 20 ≡ s.regs 20
+    v20 = ap (λ g. g 20) q2.0 ∙ ap (λ g. g 20) q1.0 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.1.holds
+    v21 : v.regs 21 ≡ s.regs 21
+    v21 = ap (λ g. g 21) q2.0 ∙ readMem-mem t1 u (s.sp - 56) m1 ∙ sv.2.holds
+    v22 : v.regs 22 ≡ s.regs 22
+    v22 = ap (λ g. g 22) q2.0 ∙ readMem-mem t1 u (s.sp - 56 + 8) m1 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.3.holds
+    v23 : (FirstFree s4 ≤ 23 → u.regs 23 ≡ s.regs 23) → v.regs 23 ≡ s.regs 23
+    v23 free = ap (λ g. g 23) q2.0 ∙ ap (λ g. g 23) q1.0 ∙ free omega
+    v24 : (FirstFree s4 ≤ 24 → u.regs 24 ≡ s.regs 24) → v.regs 24 ≡ s.regs 24
+    v24 free = ap (λ g. g 24) q2.0 ∙ ap (λ g. g 24) q1.0 ∙ free omega
+    v25 : (FirstFree s4 ≤ 25 → u.regs 25 ≡ s.regs 25) → v.regs 25 ≡ s.regs 25
+    v25 free = ap (λ g. g 25) q2.0 ∙ ap (λ g. g 25) q1.0 ∙ free omega
+    v26 : (FirstFree s4 ≤ 26 → u.regs 26 ≡ s.regs 26) → v.regs 26 ≡ s.regs 26
+    v26 free = ap (λ g. g 26) q2.0 ∙ ap (λ g. g 26) q1.0 ∙ free omega
+    v27 : (FirstFree s4 ≤ 27 → u.regs 27 ≡ s.regs 27) → v.regs 27 ≡ s.regs 27
+    v27 free = ap (λ g. g 27) q2.0 ∙ ap (λ g. g 27) q1.0 ∙ free omega
+    v28 : (FirstFree s4 ≤ 28 → u.regs 28 ≡ s.regs 28) → v.regs 28 ≡ s.regs 28
+    v28 free = ap (λ g. g 28) q2.0 ∙ ap (λ g. g 28) q1.0 ∙ free omega
+    kp : (i : ℕ) → 19 ≤ i → i ≤ 28 → (FirstFree s4 ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i
+    kp = tenCases {P = λ i. (FirstFree s4 ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i} (λ _. v19) (λ _. v20) (λ _. v21) (λ _. v22) v23 v24 v25 v26 v27 v28
+restores s6 s u size q h hfp sv hp hc hb = (v, run, vsp, record { mem = vmem; fp = vfp; result = res; kept = kp })
+  where
+    t1 : State
+    t1 = exe 0xa97ed3b3 u
+    q1 : (t1.regs ≡ λ i. cond (eqb i 20) (readMem u (s.sp - 40 + 8)) (cond (eqb i 19) (readMem u (s.sp - 40)) (u.regs i)))
+      × (t1.mem ≡ u.mem) × (t1.sp ≡ u.sp)
+    q1 = load19 s u size h hfp
+    f1 : t1.regs 29 ≡ s.sp - 16
+    f1 = ap (λ g. g 29) q1.0 ∙ hfp
+    m1 : t1.mem ≡ u.mem
+    m1 = q1.1
+    p1 : t1.sp ≡ u.sp
+    p1 = q1.2
+    t2 : State
+    t2 = exe 0xa97ddbb5 t1
+    q2 : (t2.regs ≡ λ i. cond (eqb i 22) (readMem t1 (s.sp - 56 + 8)) (cond (eqb i 21) (readMem t1 (s.sp - 56)) (t1.regs i)))
+      × (t2.mem ≡ t1.mem) × (t2.sp ≡ t1.sp)
+    q2 = load21 s t1 size h f1
+    f2 : t2.regs 29 ≡ s.sp - 16
+    f2 = ap (λ g. g 29) q2.0 ∙ f1
+    m2 : t2.mem ≡ u.mem
+    m2 = q2.1 ∙ m1
+    p2 : t2.sp ≡ u.sp
+    p2 = q2.2 ∙ p1
+    t3 : State
+    t3 = exe 0xa97ce3b7 t2
+    q3 : (t3.regs ≡ λ i. cond (eqb i 24) (readMem t2 (s.sp - 72 + 8)) (cond (eqb i 23) (readMem t2 (s.sp - 72)) (t2.regs i)))
+      × (t3.mem ≡ t2.mem) × (t3.sp ≡ t2.sp)
+    q3 = load23 s t2 size h f2
+    f3 : t3.regs 29 ≡ s.sp - 16
+    f3 = ap (λ g. g 29) q3.0 ∙ f2
+    m3 : t3.mem ≡ u.mem
+    m3 = q3.1 ∙ m2
+    p3 : t3.sp ≡ u.sp
+    p3 = q3.2 ∙ p2
+    v : State
+    v = t3
+    vmem : v.mem ≡ u.mem
+    vmem = m3
+    vsp : v.sp ≡ u.sp
+    vsp = p3
+    vfp : v.regs 29 ≡ u.regs 29
+    vfp = f3 ∙ sym hfp
+    run : Run 3 q u v
+    run = runOf (restoreWords s6) q 3 u hc (st-a97ed3b3, (st-a97ddbb5, (st-a97ce3b7, tt))) hp (refl, (refl, (refl, tt))) refl hb
+    res : v.regs 0 ≡ u.regs 0
+    res = ap (λ g. g 0) q3.0 ∙ ap (λ g. g 0) q2.0 ∙ ap (λ g. g 0) q1.0
+    v19 : v.regs 19 ≡ s.regs 19
+    v19 = ap (λ g. g 19) q3.0 ∙ ap (λ g. g 19) q2.0 ∙ ap (λ g. g 19) q1.0 ∙ sv.0.holds
+    v20 : v.regs 20 ≡ s.regs 20
+    v20 = ap (λ g. g 20) q3.0 ∙ ap (λ g. g 20) q2.0 ∙ ap (λ g. g 20) q1.0 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.1.holds
+    v21 : v.regs 21 ≡ s.regs 21
+    v21 = ap (λ g. g 21) q3.0 ∙ ap (λ g. g 21) q2.0 ∙ readMem-mem t1 u (s.sp - 56) m1 ∙ sv.2.holds
+    v22 : v.regs 22 ≡ s.regs 22
+    v22 = ap (λ g. g 22) q3.0 ∙ ap (λ g. g 22) q2.0 ∙ readMem-mem t1 u (s.sp - 56 + 8) m1 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.3.holds
+    v23 : v.regs 23 ≡ s.regs 23
+    v23 = ap (λ g. g 23) q3.0 ∙ readMem-mem t2 u (s.sp - 72) m2 ∙ sv.4.holds
+    v24 : v.regs 24 ≡ s.regs 24
+    v24 = ap (λ g. g 24) q3.0 ∙ readMem-mem t2 u (s.sp - 72 + 8) m2 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.5.holds
+    v25 : (FirstFree s6 ≤ 25 → u.regs 25 ≡ s.regs 25) → v.regs 25 ≡ s.regs 25
+    v25 free = ap (λ g. g 25) q3.0 ∙ ap (λ g. g 25) q2.0 ∙ ap (λ g. g 25) q1.0 ∙ free omega
+    v26 : (FirstFree s6 ≤ 26 → u.regs 26 ≡ s.regs 26) → v.regs 26 ≡ s.regs 26
+    v26 free = ap (λ g. g 26) q3.0 ∙ ap (λ g. g 26) q2.0 ∙ ap (λ g. g 26) q1.0 ∙ free omega
+    v27 : (FirstFree s6 ≤ 27 → u.regs 27 ≡ s.regs 27) → v.regs 27 ≡ s.regs 27
+    v27 free = ap (λ g. g 27) q3.0 ∙ ap (λ g. g 27) q2.0 ∙ ap (λ g. g 27) q1.0 ∙ free omega
+    v28 : (FirstFree s6 ≤ 28 → u.regs 28 ≡ s.regs 28) → v.regs 28 ≡ s.regs 28
+    v28 free = ap (λ g. g 28) q3.0 ∙ ap (λ g. g 28) q2.0 ∙ ap (λ g. g 28) q1.0 ∙ free omega
+    kp : (i : ℕ) → 19 ≤ i → i ≤ 28 → (FirstFree s6 ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i
+    kp = tenCases {P = λ i. (FirstFree s6 ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i} (λ _. v19) (λ _. v20) (λ _. v21) (λ _. v22) (λ _. v23) (λ _. v24) v25 v26 v27 v28
+restores s7 s u size q h hfp sv hp hc hb = (v, run, vsp, record { mem = vmem; fp = vfp; result = res; kept = kp })
+  where
+    t1 : State
+    t1 = exe 0xa97ed3b3 u
+    q1 : (t1.regs ≡ λ i. cond (eqb i 20) (readMem u (s.sp - 40 + 8)) (cond (eqb i 19) (readMem u (s.sp - 40)) (u.regs i)))
+      × (t1.mem ≡ u.mem) × (t1.sp ≡ u.sp)
+    q1 = load19 s u size h hfp
+    f1 : t1.regs 29 ≡ s.sp - 16
+    f1 = ap (λ g. g 29) q1.0 ∙ hfp
+    m1 : t1.mem ≡ u.mem
+    m1 = q1.1
+    p1 : t1.sp ≡ u.sp
+    p1 = q1.2
+    t2 : State
+    t2 = exe 0xa97ddbb5 t1
+    q2 : (t2.regs ≡ λ i. cond (eqb i 22) (readMem t1 (s.sp - 56 + 8)) (cond (eqb i 21) (readMem t1 (s.sp - 56)) (t1.regs i)))
+      × (t2.mem ≡ t1.mem) × (t2.sp ≡ t1.sp)
+    q2 = load21 s t1 size h f1
+    f2 : t2.regs 29 ≡ s.sp - 16
+    f2 = ap (λ g. g 29) q2.0 ∙ f1
+    m2 : t2.mem ≡ u.mem
+    m2 = q2.1 ∙ m1
+    p2 : t2.sp ≡ u.sp
+    p2 = q2.2 ∙ p1
+    t3 : State
+    t3 = exe 0xa97ce3b7 t2
+    q3 : (t3.regs ≡ λ i. cond (eqb i 24) (readMem t2 (s.sp - 72 + 8)) (cond (eqb i 23) (readMem t2 (s.sp - 72)) (t2.regs i)))
+      × (t3.mem ≡ t2.mem) × (t3.sp ≡ t2.sp)
+    q3 = load23 s t2 size h f2
+    f3 : t3.regs 29 ≡ s.sp - 16
+    f3 = ap (λ g. g 29) q3.0 ∙ f2
+    m3 : t3.mem ≡ u.mem
+    m3 = q3.1 ∙ m2
+    p3 : t3.sp ≡ u.sp
+    p3 = q3.2 ∙ p2
+    t4 : State
+    t4 = exe 0xf85c03b9 t3
+    q4 : (t4.regs ≡ λ i. cond (eqb i 25) (readMem t3 (s.sp - 80)) (t3.regs i)) × (t4.mem ≡ t3.mem) × (t4.sp ≡ t3.sp)
+    q4 = load25 s t3 size h f3
+    f4 : t4.regs 29 ≡ s.sp - 16
+    f4 = ap (λ g. g 29) q4.0 ∙ f3
+    m4 : t4.mem ≡ u.mem
+    m4 = q4.1 ∙ m3
+    p4 : t4.sp ≡ u.sp
+    p4 = q4.2 ∙ p3
+    v : State
+    v = t4
+    vmem : v.mem ≡ u.mem
+    vmem = m4
+    vsp : v.sp ≡ u.sp
+    vsp = p4
+    vfp : v.regs 29 ≡ u.regs 29
+    vfp = f4 ∙ sym hfp
+    run : Run 4 q u v
+    run = runOf (restoreWords s7) q 4 u hc (st-a97ed3b3, (st-a97ddbb5, (st-a97ce3b7, (st-f85c03b9, tt)))) hp (refl, (refl, (refl, (refl, tt)))) refl hb
+    res : v.regs 0 ≡ u.regs 0
+    res = ap (λ g. g 0) q4.0 ∙ ap (λ g. g 0) q3.0 ∙ ap (λ g. g 0) q2.0 ∙ ap (λ g. g 0) q1.0
+    v19 : v.regs 19 ≡ s.regs 19
+    v19 = ap (λ g. g 19) q4.0 ∙ ap (λ g. g 19) q3.0 ∙ ap (λ g. g 19) q2.0 ∙ ap (λ g. g 19) q1.0 ∙ sv.0.holds
+    v20 : v.regs 20 ≡ s.regs 20
+    v20 = ap (λ g. g 20) q4.0 ∙ ap (λ g. g 20) q3.0 ∙ ap (λ g. g 20) q2.0 ∙ ap (λ g. g 20) q1.0 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.1.holds
+    v21 : v.regs 21 ≡ s.regs 21
+    v21 = ap (λ g. g 21) q4.0 ∙ ap (λ g. g 21) q3.0 ∙ ap (λ g. g 21) q2.0 ∙ readMem-mem t1 u (s.sp - 56) m1 ∙ sv.2.holds
+    v22 : v.regs 22 ≡ s.regs 22
+    v22 = ap (λ g. g 22) q4.0 ∙ ap (λ g. g 22) q3.0 ∙ ap (λ g. g 22) q2.0 ∙ readMem-mem t1 u (s.sp - 56 + 8) m1 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.3.holds
+    v23 : v.regs 23 ≡ s.regs 23
+    v23 = ap (λ g. g 23) q4.0 ∙ ap (λ g. g 23) q3.0 ∙ readMem-mem t2 u (s.sp - 72) m2 ∙ sv.4.holds
+    v24 : v.regs 24 ≡ s.regs 24
+    v24 = ap (λ g. g 24) q4.0 ∙ ap (λ g. g 24) q3.0 ∙ readMem-mem t2 u (s.sp - 72 + 8) m2 ∙ ap (readMem u) (omega (h.low, h.room)) ∙ sv.5.holds
+    v25 : v.regs 25 ≡ s.regs 25
+    v25 = ap (λ g. g 25) q4.0 ∙ readMem-mem t3 u (s.sp - 80) m3 ∙ sv.6.holds
+    v26 : (FirstFree s7 ≤ 26 → u.regs 26 ≡ s.regs 26) → v.regs 26 ≡ s.regs 26
+    v26 free = ap (λ g. g 26) q4.0 ∙ ap (λ g. g 26) q3.0 ∙ ap (λ g. g 26) q2.0 ∙ ap (λ g. g 26) q1.0 ∙ free omega
+    v27 : (FirstFree s7 ≤ 27 → u.regs 27 ≡ s.regs 27) → v.regs 27 ≡ s.regs 27
+    v27 free = ap (λ g. g 27) q4.0 ∙ ap (λ g. g 27) q3.0 ∙ ap (λ g. g 27) q2.0 ∙ ap (λ g. g 27) q1.0 ∙ free omega
+    v28 : (FirstFree s7 ≤ 28 → u.regs 28 ≡ s.regs 28) → v.regs 28 ≡ s.regs 28
+    v28 free = ap (λ g. g 28) q4.0 ∙ ap (λ g. g 28) q3.0 ∙ ap (λ g. g 28) q2.0 ∙ ap (λ g. g 28) q1.0 ∙ free omega
+    kp : (i : ℕ) → 19 ≤ i → i ≤ 28 → (FirstFree s7 ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i
+    kp = tenCases {P = λ i. (FirstFree s7 ≤ i → u.regs i ≡ s.regs i) → v.regs i ≡ s.regs i} (λ _. v19) (λ _. v20) (λ _. v21) (λ _. v22) (λ _. v23) (λ _. v24) (λ _. v25) v26 v27 v28
+
+-- ---------------------------------------------------------------- mov sp, x29; ldp x29, x30, [sp], #16; ret
+
+pub record Left (s v w : State) : Type 0 where
+  pub sp : w.sp ≡ s.sp
+  pub fp : w.regs 29 ≡ s.regs 29
+  pub lr : w.regs 30 ≡ s.regs 30
+  pub mem : w.mem ≡ v.mem
+  pub others : (i : ℕ) → eqb i 29 ≡ false → eqb i 30 ≡ false → w.regs i ≡ v.regs i
+
+pub leave : (s v : State) (size q : ℕ) → Entry s size → v.regs 29 ≡ s.sp - 16 → Record s v → v.pc ≡ q
+  → Holds v.code q [ 0x910003bf, 0xa8c17bfd ] → q + 8 < 18446744073709551616 → (w : State) × Run 2 q v w × Left s v w
+unfolding decode
+leave s v size q h hfp rec hp hc hb = (w, run, record { sp = wsp; fp = wfp; lr = wlr; mem = refl; others = oth })
+  where
+    a : State
+    a = exe 0x910003bf v
+    w : State
+    w = exe 0xa8c17bfd a
+    fp : wadd (v.regs 29) 0 ≡ s.sp - 16
+    fp = ap (λ x. wadd x 0) hfp ∙ omega (h.low, h.high)
+    asp : a.sp ≡ s.sp - 16
+    asp = fp
+    al : AlignedAlong [ 0x910003bf, 0xa8c17bfd ] v
+    al = (refl, (aligned-ok a (rw asp (omega (h.aligned, h.low))), tt))
+    run : Run 2 q v w
+    run = runOf [ 0x910003bf, 0xa8c17bfd ] q 2 v hc (st-910003bf, (st-a8c17bfd, tt)) hp al refl hb
+    wsp : w.sp ≡ s.sp
+    wsp = ap (λ x. wadd x (pairOffset 2)) asp ∙ ap (λ x. wadd (s.sp - 16) x) offUp ∙ omega (h.low, h.high)
+    rawFp : w.regs 29 ≡ readMem v (a.sp)
+    rawFp = refl
+    wfp : w.regs 29 ≡ s.regs 29
+    wfp = rawFp ∙ ap (readMem v) asp ∙ rec.fp
+    rawLr : w.regs 30 ≡ readMem v (wadd a.sp 8)
+    rawLr = refl
+    wlr : w.regs 30 ≡ s.regs 30
+    wlr = rawLr ∙ ap (λ x. readMem v (wadd x 8)) asp ∙ ap (readMem v) (omega (h.low, h.high)) ∙ rec.lr
+    oth : (i : ℕ) → eqb i 29 ≡ false → eqb i 30 ≡ false → w.regs i ≡ v.regs i
+    oth i n29 n30 = rw (n29, n30) refl
+
+pub back : (w : State) (p : ℕ) → w.pc ≡ p → w.code p ≡ some 0xd65f03c0
+  → (r : State) × (runN 1 w ≡ some r) × (r.pc ≡ w.regs 30) × (r.sp ≡ w.sp) × (r.regs ≡ w.regs) × (r.mem ≡ w.mem) × (r.code ≡ w.code)
+unfolding decode
+back w p hp hc = (r, rw one refl, refl, refl, refl, refl, refl)
+  where
+    r : State
+    r = record w { pc = w.regs 30 }
+    one : a64.Step.step w ≡ some r
+    one = stepAt w p 0xd65f03c0 hp hc (refl) ∙ refl
+
+-- ---------------------------------------------------------------- the two halves and the theorem
+
+abbrev pub HoldsPrologue : (ℕ → Option ℕ) → ℕ → Saves → ℕ → Type 0
+HoldsPrologue c p k size = Holds c p [ 0xa9bf7bfd, 0x910003fd ] × Holds c (p + 8) (subWords size)
+  × Holds c (p + 8 + 4 * subCount size) (saveWords k)
+
+abbrev pub HoldsEpilogue : (ℕ → Option ℕ) → ℕ → Saves → Type 0
+HoldsEpilogue c q k = Holds c q (restoreWords k) × Holds c (q + 4 * saveCount k) [ 0x910003bf, 0xa8c17bfd ]
+  × (c (q + 4 * saveCount k + 8) ≡ some 0xd65f03c0)
+
+abbrev pub prologueSteps : Saves → ℕ → ℕ
+prologueSteps k size = 2 + subCount size + saveCount k
+
+pub subCount-le : (n : ℕ) → subCount n ≤ 2
+subCount-le n = go (ltb n 4096) (eqb (n % 4096) 0) refl refl
+  where
+    go : (b c : Bool) → ltb n 4096 ≡ b → eqb (n % 4096) 0 ≡ c → subCount n ≤ 2
+    go true c e1 e2 = rw e1 omega
+    go false true e1 e2 = rw (e1, e2) omega
+    go false false e1 e2 = rw (e1, e2) omega
+
+pub saveCount-le : (k : Saves) → saveCount k ≤ 4
+saveCount-le s0 = omega
+saveCount-le s2 = omega
+saveCount-le s4 = omega
+saveCount-le s6 = omega
+saveCount-le s7 = omega
+
+-- What the state is after the prologue: the frame is built and the saved registers are on the stack.
+pub record Opened (k : Saves) (s t : State) (size p : ℕ) : Type 0 where
+  pub sp : t.sp ≡ s.sp - 16 - size
+  pub fp : t.regs 29 ≡ s.sp - 16
+  pub others : (i : ℕ) → eqb i 29 ≡ false → t.regs i ≡ s.regs i
+  pub frame : Frame k s t
+  pub pc : t.pc ≡ p + 4 * prologueSteps k size
+  pub code : t.code ≡ s.code
+
+pub prologue : (k : Saves) (s : State) (size p : ℕ) → Entry s size → s.pc ≡ p → HoldsPrologue s.code p k size
+  → p + 4 * prologueSteps k size < 18446744073709551616
+  → (t : State) × (runN (prologueSteps k size) s ≡ some t) × Opened k s t size p
+prologue k s size p h hp hc hb = (t, steps, record { sp = tsp; fp = tfp; others = toth; frame = st.frame; pc = tpc; code = tcode })
+  where
+    l : (t : State) × Run 2 p s t × Linked s t
+    l = link s size p h hp hc.0 (omega (hb))
+    a : State
+    a = l.0
+    hsub : Holds a.code (p + 8) (subWords size)
+    hsub = rw l.1.code hc.1
+    w : (u : State) × Run (subCount size) (p + 8) a u × Lowered a u size
+    w = lower a size (p + 8) h.small (rw l.2.sp (omega (h.low))) (rw l.2.sp (omega (h.high, h.low))) hsub (l.1.pc ∙ omega)
+      (omega (hb, saveCount-le k))
+    b : State
+    b = w.0
+    before : Before s b size (p + 8 + 4 * subCount size)
+    before = record
+      { fp = ap (λ f. f 29) w.2.regs ∙ l.2.fp
+      ; others = λ i ne. ap (λ f. f i) w.2.regs ∙ l.2.others i ne
+      ; frec = record { fp = readMem-mem b a (s.sp - 16) w.2.mem ∙ l.2.frec.fp; lr = readMem-mem b a (s.sp - 8) w.2.mem ∙ l.2.frec.lr }
+      ; pc = w.1.pc }
+    hsave : Holds b.code (p + 8 + 4 * subCount size) (saveWords k)
+    hsave = rw w.1.code (rw l.1.code hc.2)
+    x : (u : State) × Run (saveCount k) (p + 8 + 4 * subCount size) b u × Stored s b u k
+    x = saves k s b size (p + 8 + 4 * subCount size) h before hsave (omega (hb))
+    t : State
+    t = x.0
+    st : Stored s b t k
+    st = x.2
+    steps : runN (prologueSteps k size) s ≡ some t
+    steps = runSeq (2 + subCount size) (saveCount k) s b t (runSeq 2 (subCount size) s a b l.1.steps w.1.steps) x.1.steps
+    tsp : t.sp ≡ s.sp - 16 - size
+    tsp = st.sp ∙ w.2.sp ∙ ap (λ y. y - size) l.2.sp
+    tfp : t.regs 29 ≡ s.sp - 16
+    tfp = ap (λ f. f 29) st.regs ∙ before.fp
+    toth : (i : ℕ) → eqb i 29 ≡ false → t.regs i ≡ s.regs i
+    toth i ne = ap (λ f. f i) st.regs ∙ before.others i ne
+    tpc : t.pc ≡ p + 4 * prologueSteps k size
+    tpc = x.1.pc ∙ omega
+    tcode : t.code ≡ s.code
+    tcode = x.1.code ∙ w.1.code ∙ l.1.code
+
+-- What the epilogue and `ret` leave as the body left it: the result register, memory and the code.
+pub record Returned (u r : State) : Type 0 where
+  pub result : r.regs 0 ≡ u.regs 0
+  pub mem : r.mem ≡ u.mem
+  pub code : r.code ≡ u.code
+
+-- From any state that still has the frame, x29 and the callee-saved registers that were not saved, the epilogue returns as the convention asks.
+pub epilogue : (k : Saves) (s u : State) (size q : ℕ) → Entry s size → u.regs 29 ≡ s.sp - 16 → Frame k s u
+  → ((i : ℕ) → FirstFree k ≤ i → i ≤ 28 → u.regs i ≡ s.regs i) → u.pc ≡ q → HoldsEpilogue u.code q k
+  → q + 4 * saveCount k + 8 < 18446744073709551616
+  → (r : State) × (runN (saveCount k + 2 + 1) u ≡ some r) × Convention s r × Returned u r
+epilogue k s u size q h hfp fr free hp hc hb = (r, steps, record { returns = ret; stack = stk; kept = kept }, left)
+  where
+    x : (v : State) × Run (saveCount k) q u v × (v.sp ≡ u.sp) × Restored k s u v
+    x = restores k s u size q h hfp fr.saved hp hc.0 (omega (hb))
+    v : State
+    v = x.0
+    rest : Restored k s u v
+    rest = x.3
+    vrec : Record s v
+    vrec = record { fp = readMem-mem v u (s.sp - 16) rest.mem ∙ fr.frec.fp; lr = readMem-mem v u (s.sp - 8) rest.mem ∙ fr.frec.lr }
+    hex : Holds v.code (q + 4 * saveCount k) [ 0x910003bf, 0xa8c17bfd ]
+    hex = rw x.1.code hc.1
+    y : (w : State) × Run 2 (q + 4 * saveCount k) v w × Left s v w
+    y = leave s v size (q + 4 * saveCount k) h (rest.fp ∙ hfp) vrec x.1.pc hex (omega (hb))
+    w : State
+    w = y.0
+    z : (r : State) × (runN 1 w ≡ some r) × (r.pc ≡ w.regs 30) × (r.sp ≡ w.sp) × (r.regs ≡ w.regs) × (r.mem ≡ w.mem) × (r.code ≡ w.code)
+    z = back w (q + 4 * saveCount k + 8) (y.1.pc ∙ omega) (rw y.1.code (rw x.1.code hc.2))
+    r : State
+    r = z.0
+    steps : runN (saveCount k + 2 + 1) u ≡ some r
+    steps = runSeq (saveCount k + 2) 1 u w r (runSeq (saveCount k) 2 u v w x.1.steps y.1.steps) z.1
+    left : Returned u r
+    left = record { result = ap (λ f. f 0) z.4 ∙ y.2.others 0 refl refl ∙ rest.result; mem = z.5 ∙ y.2.mem ∙ rest.mem; code = z.6 ∙ y.1.code ∙ x.1.code }
+    ret : r.pc ≡ s.regs 30
+    ret = z.2 ∙ y.2.lr
+    stk : r.sp ≡ s.sp
+    stk = z.3 ∙ y.2.sp
+    kept : (i : ℕ) → 19 ≤ i → i ≤ 29 → r.regs i ≡ s.regs i
+    kept i lo hi = split (eqb i 29) refl
+      where
+        split : (b : Bool) → eqb i 29 ≡ b → r.regs i ≡ s.regs i
+        split true e = ap (λ f. f i) z.4 ∙ ap w.regs i29 ∙ y.2.fp ∙ ap s.regs (sym i29)
+          where
+            i29 : i ≡ 29
+            i29 = (eqb-eq-true_iff _ _).0 e
+        split false e = ap (λ f. f i) z.4 ∙ y.2.others i e n30 ∙ rest.kept i lo below (λ hfree. free i hfree below)
+          where
+            below : i ≤ 28
+            below = omega (hi, (eqb-eq-false_iff _ _).0 e)
+            n30 : eqb i 30 ≡ false
+            n30 = (eqb-eq-false_iff _ _).1 (λ same. omega (hi, same))
+
+-- THE BODY's side: from the state after the prologue it reaches the epilogue at `q` and has left alone what the epilogue reads.
+pub record Body (k : Saves) (s t : State) (q : ℕ) : Type 0 where
+  pub steps : ℕ
+  pub last : State
+  pub run : runN steps t ≡ some last
+  pub pc : last.pc ≡ q
+  pub code : last.code ≡ s.code
+  pub fp : last.regs 29 ≡ s.sp - 16
+  pub frame : Frame k s last
+  pub free : (i : ℕ) → FirstFree k ≤ i → i ≤ 28 → last.regs i ≡ s.regs i
+
+-- EVERY function of this shape keeps the calling convention, whatever its body does, as long as the body does what `Body` asks. What the
+-- body knows about itself (`P`: its step count and result, as a rule) holds of the returning state too, since `Returned` carries x0, memory and code over.
+pub framedWith : (k : Saves) (s : State) (size p q : ℕ) → Entry s size → s.pc ≡ p → HoldsPrologue s.code p k size → HoldsEpilogue s.code q k
+  → p + 4 * prologueSteps k size < 18446744073709551616 → q + 4 * saveCount k + 8 < 18446744073709551616
+  → (P : (t : State) → Body k s t q → Type 0) → ((t : State) → Opened k s t size p → (b : Body k s t q) × P t b)
+  → (t : State) × (b : Body k s t q) × P t b × (r : State) × (runN (prologueSteps k size + b.steps + (saveCount k + 2 + 1)) s ≡ some r)
+    × Convention s r × Returned b.last r
+framedWith k s size p q h hp hpro hepi hbp hbq P body = (t, b, (body t o.2).1, e.0, steps, e.2, e.3)
+  where
+    o : (t : State) × (runN (prologueSteps k size) s ≡ some t) × Opened k s t size p
+    o = prologue k s size p h hp hpro hbp
+    t : State
+    t = o.0
+    b : Body k s t q
+    b = (body t o.2).0
+    u : State
+    u = b.last
+    he : HoldsEpilogue u.code q k
+    he = rw b.code hepi
+    e : (r : State) × (runN (saveCount k + 2 + 1) u ≡ some r) × Convention s r × Returned u r
+    e = epilogue k s u size q h b.fp b.frame b.free b.pc he hbq
+    steps : runN (prologueSteps k size + b.steps + (saveCount k + 2 + 1)) s ≡ some e.0
+    steps = runSeq (prologueSteps k size + b.steps) (saveCount k + 2 + 1) s u e.0
+      (runSeq (prologueSteps k size) b.steps s t u o.1 b.run) e.1
+
+pub framed : (k : Saves) (s : State) (size p q : ℕ) → Entry s size → s.pc ≡ p → HoldsPrologue s.code p k size → HoldsEpilogue s.code q k
+  → p + 4 * prologueSteps k size < 18446744073709551616 → q + 4 * saveCount k + 8 < 18446744073709551616
+  → ((t : State) → Opened k s t size p → Body k s t q)
+  → (n : ℕ) × (r : State) × (runN n s ≡ some r) × Convention s r
+framed k s size p q h hp hpro hepi hbp hbq body = (_, x.3, x.4, x.5)
+  where
+    x : (t : State) × (b : Body k s t q) × (q ≡ q) × (r : State) × (runN (prologueSteps k size + b.steps + (saveCount k + 2 + 1)) s ≡ some r)
+      × Convention s r × Returned b.last r
+    x = framedWith k s size p q h hp hpro hepi hbp hbq (λ _ _. q ≡ q) (λ t o. (body t o, refl))
+
+-- THE PREMISES CAN BE MET: with the epilogue right behind the prologue (an empty body) every shape and every size runs and returns.
+pub emptyFrame : (k : Saves) (s : State) (size p : ℕ) → Entry s size → s.pc ≡ p → HoldsPrologue s.code p k size
+  → HoldsEpilogue s.code (p + 4 * prologueSteps k size) k → p + 4 * prologueSteps k size + 4 * saveCount k + 8 < 18446744073709551616
+  → (n : ℕ) × (r : State) × (runN n s ≡ some r) × Convention s r
+emptyFrame k s size p h hp hpro hepi hb = framed k s size p (p + 4 * prologueSteps k size) h hp hpro hepi (omega (hb)) hb empty
+  where
+    empty : (t : State) → Opened k s t size p → Body k s t (p + 4 * prologueSteps k size)
+    empty t o = record
+      { steps = 0; last = t; run = refl; pc = o.pc; code = o.code; fp = o.fp; frame = o.frame
+      ; free = λ i lo hi. o.others i ((eqb-eq-false_iff _ _).1 (λ same. omega (hi, same))) }

@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! A type with its own `nth_back`, used as a `dyn DoubleEndedIterator`. The `dyn` has only `next_back`, so the

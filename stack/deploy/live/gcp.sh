@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 #
 # What the live checks on Google Cloud share. Each gcp-*.sh sources this, makes things whose names start with

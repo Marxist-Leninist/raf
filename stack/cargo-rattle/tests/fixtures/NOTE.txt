@@ -8,7 +8,7 @@ Where these files come from (copied, not edited, 2026-12-20):
   index/packages/as/ascii.json
       .github/scripts/crate_index_vectors/valid/packages/as/ascii.json.
   index_build.json
-      .github/scripts/crate_index_vectors/build.json: the cases of the record builder.
+      an older copy of .github/scripts/crate_index_vectors/build.json, without the newer cases.
       The test runs every one of them through `cargo rattle`'s own builder.
 
 The index repository has no package file yet; these are the RFC's examples.

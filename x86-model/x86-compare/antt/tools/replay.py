@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Replays the recorded processor runs in ../sample.tsv on the AnTT copy of the x86-64 model, and shows that the replay can fail.
 

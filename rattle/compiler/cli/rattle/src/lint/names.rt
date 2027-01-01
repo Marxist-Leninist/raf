@@ -1,0 +1,420 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Finds names in another case than Rust's style gives them, by the rules of rustc's three lints about it.
+//! An `impl` of a trait doesn't choose its members' names, and nor does an `extern` block, so only the trait's are
+//! looked at.
+//!
+//! A name in a pattern may be a constant's or a variant's. One with a capital counts as a new variable only if
+//! surely nothing else has it.
+
+use super::crate_items::{CrateItems, Found, Want};
+use super::expected::may_write_anything;
+use super::levels::Lint;
+use super::page::{Entry, Page, Place, end_of, entries_in, start_of};
+use super::tokens::{Tokens, bare};
+use super::{Finding, has_pattern_at};
+use base::{ItemId, Span};
+use std::collections::HashSet;
+use syntax::{
+    AnyNode, ExprKind, FieldKind, Fields, Form, Function, Generic, GenericKind, Ident, Item, ItemKind,
+    List, Literal, Parameter, PatternKind, Scratch, TokenKind,
+};
+
+/// Where names are looked up.
+#[derive(Drop)]
+pub struct Names<'a, 'p> {
+    page: &'p Page<'a>,
+    items: &'p CrateItems<'a>,
+    module: ItemId,
+    /// Those that the function around has for itself, wherever in it they mean something.
+    local: HashSet<&'a str>,
+    /// Whether a `*` import or a macro in it may bring in more.
+    has_more: bool,
+}
+
+impl<'a, 'p> Names<'a, 'p> {
+    /// `tokens` has those of the function around, if there is one.
+    #[never_panics]
+    pub fn new(
+        page: &'p Page<'a>,
+        items: &'p CrateItems<'a>,
+        module: ItemId,
+        tokens: Option<&Tokens<'a>>,
+    ) -> Self {
+        let (mut local, mut has_more) = (HashSet::new(), false);
+        if let Some(tokens) = tokens {
+            local = tokens.local_names(Vec::new());
+            let mut is_import = false;
+            for index in 0..tokens.len() {
+                match tokens.text(index) {
+                    // `use<..>` is a bound.
+                    "use" => is_import = tokens.text(index.saturating_add(1)) != "<",
+                    ";" => is_import = false,
+                    "*" if is_import => has_more = true,
+                    _ => {}
+                }
+                has_more |= matches!(tokens.before(index, 1), "{" | "}" | ";" | "]" | "::")
+                    && may_write_anything(items, tokens, index);
+            }
+        }
+        Names { page, items, module, local, has_more }
+    }
+
+    /// Looks at all that an item names, except in a function's body. `start` is where the text starts that it was
+    /// parsed from.
+    #[never_panics]
+    pub fn add_of_item(&self, start: usize, item: Item<'_>, place: Place, findings: &mut Vec<Finding>) {
+        if place == Place::Extern {
+            return;
+        }
+        if let Some((lint, sort, name)) = own_name(item, place) {
+            self.check(lint, sort, start, name.span(), findings);
+        }
+        match item.kind() {
+            ItemKind::Function(it) => {
+                self.add_of_parameters(start, it.parameters(), findings);
+                self.add_of_generics(start, it.generics(), findings);
+            }
+            ItemKind::Struct(it) => {
+                self.add_of_fields(start, it.fields(), findings);
+                self.add_of_generics(start, it.generics(), findings);
+            }
+            ItemKind::Enum(it) => {
+                for index in 0..it.variants().len() {
+                    if let Some(variant) = it.variants().get(index) {
+                        let name = variant.name().span();
+                        self.check(Lint::NonCamelCaseTypes, "variant", start, name, findings);
+                        self.add_of_fields(start, variant.fields(), findings);
+                    }
+                }
+                self.add_of_generics(start, it.generics(), findings);
+            }
+            ItemKind::Trait(it) => self.add_of_generics(start, it.generics(), findings),
+            ItemKind::Impl(it) => self.add_of_generics(start, it.generics(), findings),
+            ItemKind::TypeAlias { generics, .. } => self.add_of_generics(start, generics, findings),
+            _ => {}
+        }
+    }
+
+    #[never_panics]
+    fn add_of_generics(&self, start: usize, generics: List<'_, Generic<'_>>, findings: &mut Vec<Finding>) {
+        for index in 0..generics.len() {
+            let Some(it) = generics.get(index) else {
+                continue;
+            };
+            let (lint, sort) = match it.kind() {
+                GenericKind::Lifetime { .. } => (Lint::NonSnakeCase, "lifetime"),
+                GenericKind::Type { .. } => (Lint::NonCamelCaseTypes, "type parameter"),
+                GenericKind::Const { .. } => (Lint::NonUpperCaseGlobals, "const parameter"),
+                GenericKind::Level => continue,
+            };
+            self.check(lint, sort, start, it.name().span(), findings);
+        }
+    }
+
+    #[never_panics]
+    fn add_of_fields(&self, start: usize, fields: Fields<'_>, findings: &mut Vec<Finding>) {
+        let Fields::Named(fields) = fields else {
+            return;
+        };
+        for index in 0..fields.len() {
+            if let Some(field) = fields.get(index)
+                && let FieldKind::Real { name: Some(name), .. } = field.kind()
+            {
+                self.check(Lint::NonSnakeCase, "structure field", start, name.span(), findings);
+            }
+        }
+    }
+
+    #[never_panics]
+    fn add_of_parameters(
+        &self,
+        start: usize,
+        parameters: List<'_, Parameter<'_>>,
+        findings: &mut Vec<Finding>,
+    ) {
+        let mut pending = Vec::new();
+        for index in 0..parameters.len() {
+            if let Some(Parameter::Pattern { pattern, .. }) = parameters.get(index) {
+                pending.push(pattern);
+            }
+        }
+        while let Some(pattern) = pending.pop() {
+            match pattern.kind() {
+                PatternKind::Path(path) => {
+                    if let Some(name) = path.as_ident() {
+                        self.check_bound(start, name.span(), findings);
+                    }
+                }
+                PatternKind::Binding { name, .. } => self.check_bound(start, name.span(), findings),
+                PatternKind::At { binding, pattern } => pending.extend([binding, pattern]),
+                PatternKind::Reference { target, .. } => pending.push(target),
+                PatternKind::Tuple(all)
+                | PatternKind::Slice(all)
+                | PatternKind::Or(all)
+                | PatternKind::Variant { fields: all, .. } => {
+                    for index in 0..all.len() {
+                        pending.extend(all.get(index));
+                    }
+                }
+                PatternKind::Struct { fields, .. } => {
+                    for index in 0..fields.len() {
+                        let Some(field) = fields.get(index) else {
+                            continue;
+                        };
+                        match field.pattern().kind() {
+                            // `S { x }` only repeats the field's name.
+                            PatternKind::Binding { name, .. }
+                                if name.span().start() == field.name().span().start() => {}
+                            _ => pending.push(field.pattern()),
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Looks at what a function's body names, in its inner items too. `start` is where the body is in the file.
+    #[never_panics]
+    pub fn add_of_body(
+        &self,
+        start: usize,
+        root: AnyNode<'_>,
+        scratch: &mut Scratch,
+        findings: &mut Vec<Finding>,
+    ) {
+        let mut pending = self.add_of_patterns(start, root, findings);
+        while let Some((start, end)) = pending.pop() {
+            let Some(text) = self.page.module.source().as_str().get(start..end) else {
+                continue;
+            };
+            let file = syntax::parse_file(text);
+            for Entry { item, place, .. } in entries_in(file.items(), self.module, &mut Vec::new()) {
+                self.add_of_item(start, item, place, findings);
+                if let ItemKind::Function(it) = item.kind()
+                    && !item.is_asm()
+                    && let Some(text) = it.body()
+                    && let Ok(body) = syntax::parse_body_text(text, scratch)
+                {
+                    let start = start.saturating_add(start_of(text.span()));
+                    pending.extend(self.add_of_patterns(start, body.root(), findings));
+                }
+            }
+        }
+    }
+
+    /// Looks at each pattern there, and gives where the inner items start and end.
+    #[never_panics]
+    fn add_of_patterns(
+        &self,
+        start: usize,
+        root: AnyNode<'_>,
+        findings: &mut Vec<Finding>,
+    ) -> Vec<(usize, usize)> {
+        let (mut inner, mut pending) = (Vec::new(), vec![(root, false)]);
+        while let Some((node, is_pattern)) = pending.pop() {
+            let (form, children) = (node.form(), node.children());
+            if form == Form::ItemStatement {
+                let span = node.span();
+                inner.push((start.saturating_add(start_of(span)), start.saturating_add(end_of(span))));
+                continue;
+            }
+            if is_pattern && form == Form::Token && node.token() == TokenKind::Identifier {
+                self.check_bound(start, node.span(), findings);
+            }
+            for index in 0..children.len() {
+                let Some(child) = children.get(index) else {
+                    continue;
+                };
+                if form == Form::StructPattern && index == 1 {
+                    // `S { x }` only repeats the field's name.
+                    for index in 0..child.children().len() {
+                        if let Some(field) = child.children().get(index)
+                            && field.form() == Form::FieldPattern
+                        {
+                            pending.push((field, true));
+                        }
+                    }
+                    continue;
+                }
+                pending.push((child, (is_pattern && form == Form::List) || has_pattern_at(form, index)));
+            }
+        }
+        inner
+    }
+
+    /// The name is all there is to its pattern.
+    #[never_panics]
+    fn check_bound(&self, start: usize, span: Span, findings: &mut Vec<Finding>) {
+        let name = self.word_at(start, span);
+        if !is_snake_case(name) && self.is_new(name) {
+            self.check(Lint::NonSnakeCase, "variable", start, span, findings);
+        } else if !is_upper_case(name) && self.is_constant(name) {
+            self.check(Lint::NonUpperCaseGlobals, "constant in pattern", start, span, findings);
+        }
+    }
+
+    /// Whether surely nothing that a pattern could mean has the name.
+    #[never_panics]
+    fn is_new(&self, name: &'a str) -> bool {
+        // The prelude has just one such name.
+        name != "None"
+            && !self.has_more
+            && !self.items.has_unseen
+            && !self.local.contains(&name)
+            && !self.items.may_have(self.module, name)
+    }
+
+    /// Most names are no constant's, so the crate's names are asked first.
+    #[never_panics]
+    fn is_constant(&self, name: &'a str) -> bool {
+        if !self.items.names.contains(&name) || self.has_more || self.local.contains(&name) {
+            return false;
+        }
+        match self.items.find(self.module, &[name], Want::Any) {
+            Found::Here(id) => {
+                let all = self.items.all_at(id);
+                !all.is_empty() && all.iter().all(|it| it.sort() == "constant")
+            }
+            _ => false,
+        }
+    }
+
+    #[never_panics]
+    fn word_at(&self, start: usize, span: Span) -> &'a str {
+        let first = start.saturating_add(start_of(span));
+        bare(self.page.text.get(first..first.saturating_add(span.len() as usize)).unwrap_or(""))
+    }
+
+    /// Adds a finding if the name there has not the case that the lint asks for.
+    #[never_panics]
+    fn check(&self, lint: Lint, sort: &str, start: usize, span: Span, findings: &mut Vec<Finding>) {
+        let name = self.word_at(start, span);
+        let (is_right, case) = match lint {
+            Lint::NonCamelCaseTypes => (is_camel_case(name), "an upper camel case"),
+            Lint::NonUpperCaseGlobals => (is_upper_case(name), "an upper case"),
+            _ => (is_snake_case(name), "a snake case"),
+        };
+        if !is_right {
+            let first = u32::try_from(start).unwrap_or(u32::MAX).saturating_add(span.start());
+            findings.push(Finding {
+                lint,
+                span: Span::new(first, span.len()),
+                message: format!("{sort} `{name}` should have {case} name"),
+            });
+        }
+    }
+}
+
+/// The name that an item gives itself, unless it is of another's choosing, with its lint and what a message calls it.
+#[never_panics]
+fn own_name<'a>(item: Item<'a>, place: Place) -> Option<(Lint, &'static str, Ident<'a>)> {
+    if place == Place::TraitImpl {
+        return None;
+    }
+    let is_member = place != Place::Module;
+    let (lint, sort, name) = match item.kind() {
+        ItemKind::Function(it) => {
+            if place != Place::Trait && is_foreign(it) && is_exported(item) {
+                return None;
+            }
+            let sort = match place {
+                Place::Impl => "method",
+                Place::Trait => "trait method",
+                _ => "function",
+            };
+            (Lint::NonSnakeCase, sort, it.name())
+        }
+        ItemKind::Module { name, .. } => (Lint::NonSnakeCase, "module", name),
+        // C decides on the name of a type that is laid out as its own.
+        ItemKind::Struct(_) | ItemKind::Enum(_) if has_word(item, "repr", "C") => return None,
+        ItemKind::Struct(it) => (Lint::NonCamelCaseTypes, "type", it.name()),
+        ItemKind::Enum(it) => (Lint::NonCamelCaseTypes, "type", it.name()),
+        ItemKind::Trait(it) => (Lint::NonCamelCaseTypes, "trait", it.name()),
+        ItemKind::TypeAlias { name, .. } => {
+            let sort = if is_member { "associated type" } else { "type" };
+            (Lint::NonCamelCaseTypes, sort, name)
+        }
+        ItemKind::Const { name, .. } => {
+            let sort = if is_member { "associated constant" } else { "constant" };
+            (Lint::NonUpperCaseGlobals, sort, name)
+        }
+        ItemKind::Static { name, .. } if !is_exported(item) => {
+            (Lint::NonUpperCaseGlobals, "static variable", name)
+        }
+        _ => return None,
+    };
+    Some((lint, sort, name))
+}
+
+/// Every name has only ASCII here. It may be a lifetime's.
+#[never_panics]
+pub fn is_snake_case(name: &str) -> bool {
+    let name = name.trim_start_matches('\'').trim_matches('_');
+    !name.contains("__") && !name.as_bytes().iter().any(|it| it.is_ascii_uppercase())
+}
+
+#[never_panics]
+pub fn is_upper_case(name: &str) -> bool {
+    !name.as_bytes().iter().any(|it| it.is_ascii_lowercase())
+}
+
+/// A `_` may be at either end, or between two digits as in `X86_64`.
+#[never_panics]
+fn is_camel_case(name: &str) -> bool {
+    let (name, mut last) = (name.trim_matches('_').as_bytes(), b' ');
+    if name.first().is_some_and(|it| it.is_ascii_lowercase()) {
+        return false;
+    }
+    for &byte in name {
+        if (last == b'_' && !byte.is_ascii_digit()) || (byte == b'_' && !last.is_ascii_digit()) {
+            return false;
+        }
+        last = byte;
+    }
+    true
+}
+
+/// Whether the function has another ABI than Rust's.
+#[never_panics]
+fn is_foreign(function: Function<'_>) -> bool {
+    function.abi().is_some_and(
+        |it| !matches!(it.value(), Ok(Literal::String("Rust") | Literal::RawString("Rust"))),
+    )
+}
+
+/// Whether it is `#[no_mangle]`, so that other languages know its name.
+#[never_panics]
+fn is_exported(item: Item<'_>) -> bool {
+    let attributes = item.attributes();
+    for index in 0..attributes.len() {
+        if attributes.get(index).is_some_and(|it| it.name().as_str() == "no_mangle") {
+            return true;
+        }
+    }
+    has_word(item, "unsafe", "no_mangle")
+}
+
+/// Whether an attribute of the item is `#[name(.., word, ..)]`.
+#[never_panics]
+fn has_word(item: Item<'_>, name: &str, word: &str) -> bool {
+    let attributes = item.attributes();
+    for index in 0..attributes.len() {
+        let Some(attribute) = attributes.get(index) else {
+            continue;
+        };
+        let arguments = attribute.arguments();
+        for index in 0..arguments.len() {
+            if attribute.name().as_str() == name
+                && let Some(argument) = arguments.get(index)
+                && let ExprKind::Path(path) = argument.kind()
+                && path.as_ident().is_some_and(|it| it.as_str() == word)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}

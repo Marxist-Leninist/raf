@@ -72,6 +72,7 @@ class Plan:
         self.packages = {w: set() for w in wss}
         self.rattle_packages = set()
         self.left_out = []
+        self.builds_compiler = False     # set by the caller that knows what a compiler is built from
 
     def widen(self, reason, which=None):
         for w in which or self.workspaces:
@@ -79,6 +80,11 @@ class Plan:
 
     def selects_anything(self):
         return bool(self.full or any(self.packages.values()) or self.rattle_packages)
+
+
+# Tests that a change of the compiler runs although no edge of the build graph leads from compiler/ to them: they are
+# built by the compiler as the prebuilt file build/rattle. This one says what the default tactic closes.
+FOR_THE_COMPILER = ("tests/programs/closes",)
 
 
 def make_plan(changed, tree_paths, has_build, full_reason=None):
@@ -117,6 +123,8 @@ def make_plan(changed, tree_paths, has_build, full_reason=None):
             elif ws == RATTLE:
                 plan.rattle_packages.add(pkg)
                 plan.packages[RATTLE].add(pkg)
+                if pkg == "compiler" or pkg.startswith("compiler/"):
+                    plan.packages[RATTLE].update(p for p in FOR_THE_COMPILER if has_build(f"{RATTLE}/{p}"))
             else:
                 plan.packages[ws].add(pkg)
     return plan
@@ -132,6 +140,11 @@ def label_set(ws, pkgs, via_rattle=False):
     prefix = "@rattle//" if via_rattle else "//"
     return [f"{prefix}{p}:*" for p in sorted(pkgs)]
 
+
+# The tests of a program with `loopback`. They are `manual`, so no pattern of a run takes them: CI
+# names those that a change reaches (tools/ci/bazel_select.py). A test of a program builds it, and
+# so proves it.
+LOOPBACK_TESTS = 'attr("tags", "\\bneeds_loopback\\b", //...)'
 
 # A crate that building proves. `bazel test //...` builds one even if no test names it; a selection of tests alone does not, so a
 # crate that no test depends on, or only tests with something unproved below them, was proved by no run. Those are named themselves.
@@ -165,6 +178,12 @@ UNTESTED_CRATES = without_left_out(('let built = attr("proves_on_build", "1", at
                                     '$built except %s except deps(%s)' % (_MANUAL, _PROVING)), LEFT_OUT)
 
 
+# The tests under these folders of rattle/tests run the compiler as a file (//bazel:rattle) and not as a target built from
+# rattle/compiler, so no reverse dependency leads from its sources to them, and CI puts the change's own compiler in that file.
+# So a change that builds its own compiler selects them. Not all of //tests: that was about ten more shards (docs/ci.md).
+COMPILER_TESTS = "tests(set(//tests/errors/... //tests/language/...))"
+
+
 # Everything a workspace can prove. rattle/: the tests above and every crate that none of them proves. A stack workspace: every rule;
 # the proofs run when a rattle_library is built.
 ALL_RATTLE = '%s union (%s)' % (_TESTS, UNTESTED_CRATES)
@@ -189,12 +208,14 @@ def selection_queries(plan, ws):
     (a manual test that is not in //compiler:proved is not run)."""
     everything = ALL_RATTLE if ws == RATTLE else ALL_STACK
     reach = affected_rules(plan, ws)
-    if reach is None:
-        return None, everything
-    if ws in plan.full:
+    if reach is not None and ws in plan.full:
         return everything, everything
+    also = COMPILER_TESTS if ws == RATTLE and plan.builds_compiler else None
+    if reach is None:
+        return also, everything
     # rattle/: the tests (of a suite too) and whatever else is reached, of which `everything` keeps the untested crates
-    return (f"tests({reach}) union ({reach})" if ws == RATTLE else f"kind('rule', {reach})"), everything
+    query = f"tests({reach}) union ({reach})" if ws == RATTLE else f"kind('rule', {reach})"
+    return (f"{query} union {also}" if also else query), everything
 
 
 def crates_query(ws):

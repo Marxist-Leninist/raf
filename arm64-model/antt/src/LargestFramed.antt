@@ -1,0 +1,146 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- THE SAME `largest` as LargestFixedTheorem.antt, proved the other way: the stack check, the prologue and the epilogue come from
+-- `framedEntry` (StackCheck.antt, Frame.antt), and what is shown for this function alone is its body, the words between the two
+-- (LargestFixedBodySym.antt). The statement: from the first word of the function the model returns to the address in x30 after 18 steps with
+-- the larger of x0 and x1 in x0, sp as before and x19 to x29 as before. Unlike `largestFixedMax` it says nothing about memory.
+--
+-- NOT SAID: as in LargestFixedTheorem.antt. The premises are `framedEntry`'s: SP a multiple of 16 and below 2^63, the stack limit in x28 at
+-- least 192 bytes below it, and every register a 64-bit word (`largestFixedMax` asks that only of the registers it reads).
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌%◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+from a64.State use State
+from a64.Convention use Convention
+from a64.Proof use runN
+from a64.Replay use nth
+from a64.MemLemmas use readMem-mem
+from a64.LargestTheorem use cmpCases, maxN, maxN-ge, maxN-lt
+from a64.LargestFixedCode use largestFixedCodeWords
+from a64.LargestFixedBodySym use bodyMax0Hyp, bodyMax0S7, bodyMax0Run, bodyMax0R0, bodyMax0MemSame,
+      bodyMax0Kept,
+  bodyMax1Hyp, bodyMax1S7, bodyMax1Run, bodyMax1R0, bodyMax1MemSame, bodyMax1Kept
+from a64.Frame use s2, Opened, Body, Returned, Frame, HoldsPrologue, HoldsEpilogue
+from a64.StackCheck use Checked, framedEntry, entryAt, x9Count, HoldsCheck
+
+pub record Start (b : ℕ) (s : State) : Type 0 where
+  pub atFn : s.pc ≡ b
+  pub fits : b + 84 < 18446744073709551616
+  pub mapped : (i : ℕ) → i < 21 → s.code (b + 4 * i) ≡ some (nth largestFixedCodeWords i)
+  pub words : (i : ℕ) → s.regs i < 18446744073709551616
+  pub user : s.sp < 9223372036854775808
+  pub room : s.regs 28 + 192 ≤ s.sp
+  pub align : s.sp % 16 ≡ 0
+
+-- The check is one word here, so the prologue starts at the fifth.
+pub entry : (b : ℕ) → entryAt b 176 ≡ b + 16
+entry b = ap (λ n. b + 4 * n + 12) count ∙ omega
+  where
+    count : x9Count 192 ≡ 1
+    count = refl
+
+pub body : (b : ℕ) (s : State) → Start b s → (c t : State) → Checked s c 192 (entryAt b 176)
+      → Opened s2 c t 176 (entryAt b 176)
+  → (x : Body s2 c t (b + 68)) × (x.steps ≡ 7) × (x.last.regs 0 ≡ maxN (c.regs 0) (c.regs 1))
+body b s st c t ck o = go (cmpCases (t.regs 0) (t.regs 1))
+  where
+    code : t.code ≡ s.code
+    code = o.code ∙ ck.code
+    mapped : (i : ℕ) → i < 21 → t.code (b + 4 * i) ≡ some (nth largestFixedCodeWords i)
+    mapped i h = ap (λ f. f (b + 4 * i)) code ∙ st.mapped i h
+    pc : t.pc ≡ b + 32
+    pc = o.pc ∙ ap (λ a. a + 16) (entry b) ∙ omega
+    sp : t.sp ≡ s.sp - 192
+    sp = o.sp ∙ ap (λ y. y - 16 - 176) ck.sp ∙ omega st.room
+    arg : (i : ℕ) → i ≢ 9 → i ≢ 29 → t.regs i ≡ c.regs i
+    arg i _ ne = o.others i ((native.Bool.eqb-eq-false_iff _ _).1 ne)
+    low : (i : ℕ) → i ≢ 9 → i ≢ 29 → t.regs i < 18446744073709551616
+    low i n9 n29 = omega (arg i n9 n29, ck.others i n9, st.words i)
+    -- the frame record and the two save slots are as the prologue left them, since the body stores nothing
+    kept : (u : State) → u.mem ≡ t.mem → Frame s2 c u
+    kept u m = record
+      { frec = record { fp = readMem-mem u t (c.sp - 16) m ∙ o.frame.frec.fp
+            ; lr = readMem-mem u t (c.sp - 8) m ∙ o.frame.frec.lr }
+      ; saved = (record { holds = readMem-mem u t (c.sp - 40) m ∙ (o.frame.saved).0.holds },
+                 record { holds = readMem-mem u t (c.sp - 32) m ∙ (o.frame.saved).1.holds }) }
+    go : ((t.regs 1) ≤ (t.regs 0)) ⊎ ((t.regs 0) < (t.regs 1)) → (x : Body s2 c t (b + 68))
+          × (x.steps ≡ 7) × (x.last.regs 0 ≡ maxN (c.regs 0) (c.regs 1))
+    go (inl le) = (record { steps = 7; last = bodyMax0S7 t; run = run.0; pc = run.1; code = run.2
+          ∙ o.code; fp = fp; frame = kept (bodyMax0S7 t) (bodyMax0MemSame t)
+        ; free = free }, refl, result)
+      where
+        h : bodyMax0Hyp t
+        h = record { hsp = omega (sp, st.user); hlow = omega; halign = omega (sp, st.align, st.room)
+          ; w0 = low 0 omega omega; w1 = low 1 omega omega; c4 = le }
+        run : (runN 7 t ≡ some (bodyMax0S7 t)) × ((bodyMax0S7 t).pc ≡ b + 68)
+              × ((bodyMax0S7 t).code ≡ t.code)
+        run = bodyMax0Run b t pc mapped st.fits h
+        fp : (bodyMax0S7 t).regs 29 ≡ c.sp - 16
+        fp = bodyMax0Kept t h 29 omega omega omega ∙ o.fp
+        free : (i : ℕ) → 21 ≤ i → i ≤ 28 → (bodyMax0S7 t).regs i ≡ c.regs i
+        free i l u = bodyMax0Kept t h i omega omega omega ∙ arg i omega omega
+        result : (bodyMax0S7 t).regs 0 ≡ maxN (c.regs 0) (c.regs 1)
+        result = bodyMax0R0 t h ∙ arg 0 omega omega ∙ sym (maxN-ge (c.regs 0) (c.regs 1) (omega (le,
+              arg 0 omega omega, arg 1 omega omega)))
+    go (inr lt) = (record { steps = 7; last = bodyMax1S7 t; run = run.0; pc = run.1; code = run.2
+          ∙ o.code; fp = fp; frame = kept (bodyMax1S7 t) (bodyMax1MemSame t)
+        ; free = free }, refl, result)
+      where
+        h : bodyMax1Hyp t
+        h = record { hsp = omega (sp, st.user); hlow = omega; halign = omega (sp, st.align, st.room)
+          ; w0 = low 0 omega omega; w1 = low 1 omega omega; c4 = lt }
+        run : (runN 7 t ≡ some (bodyMax1S7 t)) × ((bodyMax1S7 t).pc ≡ b + 68)
+              × ((bodyMax1S7 t).code ≡ t.code)
+        run = bodyMax1Run b t pc mapped st.fits h
+        fp : (bodyMax1S7 t).regs 29 ≡ c.sp - 16
+        fp = bodyMax1Kept t h 29 omega omega omega omega ∙ o.fp
+        free : (i : ℕ) → 21 ≤ i → i ≤ 28 → (bodyMax1S7 t).regs i ≡ c.regs i
+        free i l u = bodyMax1Kept t h i omega omega omega omega ∙ arg i omega omega
+        result : (bodyMax1S7 t).regs 0 ≡ maxN (c.regs 0) (c.regs 1)
+        result = bodyMax1R0 t h ∙ arg 1 omega omega ∙ sym (maxN-lt (c.regs 0) (c.regs 1) (omega (lt,
+              arg 0 omega omega, arg 1 omega omega)))
+
+pub largestFramed : (b : ℕ) (s : State) → Start b s
+  → (r : State) × (runN 18 s ≡ some r) × Convention s r × (r.regs 0 ≡ maxN (s.regs 0) (s.regs 1))
+largestFramed b s st = (r, ap (λ k. runN k s) (sym steps) ∙ x.6, x.7, result)
+  where
+    -- where the words are, as `framedEntry` asks for them: by address
+    word : (a i w : ℕ) → a ≡ b + 4 * i → i < 21 → nth largestFixedCodeWords i ≡ w
+          → s.code a ≡ some w
+    word a i w ea lt ew = ap s.code ea ∙ st.mapped i lt ∙ ap some ew
+    check : HoldsCheck s.code b 192
+    check = ((word b 0 0xd10303e9 omega omega refl, tt),
+          word (b + 4 * 1) 1 0xeb1c013f omega omega refl,
+          word (b + 4 * 1 + 4) 2 0x5400004a omega omega refl)
+    at : (k : ℕ) → entryAt b 176 + k ≡ b + 16 + k
+    at k = ap (λ a. a + k) (entry b)
+    pro : HoldsPrologue s.code (entryAt b 176) s2 176
+    pro = ((word (entryAt b 176) 4 0xa9bf7bfd (entry b ∙ omega) omega refl,
+             (word (entryAt b 176 + 4) 5 0x910003fd (at 4 ∙ omega) omega refl, tt)),
+           (word (entryAt b 176 + 8) 6 0xd102c3ff (at 8 ∙ omega) omega refl, tt),
+           (word (entryAt b 176 + 8 + 4 * 1) 7 0xa93ed3b3 (ap (λ a. a + 8 + 4 * 1) (entry b)
+                 ∙ omega) omega refl, tt))
+    epi : HoldsEpilogue s.code (b + 68) s2
+    epi = ((word (b + 68) 17 0xa97ed3b3 omega omega refl, tt),
+           (word (b + 68 + 4 * 1) 18 0x910003bf omega omega refl,
+                 (word (b + 68 + 4 * 1 + 4) 19 0xa8c17bfd omega omega refl, tt)),
+           word (b + 68 + 4 * 1 + 8) 20 0xd65f03c0 omega omega refl)
+    x : (c t : State) × Checked s c 192 (entryAt b 176) × (y : Body s2 c t (b + 68))
+          × ((y.steps ≡ 7) × (y.last.regs 0 ≡ maxN (c.regs 0) (c.regs 1)))
+      × (r : State) × (runN (3 + (4 + y.steps + 4)) s ≡ some r) × Convention s r × Returned y.last r
+    x = framedEntry s2 s 176 b
+          (b + 68) st.align st.user st.room omega omega omega st.words st.atFn check pro epi
+      (omega (entry b, st.fits)) (omega st.fits) (λ c t y. (y.steps ≡ 7)
+            × (y.last.regs 0 ≡ maxN (c.regs 0) (c.regs 1)))
+      (λ c t ck o. ((body b s st c t ck o).0, ((body b s st c t ck o).1, (body b s st c t ck o).2)))
+    r : State
+    r = x.5
+    ck : Checked s x.0 192 (entryAt b 176)
+    ck = x.2
+    steps : 3 + (4 + (x.3).steps + 4) ≡ 18
+    steps = ap (λ n. 3 + (4 + n + 4)) (x.4).0
+    result : r.regs 0 ≡ maxN (s.regs 0) (s.regs 1)
+    result = (x.8).result ∙ (x.4).1 ∙ ap (λ a. maxN a (x.0.regs 1)) (ck.others 0 omega)
+          ∙ ap (maxN (s.regs 0)) (ck.others 1 omega)

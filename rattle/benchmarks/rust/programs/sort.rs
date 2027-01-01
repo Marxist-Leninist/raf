@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The input file holds little-endian u64 numbers. Sort them twice (stable and unstable) and print what is at a few places.
 fn main() {

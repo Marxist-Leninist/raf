@@ -37,6 +37,7 @@ def fake_graph(expr, cwd, bazel="bazel"):
 
 VERDICTS = set()     # what `kind("_verdict_test rule", ...)` answers
 CRATES = {}          # {package: the proved crates in it}, what `reach.UNTESTED_CRATES` answers for
+LOOPBACK = {}        # {package: its `manual` network tests}, the answer for `reach.LOOPBACK_TESTS`
 
 
 def fake_query(expr, cwd, bazel="bazel"):
@@ -46,17 +47,20 @@ def fake_query(expr, cwd, bazel="bazel"):
         return set(PROVED), []
     if expr == B.reach.UNTESTED_CRATES:
         return {l for ls in CRATES.values() for l in ls}, []
+    if expr == B.reach.LOOPBACK_TESTS:
+        return {l for ls in LOOPBACK.values() for l in ls}, []
     every = {l for ls in (*TESTS.values(), *CRATES.values()) for l in ls}
     if expr == B.reach.ALL_RATTLE or "set(//" not in expr:
         return every, []
-    named = {p for p in TESTS if f"//{p}:*" in expr}
+    under = re.findall(r"//([^\s.]\S*?)/\.\.\.", expr)      # `//tests/errors/...`
+    named = {p for p in TESTS if f"//{p}:*" in expr or any(p == u or p.startswith(u + "/") for u in under)}
     todo = list(named)
     while todo:
         for u in USERS.get(todo.pop(), []):
             if u not in named:
                 named.add(u)
                 todo.append(u)
-    return {l for p in named for l in (*TESTS[p], *CRATES.get(p, []))}, []
+    return {l for p in named for l in (*TESTS[p], *CRATES.get(p, []), *LOOPBACK.get(p, []))}, []
 
 
 def repo(changed):
@@ -182,6 +186,8 @@ class Local(unittest.TestCase):
                 return {"//:example"}, []
             if expr == B.reach.UNTESTED_CRATES:
                 return {"//library/core:standalone"}, []
+            if expr == B.reach.LOOPBACK_TESTS:
+                return set(), []
             return tests | {"//library/core:standalone"}, []
 
         def run(command, cwd):
@@ -236,7 +242,39 @@ class Local(unittest.TestCase):
         self.assertIn("nothing run", self.said.getvalue())
 
 
+    def test_local_runs_a_reached_loopback_test_not_its_program(self):
+        def ask(expr, cwd, bazel, *, local_lockfile):
+            if expr == B.reach.UNTESTED_CRATES:
+                return {"//tests/x:server"}, []
+            if expr == B.reach.LOOPBACK_TESTS:
+                return {"//tests/x:server_test", "//tests/y:far_test"}, []
+            if expr == B.reach.ALL_RATTLE:
+                return {"//tests/x:one_test", "//tests/x:server"}, []
+            if " intersect " in expr:    # with ALL_RATTLE, which holds no `loopback` test
+                return {"//tests/x:one_test", "//tests/x:server"}, []
+            return {"//tests/x:one_test", "//tests/x:server", "//tests/x:server_test"}, []
+
+        self.assertEqual(B.local(self.root, "HEAD~1", "bazel", False, ask), 0)
+        listed = [l for l in self.said.getvalue().splitlines() if l.startswith("rattle:")]
+        self.assertEqual(listed, ["rattle: test //tests/x:one_test",
+                                  "rattle: test //tests/x:server_test"])
+        (self.root / "rattle/MODULE.bazel").write_text("# changed\n")    # everything
+        self.said.truncate(0)
+        self.assertEqual(B.local(self.root, "HEAD~1", "bazel", False, ask), 0)
+        self.assertIn("rattle: test //tests/x:server_test\nrattle: test //tests/y:far_test\n", self.said.getvalue())
+
+
 class Selection(unittest.TestCase):
+    @unittest.skipUnless((B.ROOT / "rattle/tests/defs.bzl").is_file(), "the folder rattle/tests is not here")
+    def test_what_the_queries_name_is_in_the_tree(self):
+        # Bazel has an empty answer for a tag that nothing has and for a folder that is gone
+        folders = re.findall(r"//(\S+)/\.\.\.", B.reach.COMPILER_TESTS)
+        self.assertEqual(len(folders), 2)
+        for folder in folders:
+            self.assertTrue(any((B.ROOT / "rattle" / folder).rglob("BUILD.bazel")), folder)
+        tag = re.search(r"\\b(\w+)\\b", B.reach.LOOPBACK_TESTS)[1]
+        self.assertIn(f'"{tag}"', (B.ROOT / "rattle/tests/defs.bzl").read_text(encoding="utf-8"))
+
     def test_a_change_reaches_its_tests_and_those_of_the_packages_built_on_it(self):
         sel = selection(["rattle/library/core/a.rt"])
         self.assertEqual(sorted(l for _, l in sel["tests"]), ["//library/core:core_test", "//library/std:std_test", "//tests/x:one_test", "//tests/x:two_test"])
@@ -253,6 +291,23 @@ class Selection(unittest.TestCase):
         planned = sum(s["seconds"] for s in B.split(sel, timings={"defaults": {"proofs": 1000}})["proofs"])
         self.assertEqual(planned, B.CRATE_SECONDS)
 
+    def test_a_reached_loopback_test_runs_and_proves_its_program(self):
+        with mock.patch.dict(CRATES, {"tests/x": ["//tests/x:server"]}), \
+                mock.patch.dict(LOOPBACK, {"tests/x": ["//tests/x:server_test"]}):
+            reached = selection(["rattle/library/core/a.rt"])
+            full = selection([], everything=True)
+        for sel in (reached, full):
+            self.assertIn(("rattle", "//tests/x:server_test"), sel["proofs"])
+            self.assertNotIn(("rattle", "//tests/x:server"), sel["proofs"])
+            self.assertNotIn(("rattle", "//tests/x:server_test"), sel["tests"])
+        shards = B.split(reached, timings={"defaults": {"proofs": 1000}})["proofs"]
+        self.assertEqual(sum(s["seconds"] for s in shards), B.CRATE_SECONDS)
+
+    def test_a_loopback_test_that_the_change_does_not_reach_is_not_run(self):
+        with mock.patch.dict(LOOPBACK, {"tests/x": ["//tests/x:server_test"]}):
+            sel = selection(["rattle/compiler/c.rt"])
+        self.assertNotIn("//tests/x:server_test", [l for _, l in sel["proofs"] + sel["tests"]])
+
     def test_the_members_of_the_proved_set_are_proofs_not_tests(self):
         sel = selection(["rattle/compiler/c.rt"])
         self.assertIn(("rattle", "//compiler:lemmas_test"), sel["proofs"])
@@ -261,6 +316,31 @@ class Selection(unittest.TestCase):
     def test_a_change_to_the_compiler_also_builds_the_verdicts(self):
         self.assertIn(("rattle", B.VERDICTS), selection(["rattle/compiler/c.rt"])["proofs"])
         self.assertNotIn(("rattle", B.VERDICTS), selection(["rattle/tests/x/t.rt"])["proofs"])
+
+    def test_a_change_that_builds_its_own_compiler_reaches_the_tests_that_run_the_compiler_as_a_file(self):
+        more = {"tests/errors": ["//tests/errors:e_test"], "tests/language/traits": ["//tests/language/traits:t_test"],
+                "tests/library": ["//tests/library:l_test"]}
+        mine = {"//tests/errors:e_test", "//tests/language/traits:t_test"}
+        with mock.patch.dict(TESTS, more):
+            # nothing in the graph leads from the compiler's sources to them
+            for path in ("rattle/compiler/c.rt", "rattle/compiler/new.md"):
+                got = {l for _, l in selection([path])["tests"]}
+                self.assertLessEqual(mine, got, path)
+                self.assertNotIn("//tests/library:l_test", got, path)
+            got = {l for _, l in selection(["rattle/tests/x/t.rt"])["tests"]}
+        self.assertEqual(got, {"//tests/x:one_test", "//tests/x:two_test"})
+
+    def test_a_folder_that_the_query_names_and_that_holds_no_target_is_an_error(self):
+        gone = "ERROR: Skipping '//tests/errors/...': no targets found beneath 'tests/errors'"
+
+        def ask(expr, cwd, bazel="bazel"):
+            found, errors = fake_query(expr, cwd, bazel)
+            return found, [gone] if "//tests/errors/..." in expr else errors
+
+        tmp, root = repo(["rattle/compiler/c.rt"])
+        with tmp:
+            said = B.select(root, "HEAD~1", "HEAD", query=ask, graph=fake_graph, timings={})["errors"]
+        self.assertIn(f"rattle: {gone}", said)
 
     def test_a_change_to_a_build_input_selects_everything(self):
         sel = selection(["rattle/MODULE.bazel"])

@@ -21,6 +21,8 @@ not open a live index on that `ok` until repository verification lands, and do n
 before a `cargo rattle` release that reads `moved` ships (older readers skip unknown record types and refuse a package
 whose address changes).
 
+Note on `imported`: it is checked against nothing, and a takeover by `rattle-owner` is not implemented: `check` refuses it.
+
   crate_index.py check OLD NEW --author ID [--approved ID]... [--approved-login ID=LOGIN]... [--recent-new-names N]
                           [--author-login LOGIN] [--json]
       V1 to V3 for one pull request, and the host of V4 and `requires` for a new version. OLD and NEW are index
@@ -33,7 +35,7 @@ whose address changes).
       Check a whole index folder on its own: every package file, the names, and the names against each other.
   crate_index.py build MANIFEST --url URL --sha256 HEX --size BYTES --license SPDX [--from ADDRESS]
                                    [--commit HEX] [--folder PATH] [--repository-id ID]
-                                   [--description TEXT] [--repository URL]
+                                   [--description TEXT] [--repository URL] [--imported]
       Print the index line (with its final newline) of the version that the archive's manifest describes.
   crate_index.py archive NAME RECORD (--file ZIP | --download --index MAIN) [--number N --head SHA] [--json]
       V4 to V6 for one `version` record of the package NAME (RECORD is a file with its one line). With --file the
@@ -57,7 +59,7 @@ only as a quoted JSON string, cut short, with every backtick escaped. It is stil
 reason to people shows it in a fenced code block, which that text cannot close, so nothing in it is read as markup.
 
 Standard library only (`socket`, `ssl` and `threading` are imported by the two functions of the real network, and nowhere
-else). Python 3.13 and 3.14. The vectors in crate_index_vectors/ are the specification as data: any other implementation of the format (`stack/cargo-rattle`, the website builder) passes the same files.
+else). Python 3.13 and 3.14. The vectors in crate_index_vectors/ are the specification as data: any other implementation of the format (`stack/cargo-rattle`, the website builder) is meant to pass the same files.
 """
 import argparse
 import bisect
@@ -181,7 +183,7 @@ STATUS_EXIT = {"ok": 0, "refuse": 1, "hold": 2}
 EXIT_UNREADABLE, EXIT_BUG = 3, 4
 
 OWNERS_KEYS = ["t", "github"]
-VERSION_KEYS = ["t", "vers", "from", "commit", "folder", "repository_id", "url", "sha256", "size", "crates", "requires", "rattle", "description", "license", "repository"]
+VERSION_KEYS = ["t", "vers", "from", "commit", "folder", "repository_id", "url", "sha256", "size", "crates", "requires", "rattle", "description", "license", "repository", "imported"]
 VERSION_REQUIRED = ["t", "vers", "url", "sha256", "size", "crates", "requires", "license"]
 YANK_KEYS = ["t", "vers", "reason"]
 UNYANK_KEYS = ["t", "vers"]
@@ -741,6 +743,8 @@ def check_record(value, name, where):
         _license(value["license"], where)
         if "repository" in value:
             _url(value["repository"], "repository", where)
+        if "imported" in value and value["imported"] is not True:
+            raise refuse("field-type", "%s: `imported` has to be true, or left out" % where)
     elif kind == "yank":
         _keys(value, YANK_KEYS, YANK_KEYS, where)
         _vers(value["vers"], "vers", where)
@@ -1393,7 +1397,7 @@ def read_manifest(text):
 
 
 def build_version(manifest, *, url, sha256, size, license, from_address=None, description=None, repository=None,
-                   commit=None, folder=None, repository_id=None):
+                   commit=None, folder=None, repository_id=None, imported=False):
     """The index line (bytes, with its newline) of one version. `manifest` is what the archive's Rattle.json says,
     as crates.bzl reads it (its keys are name, version, crates and rattle, plus `requires`, which the RFC for
     packages adds in its step 3). The rest is what the author gives. The line is checked by the validator's own
@@ -1440,6 +1444,8 @@ def build_version(manifest, *, url, sha256, size, license, from_address=None, de
     record["license"] = license
     if repository is not None:
         record["repository"] = repository
+    if imported is not False:
+        record["imported"] = imported
     check_record(record, name, "the record of %s" % q(name))
     return line_bytes(record)
 
@@ -1864,7 +1870,8 @@ def check_manifest(manifest, name, vers, record):
             q(manifest.get("name")), q(manifest.get("version")), q(name), q(vers)))
     built = build_version(manifest, url=record["url"], sha256=record["sha256"], size=record["size"], license=record["license"],
                           from_address=record.get("from"), description=record.get("description"), repository=record.get("repository"),
-                          commit=record.get("commit"), folder=record.get("folder"), repository_id=record.get("repository_id"))
+                          commit=record.get("commit"), folder=record.get("folder"), repository_id=record.get("repository_id"),
+                          imported=record.get("imported", False))
     if built != line_bytes(record):
         different = _differences(loads(built[:-1].decode("utf-8")), record)
         raise _no("manifest-mismatch", "the record is not the one made from the manifest: %s differ" % ", ".join(q(it) for it in different))
@@ -2359,6 +2366,7 @@ def main(argv=None):
     p.add_argument("--commit")
     p.add_argument("--folder")
     p.add_argument("--repository-id", type=_number)
+    p.add_argument("--imported", action="store_true")
     args = parser.parse_args(argv)
     if args.explain or args.explain_archive:
         print(explain() if args.explain else explain_archive())
@@ -2380,7 +2388,7 @@ def main(argv=None):
                 raise refuse("utf8", "the manifest is not UTF-8") from None
             line = build_version(read_manifest(text), url=args.url, sha256=args.sha256, size=args.size, license=args.license,
                                  from_address=args.from_address, description=args.description, repository=args.repository,
-                                 commit=args.commit, folder=args.folder, repository_id=args.repository_id)
+                                 commit=args.commit, folder=args.folder, repository_id=args.repository_id, imported=args.imported)
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
             return 0

@@ -6,23 +6,24 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.base.specs.Text use Text
 from Rattle.core.specs.Text.Char use is_ascii_digit, is_ascii_whitespace
 from Rattle.std_lemmas.specs.Comparisons use starts_with
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
 from Rattle.syntax.specs.Input use Input, drop_bytes, front, joined, size, upcoming
 from Rattle.syntax.specs.Internal.Cursor use CanRead, IsEdge
 from Rattle.syntax.specs.Internal.Entries use is_spelled, is_spelling
-from Rattle.syntax.specs.Internal.Roles use is_word_text
+from Rattle.syntax.specs.Internal.Roles use has_ascii_ends, is_word_text
 from Rattle.syntax.specs.Lemmas.Lists use prefix_len_le, slice_index-drop
 from Rattle.syntax.specs.Lemmas.Pieces use joined-drop, size-joined
-from Rattle.syntax.specs.Lemmas.Spelling use byte_in_front, drop_spelled, first_byte
+from Rattle.syntax.specs.Lemmas.Spelling use attr_path_reaches, byte_in_front, drop_spelled, first_byte
 from Rattle.syntax.specs.Lemmas.Tokens use
     IsBracedLen, block_ends, by_raw, by_test, number_ends, quoted_facts, raw_name_facts,
     slice_index-cons, slice_index-later, slice_index-take, word_end_facts, word_is_ascii
-from Rattle.syntax.specs.Lookahead use at, same_kind
+from Rattle.syntax.specs.Lookahead use at, attr_path_len, same_kind, token_len
 from Rattle.syntax.specs.Positions use is_edge
 from Rattle.syntax.specs.Tokens use
     after_trivia, closed_block_len, find_prefix, first_token, is_quote, is_wide, is_word_byte,
     number_len, punctuation, punctuation_token, quoted, skip_trivia, starts_block, starts_comment,
     starts_prefixed, starts_raw, starts_raw_name, wide_len, word_end
-from Rattle.syntax.types use Unknown, token-TokenKind as TokenKind
+from Rattle.syntax.types use Identifier, Unknown, token-TokenKind as TokenKind
 from RattleLanguage.Options use all as list_all
 from RattleLemmas.Lists use get_or_zero, prefix_length
 from RattleLemmas.Tests use ◌==◌
@@ -105,6 +106,19 @@ front_word_edge input =
 pub braced_edge :
     (text : Text) (found : Option ℕ) → IsBracedLen text found → CanCut text (get_or found 0)
 braced_edge text found braced = after_ascii text _ grind_qf
+
+-- The bytes of an attribute name that is a path end after a name, so their cut fits and is an edge.
+pub attr_path_can_cut : (input : Input)
+    → is_spelled input ≡ true
+    → at Identifier input ≡ true
+    → CanCut (joined input) (attr_path_len input)
+unfolding attr_path_len is_edge
+attr_path_can_cut input spelled first =
+    let reaches =
+        attr_path_reaches MAX_FILE_BYTES input input (token_len input) 0
+          spelled first spelled first refl omega
+      in
+    grind_qf (reaches.0, reaches.1, reaches.2)
 
 -- Tokens
 

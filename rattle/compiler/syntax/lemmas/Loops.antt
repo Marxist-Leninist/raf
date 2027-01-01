@@ -4,7 +4,7 @@
 -- `repeat` in the form of the parser's loops, which count up.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
-from Rattle.syntax.specs.Input use Input
+from Rattle.syntax.specs.Input use Input, size
 from Rattle.syntax.specs.Internal.Nesting use unlimited
 from Rattle.syntax.specs.Internal.State use KeepsText, Nests, here, rest_len, stack_len, state_of
 from Rattle.syntax.specs.Internal.Steps use
@@ -12,10 +12,11 @@ from Rattle.syntax.specs.Internal.Steps use
 from Rattle.syntax.specs.ItemText use after_item, after_tree, at_last_tree, next_part
 from Rattle.syntax.specs.Lemmas.Lists use lt-or-ge
 from Rattle.syntax.specs.Lookahead use
-    Test, after_optional, after_token, at, at_list_end, continues_braced_call, holds
+    Test, after_optional, after_token, at, at_list_end, attr_path_up_to, continues_braced_call, holds,
+    second_is, token_len, ◌and◌
 from Rattle.syntax.specs.Types.Parser use Parser
 from Rattle.syntax.types use
-    Bang, CloseBrace, CloseFragment, ColonColon, OpenBrace, parser-item_text-Part as Part
+    Bang, CloseBrace, CloseFragment, ColonColon, Identifier, OpenBrace, parser-item_text-Part as Part
 from RattleLemmas.Tests use if◌then◌else◌, ◌==◌
 from native.Bool use leb
 from std.Bool use false, ◌&&◌
@@ -81,3 +82,17 @@ pub after_item_step : (limit : ℕ) (part : Part) (input : Input)
 unfolding after_item
 after_item_step zero part input = refl
 after_item_step (suc limit) part input = grind_qf
+
+-- The same for the bytes of an attribute name that is a path.
+pub attr_path_step : (limit : ℕ) (prev : Input) (acc : ℕ)
+    → attr_path_up_to limit prev acc ≡ (
+        if limit == 0 then acc
+        else if at ColonColon (after_token prev)
+            && second_is Identifier (after_token prev)
+        then attr_path_up_to (limit - 1) (after_token (after_token prev))
+            (acc + size prev - size (after_token (after_token prev)) - token_len prev
+                + token_len (after_token (after_token prev)))
+        else acc)
+unfolding attr_path_up_to
+attr_path_step zero prev acc = refl
+attr_path_step (suc limit) prev acc = grind_qf

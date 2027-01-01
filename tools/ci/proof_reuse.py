@@ -18,6 +18,7 @@ import re
 import statistics
 import subprocess
 import sys
+import tomllib
 from collections import Counter, defaultdict
 from functools import lru_cache
 from pathlib import Path
@@ -75,23 +76,40 @@ def linked_inputs(paths, links):
             yield path
 
 
+def local_crates(folder, manifest, workspace):
+    """Cargo resolves inherited paths at the workspace root, not at the member."""
+    for table in (manifest, *manifest.get("target", {}).values()):
+        for kind in ("dependencies", "build-dependencies", "dev-dependencies"):
+            for name, entry in table.get(kind, {}).items():
+                base = folder
+                if isinstance(entry, dict) and entry.get("workspace"):
+                    base = "antt"
+                    entry = workspace.get("dependencies", {}).get(name)
+                    if entry is None:
+                        raise ValueError(f"{folder}: no workspace dependency {name}")
+                if isinstance(entry, dict) and "path" in entry:
+                    yield posixpath.normpath(posixpath.join(base, entry["path"]))
+
+
 def crate_graph(texts):
-    """AnTT's workspace members and their inline path dependencies, including dev and target tables."""
-    members = re.search(r'(?m)^members\s*=\s*(\[[^]]*\])', texts["antt/Cargo.toml"])
-    patterns = ast.literal_eval(members[1])
-    manifests = {posixpath.dirname(p): text for p, text in texts.items()
-                 if p.startswith("antt/") and p.endswith("/Cargo.toml")}
-    todo = [d for d in manifests if any(d.count("/") == pat.count("/") + 1 and fnmatch.fnmatchcase(d, "antt/" + pat)
-                                       for pat in patterns)]
+    """Read only the workspace and reachable manifests from this merge's tree."""
+    workspace = tomllib.loads(texts["antt/Cargo.toml"])["workspace"]
+    folders = [posixpath.dirname(p) for p in texts if p.startswith("antt/") and p.endswith("/Cargo.toml")]
+    todo = [d for d in folders if any(d.count("/") == pat.count("/") + 1 and fnmatch.fnmatchcase(d, "antt/" + pat)
+                                      for pat in workspace["members"])]
     # Cargo also includes in-tree path dependencies (e.g. kernels/proved/kernel).
-    deps = {}
+    deps, names = {}, {}
     while todo:
         d = todo.pop()
-        if d not in deps:
-            paths = re.findall(r'(?m)^[\w-]+\s*=\s*\{[^}\n]*\bpath\s*=\s*"([^"]+)"', manifests[d])
-            deps[d] = {posixpath.normpath(posixpath.join(d, p)) for p in paths}
-            todo.extend(deps[d])
-    names = {d: re.search(r'(?m)^name\s*=\s*"([^"]+)"', manifests[d])[1] for d in deps}
+        if d in deps:
+            continue
+        path = d + "/Cargo.toml"
+        if path not in texts:
+            raise ValueError(f"no manifest for local dependency {path}")
+        manifest = tomllib.loads(texts[path])
+        names[d] = manifest["package"]["name"]
+        deps[d] = set(local_crates(d, manifest, workspace))
+        todo.extend(deps[d])
     return {names[d]: (d, {names[p] for p in paths}) for d, paths in deps.items()}
 
 

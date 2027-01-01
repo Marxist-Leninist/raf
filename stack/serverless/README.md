@@ -22,6 +22,7 @@ Each event is written as an HTTP/1.1 request, answered by `server::handle` in me
 | A method, path, query, header or cookie that could end its line is refused, and the app never sees it | A crafted event cannot add a header such as `X-Admin` |
 | The client's `Content-Length`, `Transfer-Encoding` and `Connection` are dropped | The body's real length is the only one |
 | A body that is not UTF-8 goes back base64 encoded | Lambda's answer is JSON text |
+| An answer of `run` over 6 MiB as JSON, headers included, goes to the invocation's `error` path | Lambda takes no more. Base64 makes a body that is not UTF-8 a third longer, so it has at most about 4.5 MiB |
 | Each `Set-Cookie` goes back on its own in `cookies` | A comma in `Expires` would split joined cookies wrongly |
 | A request id that could change the runtime URL gets nothing posted | The id is part of the path we post to |
 | A bad event is posted to the invocation's `error` path, and the loop goes on | One bad event never stops the function |

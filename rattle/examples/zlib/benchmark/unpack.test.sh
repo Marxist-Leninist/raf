@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # unpack.test.sh: unpack.sh takes an archive with the pinned files, and no archive that has more.

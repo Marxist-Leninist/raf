@@ -1,0 +1,169 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- THE SAME `sum` as SumFixedTheorem.antt, with the stack check, the prologue and the epilogue taken from `framedEntry` (StackCheck.antt,
+-- Frame.antt). What is shown for this function is its body: the five words before the loop (SumFixedInSym.antt), the loop, which calls
+-- `add` (`passStep`, as SumFixedTheorem.antt has it) and the six words after it (SumFixedOutSym.antt). The statement: from the first word of
+-- the function the model returns to the address in x30 after 24 + 39 n steps with x0 = 1 + 2 + ... + n (modulo 2^64), sp as before and x19
+-- to x29 as before. Unlike `sumFixed` it says nothing about memory.
+--
+-- NOT SAID: as in SumFixedTheorem.antt. The premises are `framedEntry`'s (SP a multiple of 16 and below 2^63, every register a 64-bit word)
+-- and a stack limit in x28 that is 416 bytes below SP: the check of `sum` itself asks for 224, that of the `add` it calls for 192 more.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use eqb-eq-false_iff
+from std.Logic use inr, ◌≢◌
+from std.Option use some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+from a64.State use State, readMem
+from a64.Convention use Convention
+from a64.Proof use runN
+from a64.Replay use nth
+from a64.Seq use runSeq
+from a64.MemLemmas use readMem-agree, readMem-mem
+from a64.LoopGen use loopGen, tri, zeroAdd, le0
+from a64.SumFixedCode use sumFixedCodeWords
+from a64.SumFixedPassSym use fixedPass0S39
+from a64.SumFixedInSym use bodyIn0Hyp, bodyIn0S5, bodyIn0Run, bodyIn0Sp5, bodyIn0R19, bodyIn0R20,
+      bodyIn0R21, bodyIn0MemSame, bodyIn0Kept
+from a64.SumFixedOutSym use bodyOut0Hyp, bodyOut0S6, bodyOut0Run, bodyOut0R0, bodyOut0Code,
+      bodyOut0MemSame, bodyOut0Kept
+from a64.SumFixedTheorem use LoopOk, LInv, passStep
+from a64.Frame use s4, Opened, Body, Returned, Frame, HoldsPrologue, HoldsEpilogue
+from a64.StackCheck use Checked, framedEntry, entryAt, x9Count, HoldsCheck
+
+pub record Start (b : ℕ) (s : State) : Type 0 where
+  pub atFn : s.pc ≡ b
+  pub fits : b + 200 < 18446744073709551616
+  pub mapped : (i : ℕ) → i < 50 → s.code (b + 4 * i) ≡ some (nth sumFixedCodeWords i)
+  pub words : (i : ℕ) → s.regs i < 18446744073709551616
+  pub user : s.sp < 9223372036854775808
+  pub room : s.regs 28 + 416 ≤ s.sp
+  pub align : s.sp % 16 ≡ 0
+
+-- The check is one word here, so the prologue starts at the fifth.
+pub entry : (b : ℕ) → entryAt b 208 ≡ b + 16
+entry b = ap (λ n. b + 4 * n + 12) count ∙ omega
+  where
+    count : x9Count 224 ≡ 1
+    count = refl
+
+pub body : (b : ℕ) (s : State) → Start b s → (c t : State) → Checked s c 224 (entryAt b 208)
+      → Opened s4 c t 208 (entryAt b 208)
+  → (x : Body s4 c t (b + 128)) × (x.steps ≡ 11 + 39 * c.regs 0)
+        × (x.last.regs 0 ≡ tri (c.regs 0) % 18446744073709551616)
+body b s st c t ck o = (record { steps = 5 + 39 * c.regs 0 + 6; last = w; run = run; pc = out.1
+      ; code = bodyOut0Code u ∙ inv.code
+    ; fp = bodyOut0Kept u hO 29 omega omega omega ∙ inv.r29; frame = frame; free = free }, omega,
+          result)
+  where
+    ok : LoopOk b c
+    ok = record { fits = st.fits; mapped = λ i h. ap (λ f. f (b + 4 * i)) ck.code ∙ st.mapped i h
+      ; w0 = omega (ck.others 0 omega, st.words 0); user = omega (ck.sp, st.user)
+            ; room = omega (ck.sp, ck.others 28 omega, st.room)
+      ; align = omega (ck.sp, st.align) }
+    arg : (i : ℕ) → i ≢ 29 → t.regs i ≡ c.regs i
+    arg i ne = o.others i ((eqb-eq-false_iff _ _).1 ne)
+    sp : t.sp ≡ c.sp - 224
+    sp = o.sp ∙ omega ok.room
+    mapped : (x : State) → x.code ≡ c.code → (i : ℕ) → i < 50
+          → x.code (b + 4 * i) ≡ some (nth sumFixedCodeWords i)
+    mapped x e i h = ap (λ f. f (b + 4 * i)) e ∙ ok.mapped i h
+    -- the words before the loop
+    a : State
+    a = bodyIn0S5 t
+    hI : bodyIn0Hyp t
+    hI = record { hsp = omega (sp, ok.user); hlow = omega; halign = omega (sp, ok.align, ok.room)
+          ; w0 = omega (arg 0 omega, ok.w0) }
+    ins : (runN 5 t ≡ some a) × (a.pc ≡ b + 56) × (a.code ≡ t.code)
+    ins = bodyIn0Run b t (o.pc ∙ ap (λ x. x + 20) (entry b) ∙ omega) (mapped t o.code) ok.fits hI
+    inv0 : LInv b c t a 0
+    inv0 = record { pc = ins.1; code = ins.2 ∙ o.code; r19 = bodyIn0R19 t hI ∙ arg 0 omega
+          ; r20 = bodyIn0R20 t hI; r21 = bodyIn0R21 t hI
+      ; r28 = bodyIn0Kept t hI 28 omega omega omega omega ∙ arg 28 omega
+      ; r29 = bodyIn0Kept t hI 29 omega omega omega omega ∙ o.fp; sp = bodyIn0Sp5 t hI ∙ sp
+      ; kept = λ i n0 n1 n8 n9 n17 n19 n20 n21 n29 n30. bodyIn0Kept t hI i n9 n19 n20 n21
+            ∙ arg i n29
+      ; mem = λ x h. ap (λ f. f x) (bodyIn0MemSame t) }
+    -- the loop
+    lp : (u : State) × (runN (39 * c.regs 0) a ≡ some u) × LInv b c t u (0 + c.regs 0)
+    lp = loopGen (c.regs 0) (λ k u. LInv b c t u k) fixedPass0S39
+          (λ k u inv lt. passStep b c t ok k u inv lt) (c.regs 0) 0 a inv0 (le0 (c.regs 0))
+    u : State
+    u = lp.0
+    inv : LInv b c t u (c.regs 0)
+    inv = rw (sym (zeroAdd (c.regs 0))) lp.2
+    -- the words after it
+    w : State
+    w = bodyOut0S6 u
+    hO : bodyOut0Hyp u
+    hO = record { hsp = omega (inv.sp, ok.user); hlow = omega; halign = omega (inv.sp, ok.align,
+          ok.room)
+      ; w19 = omega (inv.r19, ok.w0); w20 = omega (inv.r20, ok.w0); w21 = omega inv.r21
+            ; c3 = omega (inv.r19, inv.r20) }
+    out : (runN 6 u ≡ some w) × (w.pc ≡ b + 128) × (w.code ≡ u.code)
+    out = bodyOut0Run b u inv.pc (mapped u inv.code) ok.fits hO
+    run : runN (5 + 39 * c.regs 0 + 6) t ≡ some w
+    run = runSeq (5 + 39 * c.regs 0) 6 t u w (runSeq 5 (39 * c.regs 0) t a u ins.0 lp.1) out.0
+    -- the frame record and the save slots are above the callee's frame, which is all that the body writes
+    slot : (off : ℕ) → off ≤ 56 → readMem w (c.sp - off) ≡ readMem t (c.sp - off)
+    slot off le = readMem-mem w u (c.sp - off) (bodyOut0MemSame u)
+      ∙ readMem-agree u t (c.sp - 240) (c.sp - 224) (c.sp - off) inv.mem (omega (le, ok.user,
+            ok.room)) (inr (omega (le, ok.room)))
+    frame : Frame s4 c w
+    frame = record
+      { frec = record { fp = slot 16 omega ∙ o.frame.frec.fp; lr = slot 8 omega ∙ o.frame.frec.lr }
+      ; saved = (record { holds = slot 40 omega ∙ (o.frame.saved).0.holds },
+            record { holds = slot 32 omega ∙ (o.frame.saved).1.holds },
+                 record { holds = slot 56 omega ∙ (o.frame.saved).2.holds },
+                       record { holds = slot 48 omega ∙ (o.frame.saved).3.holds }) }
+    free : (i : ℕ) → 23 ≤ i → i ≤ 28 → w.regs i ≡ c.regs i
+    free i l h = bodyOut0Kept u hO i omega omega omega
+          ∙ inv.kept i omega omega omega omega omega omega omega omega omega omega
+    result : w.regs 0 ≡ tri (c.regs 0) % 18446744073709551616
+    result = bodyOut0R0 u hO ∙ inv.r21
+
+pub sumFramed : (b : ℕ) (s : State) → Start b s
+  → (r : State) × (runN (24 + 39 * s.regs 0) s ≡ some r) × Convention s r
+        × (r.regs 0 ≡ tri (s.regs 0) % 18446744073709551616)
+sumFramed b s st = (r, ap (λ k. runN k s) (sym steps) ∙ x.6, x.7, result)
+  where
+    -- where the words are, as `framedEntry` asks for them: by address
+    word : (a i w : ℕ) → a ≡ b + 4 * i → i < 50 → nth sumFixedCodeWords i ≡ w → s.code a ≡ some w
+    word a i w ea lt ew = ap s.code ea ∙ st.mapped i lt ∙ ap some ew
+    check : HoldsCheck s.code b 224
+    check = ((word b 0 0xd10383e9 omega omega refl, tt),
+          word (b + 4 * 1) 1 0xeb1c013f omega omega refl,
+             word (b + 4 * 1 + 4) 2 0x5400004a omega omega refl)
+    at : (k : ℕ) → entryAt b 208 + k ≡ b + 16 + k
+    at k = ap (λ a. a + k) (entry b)
+    pro : HoldsPrologue s.code (entryAt b 208) s4 208
+    pro = ((word (entryAt b 208) 4 0xa9bf7bfd (entry b ∙ omega) omega refl,
+             (word (entryAt b 208 + 4) 5 0x910003fd (at 4 ∙ omega) omega refl, tt)),
+           (word (entryAt b 208 + 8) 6 0xd10343ff (at 8 ∙ omega) omega refl, tt),
+           (word (entryAt b 208 + 8 + 4 * 1) 7 0xa93ed3b3 (ap (λ a. a + 8 + 4 * 1) (entry b)
+                 ∙ omega) omega refl,
+             (word (entryAt b 208 + 8 + 4 * 1 + 4) 8 0xa93ddbb5 (ap (λ a. a + 8 + 4 * 1 + 4)
+                   (entry b) ∙ omega) omega refl, tt)))
+    epi : HoldsEpilogue s.code (b + 128) s4
+    epi = ((word (b + 128) 32 0xa97ed3b3 omega omega refl,
+          (word (b + 128 + 4) 33 0xa97ddbb5 omega omega refl, tt)),
+           (word (b + 128 + 4 * 2) 34 0x910003bf omega omega refl,
+                 (word (b + 128 + 4 * 2 + 4) 35 0xa8c17bfd omega omega refl, tt)),
+           word (b + 128 + 4 * 2 + 8) 36 0xd65f03c0 omega omega refl)
+    x : (c t : State) × Checked s c 224 (entryAt b 208) × (y : Body s4 c t (b + 128))
+      × ((y.steps ≡ 11 + 39 * c.regs 0) × (y.last.regs 0 ≡ tri (c.regs 0) % 18446744073709551616))
+      × (r : State) × (runN (3 + (5 + y.steps + 5)) s ≡ some r) × Convention s r × Returned y.last r
+    x = framedEntry s4 s 208 b (b + 128) st.align st.user
+          (omega st.room) omega omega omega st.words st.atFn check pro epi
+      (omega (entry b, st.fits)) (omega st.fits)
+      (λ c t y. (y.steps ≡ 11 + 39 * c.regs 0)
+            × (y.last.regs 0 ≡ tri (c.regs 0) % 18446744073709551616))
+      (λ c t ck o. ((body b s st c t ck o).0, ((body b s st c t ck o).1, (body b s st c t ck o).2)))
+    r : State
+    r = x.5
+    arg : x.0.regs 0 ≡ s.regs 0
+    arg = (x.2).others 0 omega
+    steps : 3 + (5 + (x.3).steps + 5) ≡ 24 + 39 * s.regs 0
+    steps = omega ((x.4).0, arg)
+    result : r.regs 0 ≡ tri (s.regs 0) % 18446744073709551616
+    result = (x.8).result ∙ (x.4).1 ∙ ap (λ n. tri n % 18446744073709551616) arg

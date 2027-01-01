@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::judge::Key;
-use crate::state::Nodes;
+use crate::state::{Nodes, Slot};
 use crate::stop::{Stop, Stopped};
 use crate::text::{ClauseId, FieldLabel, FunctionId, Kids, PatPlace, PatVar};
 use crate::why::{FailedOf, WhyEntry};
@@ -1273,13 +1273,16 @@ pub struct Leaf<T: Types> {
     /// body binds again. For what a hole in the body shows; no verdict reads it.
     pub left_out: Vec<T::Var>,
     /// Which case this copy of the clause covers (4.6): the places at which the clause has a name, a blank or nothing, each with
-    /// the constructor that stands there at this leaf, or none where a record was opened. Empty: the clause holds as it is written.
+    /// the constructor that stands there at this leaf, or none where a record was opened, and with the slot that holds its value.
+    /// The place does not tell that slot: 4.7's rows 5 and 6 can have sent its pattern on. Empty: the clause holds as it is written.
     /// Under a written motive column 0 is the matched value. No verdict of this crate's reads it.
     pub covers: Covers<T>,
+    /// Under a written motive (12.1): the constructor whose fields are the label's columns.
+    pub case_of: Option<T::Con>,
 }
 
 /// See [`Leaf::covers`].
-pub type Covers<T> = Vec<(PatPlace<T>, Option<<T as Types>::Con>)>;
+pub type Covers<T> = Vec<(PatPlace<T>, Option<<T as Types>::Con>, Slot)>;
 
 /// Which of the two checks of a clause ([`crate::statement`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

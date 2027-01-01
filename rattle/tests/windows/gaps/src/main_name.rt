@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // The names of threads: the main thread is `main`, as Rust's is, whether or not a thread was started before it asked.

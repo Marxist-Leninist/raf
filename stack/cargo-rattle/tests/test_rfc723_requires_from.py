@@ -57,7 +57,9 @@ def write_index_pkg(index: Path, name: str, records: list):
     folder.mkdir(parents=True, exist_ok=True)
     lines = [json.dumps({"t": "owners", "github": [{"id": 1, "login": "someone"}]})]
     lines += [json.dumps(r) for r in records]
-    (folder / f"{name}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # an index has LF lines, on Windows too
+    (folder / f"{name}.json").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 class AddressValidationTests(unittest.TestCase):

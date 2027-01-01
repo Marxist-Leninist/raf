@@ -21,7 +21,10 @@ AnTT specification of the rest exists yet (the plan is `rfcs/0000-https.md`). It
 **no outside review**. **Nothing about timing is checked by a machine**: the
 code is written to avoid branches and indexes that depend on secrets, but no
 tool has confirmed that the running time is independent of them, and it does not
-wipe keys from memory. Do not rely on it to guard anything on the internet.
+wipe keys from memory. Do not rely on this crate to guard anything on the internet.
+
+[`timing/`](timing/README.md) has programs for a tool that compares runs with different secrets. That is a
+test and not a proof, and CI does not run it.
 
 A short example, an HMAC-SHA-256 tag made in one call and checked in pieces:
 

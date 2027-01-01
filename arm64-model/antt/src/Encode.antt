@@ -5,7 +5,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌%◌, ◌^◌, bit_or
 from std.Option use Option, some
 from std.Path use refl, ◌≡◌
-from a64.Insn use Instr, addImm, addReg, addsImm, addsReg, andReg, andsReg, b, bCond, bl, cbnz, cbz, eorReg, ldp, ldr, movK, movZ, orrReg, ret, stp, str, subImm, subReg, subsImm, subsReg, ubfm
+from a64.Insn use Instr, addImm, addReg, addsImm, addsReg, andReg, andsReg, b, bCond, bl, cbnz, cbz, eorReg, ldp, ldr, ldur, movK, movZ, orrReg, ret, stp, str, stur, subImm, subImmHigh, subReg, subsImm, subsReg, ubfm
 from a64.Decode use decode
 
 -- `x` placed `lo` bits up, cut to `n` bits.
@@ -38,6 +38,9 @@ encode (str rt rn imm) = 0xF9000000 + put imm 10 12 + put rn 5 5 + put rt 0 5
 encode (ldp rt rt2 rn idx imm) = 0xA8400000 + put idx 23 2 + put imm 15 7 + put rt2 10 5 + put rn 5 5 + put rt 0 5
 encode (stp rt rt2 rn idx imm) = 0xA8000000 + put idx 23 2 + put imm 15 7 + put rt2 10 5 + put rn 5 5 + put rt 0 5
 encode (ubfm rd rn immr imms) = 0xD3400000 + put immr 16 6 + put imms 10 6 + put rn 5 5 + put rd 0 5
+encode (subImmHigh rd rn imm) = 0xD1400000 + put imm 10 12 + put rn 5 5 + put rd 0 5
+encode (ldur size rt rn imm) = 0x38400000 + put size 30 2 + put imm 12 9 + put rn 5 5 + put rt 0 5
+encode (stur size rt rn imm) = 0x38000000 + put size 30 2 + put imm 12 9 + put rn 5 5 + put rt 0 5
 encode i = 0
 
 -- Words that clang gave (test/A64Test/Anchors.lean has the same ones).
@@ -49,6 +52,16 @@ ret-anchor = refl
 
 add-anchor : encode (addReg 12 17 5 0) ≡ 0x8B05022C
 add-anchor = refl
+
+-- The three forms that a large frame and a saved x25 need. `stur x25, [x29, #-64]`, its load, and `sub sp, sp, #1, lsl #12`.
+stur-anchor : encode (stur 3 25 29 448) ≡ 0xF81C03B9
+stur-anchor = refl
+
+ldur-anchor : encode (ldur 3 25 29 448) ≡ 0xF85C03B9
+ldur-anchor = refl
+
+sub-high-anchor : encode (subImmHigh 31 31 1) ≡ 0xD14007FF
+sub-high-anchor = refl
 
 -- Round trips.
 roundtrip-movZ : decode (encode (movZ 5 48132 3)) ≡ some (movZ 5 48132 3)
@@ -78,3 +91,15 @@ roundtrip-stp = refl
 roundtrip-ubfm : decode (encode (ubfm 17 5 61 6)) ≡ some (ubfm 17 5 61 6)
 unfolding decode
 roundtrip-ubfm = refl
+
+roundtrip-subImmHigh : decode (encode (subImmHigh 31 31 2)) ≡ some (subImmHigh 31 31 2)
+unfolding decode
+roundtrip-subImmHigh = refl
+
+roundtrip-ldur : decode (encode (ldur 3 25 29 448)) ≡ some (ldur 3 25 29 448)
+unfolding decode
+roundtrip-ldur = refl
+
+roundtrip-stur : decode (encode (stur 3 25 29 448)) ≡ some (stur 3 25 29 448)
+unfolding decode
+roundtrip-stur = refl

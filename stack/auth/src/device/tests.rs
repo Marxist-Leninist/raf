@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 //! Both sign-ins at GitHub against a stand-in that answers as GitHub's pages
 //! say it does. No network: GitHub itself has not been asked.

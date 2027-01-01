@@ -289,20 +289,12 @@ fn stream(parts: impl IntoIterator<Item = (u32, u32)>) -> Vec<u8> {
 
 #[test]
 fn a_fixed_block_costs_no_new_tables() {
-    const MANY: usize = 100_000;
-    let time = |data: &[u8], size: usize| {
-        let start = std::time::Instant::now();
-        assert_eq!(inflate(data, size), Ok(vec![0; size]));
-        start.elapsed()
-    };
     // Each is ten bits: not the last block, the fixed code, the end.
-    let empty = std::iter::repeat_n((0b010, 10), MANY).chain([(0b011, 10)]);
-    // One block with as many zero bytes.
-    let zeros = [(0b011, 3)].into_iter().chain(std::iter::repeat_n((0b0000_1100, 8), MANY)).chain([(0, 7)]);
-    let (empty, zeros) = (stream(empty), stream(zeros));
-    let fair = (0..3).map(|_| time(&zeros, MANY)).min().unwrap();
-    let blocks = (0..3).map(|_| time(&empty, 0)).min().unwrap();
-    assert!(blocks < fair * 8, "{blocks:?} for empty blocks, {fair:?} for zeros");
+    let empty = stream(std::iter::repeat_n((0b010, 10), 1000).chain([(0b011, 10)]));
+    let before = crate::inflate::TABLES.get();
+    assert_eq!(inflate(&empty, 0), Ok(Vec::new()));
+    // Counted, not timed: the two of the fixed code, once for the stream.
+    assert_eq!(crate::inflate::TABLES.get() - before, 2);
 }
 
 #[test]

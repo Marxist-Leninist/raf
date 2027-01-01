@@ -1,0 +1,26 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the claims about the end of a loop speak of: each recurses on a list.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, ltb, true, ℕ, ◌&&◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌||◌,
+    ◌^◌
+
+abbrev pub digits_go : ℕ → List ℕ → Option ℕ
+digits_go value [] = Some value
+digits_go value (b ∷ rest) =
+  cond (ltb b 48 || ltb 57 b) None (digits_go ((value * 10 + (b - 48)) % 2 ^ 64) rest)
+
+abbrev pub number : List ℕ → Option ℕ
+number [] = None
+number (b ∷ rest) = digits_go 0 (b ∷ rest)
+
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same (a ∷ rest) (b ∷ others) = eqb a b && same rest others
+same _ _ = false
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest

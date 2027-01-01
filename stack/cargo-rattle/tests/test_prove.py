@@ -115,11 +115,13 @@ class Exec:
                 crate = command[command.index("--crate-name") + 1]
                 root = Path(command[-1])  # the real one writes its folder with `/` too, and the rest as it is asked for
                 files, included = ([root.parent.as_posix() + "/" + name for name in names.get(crate, [])] for names in (self.reads, self.includes))
-                lines = [{"reason": "crate", "version": 1, "files": [{"path": name} for name in [root.as_posix()] + files], "included_files": included}]
-                lines += [{"reason": "function", "version": 1, "path": name, "implementation": "foreign"}
+                lines = [{"reason": "crate", "version": 1, "crate": crate, "included_files": included,
+                          "files": [{"path": name} for name in [root.as_posix()] + files]}]
+                lines += [{"reason": "function", "version": 1, "path": name, "implementation": "foreign", "clauses": []}
                           for name in self.foreign.get(crate, [])]
                 if self.list_ends != "cut":
-                    lines.append({"reason": "contracts-finished", "version": 1})
+                    lines.append({"reason": "contracts-finished", "version": 1, "crate": crate,
+                                  "types": 0, "functions": len(lines) - 1, "clauses": 0})
                 path = Path(command[command.index("--output") + 1])
                 path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
             return 0, "", ""

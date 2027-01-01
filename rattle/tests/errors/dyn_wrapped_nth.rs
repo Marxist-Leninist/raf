@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! A library adapter around a type with its own `nth`. Rust calls the adapter's `nth`, which calls the type's own.

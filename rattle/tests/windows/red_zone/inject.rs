@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // inject.rs MODE SECONDS EXE [ARGS]: runs EXE and, from 1.5 s on, hits each of its threads for SECONDS: MODE apc = special user APCs

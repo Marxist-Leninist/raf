@@ -1,0 +1,18 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Make a public key from a secret, and a shared secret with the key of RFC 7748 section 6.1.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+const PEER: [u8; 32] = [
+    0xde, 0x9e, 0xdb, 0x7d, 0x7b, 0x7d, 0xc1, 0xb4, 0xd3, 0x5b, 0x61, 0xc2, 0xec, 0xe4, 0x35, 0x37,
+    0x3f, 0x83, 0x43, 0xc8, 0x5b, 0x78, 0x67, 0x4d, 0xad, 0xfc, 0x7e, 0x14, 0x6f, 0x88, 0x2b, 0x4f,
+];
+
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    core::hint::black_box(crypto::x25519::public_key(&secret));
+    match crypto::x25519::shared_secret(&secret, &PEER) {
+        Ok(shared) => { core::hint::black_box(shared); }
+        Err(_) => panic!("the peer's key was refused"),
+    }
+}

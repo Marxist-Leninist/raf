@@ -52,6 +52,7 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       antt_shards: ${{ steps.plan.outputs.antt_shards }}
       stack_parts: ${{ steps.plan.outputs.stack_parts }}
+      controls_parts: ${{ steps.plan.outputs.controls_parts }}
     steps:
       # The planner and the gate come from the base of the change: a change cannot loosen
       # the rule that says what it must pass. The change itself is only read as data.
@@ -182,13 +183,20 @@ jobs:
           python3 -B tools/check.py --ci --group scripts --base HEAD --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
 
   ci-controls:
-    name: stage 1, planted bugs in the CI tools
+    name: >-
+      stage 1, planted bugs in the CI tools,
+      part ${{ matrix.part }} of ${{ strategy.job-total }}
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.plan).ci }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # the plan of a base that does not name parts yet: one job
+        part: ${{ fromJSON(needs.plan.outputs.controls_parts || '[1]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -199,8 +207,11 @@ jobs:
       - name: Each planted bug must fail exactly its tests
         env:
           PLAN: ${{ needs.plan.outputs.plan }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
         run: |
           printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          export CONTROLS_SHARD="$PART/$PARTS"
           python3 -B tools/check.py --ci --group ci-controls --base HEAD --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
 
   stage1-rust:
@@ -372,6 +383,11 @@ jobs:
           if got != ("accepted", [], []):
               sys.exit(f"expected accepted with no axioms, got {got}")
           PY
+      - name: The proved kernel rechecks the Rattle proofs
+        # The logic, the reference front end's proofs and the backend's proofs, which the other jobs
+        # check with antt's main kernel. Some 3 minutes on 4 cores.
+        working-directory: .
+        run: bash .github/scripts/recheck_proved.sh antt/target/release/antt antt/target/release/antt-core
       - name: Check it again from the cache
         run: |
           ./target/release/antt check lib > out.txt 2>&1
@@ -694,7 +710,9 @@ jobs:
 
   rattle-compiler:
     name: Rattle, the compiler built from the change
-    needs: [plan, rattle-stamp, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust, antt-fast, stack-tests, ci-controls]
+    # Not after the tests of the scripts: they take minutes that every compiler change would wait. A red one still
+    # blocks the merge (ci-ok needs them) and stops rattle-select, and with it the tests and proofs.
+    needs: [plan, rattle-stamp, stage1-repo, stage1-workflows, stage1-rust, antt-fast, stack-tests, ci-controls]
     if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).bazel.enabled && (fromJSON(needs.plan.outputs.plan).bazel.compiler || (fromJSON(needs.plan.outputs.plan).bazel.run && needs.rattle-stamp.outputs.fresh != 'true')) && !fromJSON(needs.plan.outputs.plan).draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 300

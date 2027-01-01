@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Runs `std`'s `canonicalize` for Windows (`os/windows/files/canonical.rt`, and the real `files/names.rt` and

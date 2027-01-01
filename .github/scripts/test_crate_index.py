@@ -248,9 +248,29 @@ class Builder(unittest.TestCase):
                 manifest["rattle"] = "%040x" % rng.getrandbits(160)
             line = B.build_version(manifest, url="https://example.org/a/b%d.zip" % rng.randint(0, 99), sha256="%064x" % rng.getrandbits(256),
                                    size=rng.randint(22, 32 << 20), license="MIT OR (Apache-2.0 WITH LLVM-exception)",
-                                   description=rng.choice([None, "x", "\u00fc\u00df \"q\" \\ /"]))
+                                   description=rng.choice([None, "x", "\u00fc\u00df \"q\" \\ /"]), imported=rng.random() < 0.5)
             self.assertEqual(B.parse_line(line[:-1], "http", "line"), json.loads(line))
             self.assertTrue(line.endswith(b"\n") and line.count(b"\n") == 1)
+
+    def test_the_builder_takes_only_a_bool_as_imported(self):
+        args = dict(url=URL, sha256="0" * 64, size=100, license=LICENSE)
+        for value in (1, "false", 0, None):
+            with self.subTest(value):
+                with self.assertRaises(B.Stop) as caught:
+                    B.build_version(MANIFEST, imported=value, **args)
+                self.assertEqual(caught.exception.code, "field-type")
+        self.assertEqual(B.build_version(MANIFEST, imported=False, **args), B.build_version(MANIFEST, **args))
+
+    def test_the_cli_marks_an_imported_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Rattle.json"
+            path.write_text(json.dumps(MANIFEST))
+            out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="")
+            with contextlib.redirect_stdout(out):
+                code = B.main(["build", str(path), "--url", URL, "--sha256", "0" * 64, "--size", "100", "--license", LICENSE, "--imported"])
+            out.flush()
+        self.assertEqual(code, 0)
+        self.assertTrue(out.buffer.getvalue().endswith(b',"imported":true}\n'))
 
     def test_the_cli_builds_the_line(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1081,6 +1101,11 @@ class Archive(unittest.TestCase):
             '{"t":"version","vers":"0.1.0","url":"https://example.org/larger-0.1.0.zip","sha256":"%s","size":%d,"crates":["larger","larger_again"],'
             '"requires":{},"rattle":"347c7abccbaeb4e9160bfd1e9bba4b22986b2ebc","license":"Apache-2.0"}\n') % (hashlib.sha256(data).hexdigest(), len(data)))
         self.assertEqual(check(data, json.loads(line)).manifest["name"], NAME)
+
+    def test_the_archive_of_an_imported_record_passes(self):
+        data = zip_bytes(base())
+        record = {"t": "version", "vers": record_for(data)["vers"], "from": "github.com/someone/http", **record_for(data), "imported": True}
+        self.assertEqual(check(data, record).manifest["name"], NAME)
 
     def test_the_command_that_the_rfc_names_for_the_good_archive_is_the_same_archive(self):
         """cargo rattle pack (deflate, the manifest first) is what authors run: its archive passes too."""

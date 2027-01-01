@@ -10,6 +10,7 @@ use super::crate_items::{CrateItems, Found, Want};
 use super::imports::{globs_in, names_in};
 use super::levels::{Expectation, Lint, after_attributes, level_of, token_from};
 use super::mutable::{assigns, binds};
+use super::names::{is_snake_case, is_upper_case};
 use super::page::{Entry, Page, Place, end_of, start_of};
 use super::tokens::{Tokens, bare, is_name, only_reads};
 use super::unreachable::{Code, known_macro, panics};
@@ -57,11 +58,9 @@ pub fn may_be_missed<'a>(
         return true;
     };
     for index in 0..tokens.len() {
-        let (name, next) = (tokens.text(index), index.saturating_add(1));
-        // Such a macro may write anything, and such a module is in another file.
-        let is_call = tokens.text(next) == "!" && is_name(name);
-        if (is_call && (items.names.contains(&name) || !(panics(name) || only_reads(name))))
-            || (name == "mod" && tokens.text(next.saturating_add(1)) == ";")
+        // Such a module is in another file.
+        if may_write_anything(items, &tokens, index)
+            || (tokens.text(index) == "mod" && tokens.text(index.saturating_add(2)) == ";")
         {
             return true;
         }
@@ -114,8 +113,55 @@ pub fn may_be_missed<'a>(
                 },
             )
         }
+        // The crate's name may be one too, which a `#![..]` of the whole file is about. Only what that is about starts
+        // at a `#`.
+        Lint::NonSnakeCase | Lint::NonCamelCaseTypes | Lint::NonUpperCaseGlobals => {
+            token_from(page.text, it.start).1 == "#"
+                || seen.bound.iter().any(
+                    |&(name, _)| {
+                        // First: the word is read only for a name that is there.
+                        is_inside(start_of(name)) && {
+                            let word = word_at(page, name);
+                            // Another crate's constant may have it.
+                            if it.lint == Lint::NonUpperCaseGlobals {
+                                !is_upper_case(word)
+                            } else {
+                                !is_snake_case(word)
+                            }
+                        }
+                    },
+                )
+                || (0..tokens.len()).any(|index| may_hide_names(&tokens, index))
+        }
         // It only reads impls, so it says nothing of where it may have missed one.
         Lint::StdNameCollision | Lint::UnfulfilledLintExpectations => true,
+    }
+}
+
+/// Whether a macro is called there that isn't known, so it may stand for any code.
+#[never_panics]
+pub fn may_write_anything(items: &CrateItems<'_>, tokens: &Tokens<'_>, index: usize) -> bool {
+    let name = tokens.text(index);
+    tokens.text(index.saturating_add(1)) == "!"
+        && is_name(name)
+        && (items.names.contains(&name) || !(panics(name) || only_reads(name)))
+}
+
+/// Whether names may be there that the lints about their case don't look at: in the type of a function's pointer, in
+/// `for<'a>`, in an `extern` block's lifetimes, in the value of a constant or a static, in a block that is an array's
+/// length, or in what a macro is given.
+#[never_panics]
+fn may_hide_names(tokens: &Tokens<'_>, index: usize) -> bool {
+    let (name, next) = (tokens.text(index), tokens.text(index.saturating_add(1)));
+    match name {
+        "fn" => next == "(",
+        "const" | "static" => true,
+        "{" => {
+            let around = tokens.get(index).and_then(|it| it.around);
+            tokens.before(index, 1) == ";" && around.is_some_and(|open| tokens.text(open) == "[")
+        }
+        _ if name.starts_with('\'') => !name.ends_with('\'') && !is_snake_case(name),
+        _ => next == "!" && is_name(name),
     }
 }
 

@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 # Runs in a container WITH network: fetches Lean 4.36.0 and DeepMind's repo (pinned commit) into /v (volume w25-arm64cmp).
 import urllib.request, zipfile, tarfile, os, sys, hashlib

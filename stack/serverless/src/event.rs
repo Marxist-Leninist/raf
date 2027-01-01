@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! One HTTP event (payload version 2.0, as a Lambda function URL and an API
 //! Gateway HTTP API send it) in, the app's answer out, both as JSON.
 //!
@@ -26,7 +29,7 @@ pub enum BadEvent {
     Unsafe(&'static str),
     /// `body` is marked base64 but is not.
     BadBody,
-    /// The app's answer could not be read back (too large, say).
+    /// The app's answer could not be read back, or is larger than Lambda takes.
     NoAnswer,
 }
 
@@ -38,7 +41,12 @@ pub fn invoke(event: &str, router: &Router<Handler>) -> Result<String, BadEvent>
     server::handle(&mut pipe, router).map_err(|_| BadEvent::NoAnswer)?;
     let options = Options { max_body: MAX_ANSWER, ..Options::default() };
     let answer = client::receive(&mut Cursor::new(pipe.output), &method, &options).map_err(|_| BadEvent::NoAnswer)?;
-    Ok(json::encode(&answer_value(&answer)))
+    let text = json::encode(&answer_value(&answer));
+    // Lambda's limit is for this text: base64, escapes and headers have made it longer than the body.
+    if text.len() > MAX_ANSWER {
+        return Err(BadEvent::NoAnswer);
+    }
+    Ok(text)
 }
 
 /// The request the event stands for, written as HTTP/1.1, and its method.

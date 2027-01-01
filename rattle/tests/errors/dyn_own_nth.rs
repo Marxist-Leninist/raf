@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! A type with its own `nth`, used as a `dyn Iterator`. Rust calls its `nth` through the `dyn`. A `dyn` here has only

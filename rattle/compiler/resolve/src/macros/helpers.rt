@@ -5,7 +5,7 @@
 
 use super::finder::Finder;
 use super::is_built_in_derive;
-use crate::attributes::{Attributes, find_only, is_unknown, paths};
+use crate::attributes::{Attributes, find_only, is_path_name, is_unknown, paths};
 use crate::collect::Declared;
 use crate::error::Outcome;
 use crate::names::Position;
@@ -109,7 +109,14 @@ fn check_one(
         is_unknown(attribute),
         is_helper(definitions, entry, attribute.name())?,
     ) {
-        (true, false) => Err((span, Error::UnknownAttribute)),
+        (true, false) => Err((
+            span,
+            if is_path_name(attribute) {
+                Error::AttributeMacro
+            } else {
+                Error::UnknownAttribute
+            },
+        )),
         (false, true) => Err((span, Error::ReservedHelper)),
         (true, true) if attribute.is_inner() => Err((span, Error::MisplacedAttribute)),
         _ => Ok(()),

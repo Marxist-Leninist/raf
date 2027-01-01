@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // Allocate and free many small trees (the Benchmarks Game's binary-trees); the input file holds the depth.
 struct Node {

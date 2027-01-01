@@ -27,8 +27,10 @@ NEXT = "core::iter::iterator::Iterator::next"
 
 def listed(*paths, crate="hello"):
     """What the compiler writes for a crate that has just these functions."""
-    lines = [LINES[0]] + [BY_PATH[path] for path in paths] + [LINES[-1]]
-    return copy.deepcopy([dict(line, crate=crate) if line["reason"] != "function" else line for line in lines])
+    functions = [copy.deepcopy(BY_PATH[path]) if isinstance(path, str) else path for path in paths]
+    clauses = sum(not c["inherited"] for fn in functions for c in fn["clauses"])
+    return [dict(LINES[0], crate=crate), *functions,
+            dict(LINES[-1], crate=crate, types=0, functions=len(functions), clauses=clauses)]
 
 
 def trait_method(path, *clauses, parameters=()):
@@ -123,9 +125,9 @@ class ContractsTests(Case):
         line = copy.deepcopy(BY_PATH["one_of_each::impl-Score-for-Range::add_to"])
         line.update(clauses=[], clauses_complete=False, contract_from="app_a::Scale::by")
         line["parameters"][1]["name"] = "own_name"
-        self.fake.lists["app_a"] = listed(crate="app_a")[:1] + [
-            trait_method("app_a::Scale::by", ("ensures", "result ≡ factor"), parameters=("self", "factor"))]
-        self.fake.lists["app"] = listed(crate="app")[:1] + [line]
+        method = trait_method("app_a::Scale::by", ("ensures", "result ≡ factor"), parameters=("self", "factor"))
+        self.fake.lists["app_a"] = listed(method, crate="app_a")
+        self.fake.lists["app"] = listed(line, crate="app")
         code, lines, err = self.json(folder, "--bin", "app")
         self.assertEqual(code, 0, err)
         (made,) = [it for it in lines if it["reason"] == "function"]
@@ -149,6 +151,19 @@ class ContractsTests(Case):
         self.assertEqual([(c["text"], c["at"]) for c in lines[1]["clauses"]],
                          [("next_gives self.old result self.new", None)])
 
+    def test_a_present_but_unreadable_trait_list_is_not_silently_absent(self):
+        folder = self.project()
+        self.fake.lists["hello"] = listed("one_of_each::impl-Iterator-for-Countdown::next")
+        index = self.compiler / "std/contracts.jsonl"
+        for text in ('{"reason":', 'null', '{"version":1}'):
+            with self.subTest(text=text):
+                index.write_text(text, encoding="utf-8")
+                code, lines, err = self.json(folder)
+                warning, _, method, end = lines
+                self.assertEqual((warning["severity"], end["errors"]), ("warning", 0))
+                self.assertIn("contracts.jsonl", warning["message"])
+                self.assertEqual((code, method["clauses_complete"]), (0, False), err)
+
     def test_the_settings_of_a_crate_say_what_is_left_unproved(self):
         folder = self.project(extra={"crates": {"hello": {"path": ".", "deps": ["std"], "unproved": ["io-error"]}}})
         _, lines, _ = self.json(folder)
@@ -171,6 +186,39 @@ class ContractsTests(Case):
         code, out, err = self.contracts(folder)
         self.assertEqual((code, out), (101, ""))
         self.assertIn("Missing", err)
+
+    def test_a_partial_list_cannot_get_a_success_trailer(self):
+        folder = self.project()
+        whole = listed("one_of_each::midpoint")
+        for rows in ([], whole[:-1], whole[1:], whole + whole, [whole[0], None],
+                     [whole[0], {"version": 1, "reason": 1}, *whole[1:]],
+                     [dict(whole[0], reason="type"), *whole[1:-1], dict(whole[-1], types=1)],
+                     [*whole[:-1], dict(whole[-1], reason="end")],
+                     [whole[0], dict(whole[1], clauses=[{}]), whole[-1]],
+                     [whole[0], {"version": 1, "reason": "error"}, *whole[1:]],
+                     [*whole, whole[-1]], [whole[0], *whole],
+                     [whole[0], whole[-1]], [*whole[:-1], dict(whole[-1], clauses=0)],
+                     [*whole[:-1], dict(whole[-1], functions=True)], [*whole[:-1], dict(whole[-1], types=1)],
+                     [whole[0], dict(whole[1], clauses=None), whole[-1]],
+                     [whole[0], dict(whole[1], clauses=[None]), whole[-1]],
+                     [*whole[:-1], dict(whole[-1], crate="somewhere_else")]):
+            with self.subTest(rows=len(rows)):
+                self.fake.lists["hello"] = rows
+                code, lines, err = self.json(folder)
+                self.assertEqual(code, 1, err)
+                self.assertEqual([line["reason"] for line in lines], ["contracts-finished"])
+                self.assertIn("hello", lines[-1]["message"])
+                self.assertEqual(list((folder / "target/check").glob("*.jsonl")), [])
+        # Another record kind in this version is an extension, not a misplaced trailer.
+        self.fake.lists["hello"] = [whole[0], {"version": 1, "reason": "annotation"}, *whole[1:]]
+        self.assertEqual(self.json(folder)[0], 0)
+
+    def test_a_partial_dependency_cannot_supply_a_trait(self):
+        folder = self.two_crates()
+        self.fake.lists["app_a"] = listed(crate="app_a")[:-1]
+        code, out, err = self.contracts(folder, "--bin", "app")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("app_a", err)
 
     def test_an_older_or_a_newer_compiler_is_named_as_the_reason(self):
         folder = self.project()

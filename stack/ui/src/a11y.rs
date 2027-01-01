@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Accessible output: the accessibility tree a screen reader sees, the
 //! keyboard focus order, and a development check for unnamed controls.
 //!
@@ -151,6 +154,15 @@ impl Role {
     }
 }
 
+/// The checked state a screen reader announces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checked {
+    False,
+    True,
+    /// Some of what the checkbox stands for is checked.
+    Mixed,
+}
+
 /// States a screen reader announces. `None` means the state does not
 /// apply to the element.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -158,7 +170,7 @@ pub struct States {
     pub disabled: bool,
     pub required: bool,
     pub invalid: bool,
-    pub checked: Option<bool>,
+    pub checked: Option<Checked>,
     pub expanded: Option<bool>,
     pub selected: Option<bool>,
 }
@@ -379,9 +391,13 @@ fn name(node: &Node, role: &Role, index: &Index<'_>, label: Option<&str>) -> Str
 
 fn states(node: &Node, role: &Role) -> States {
     let checked = match role {
-        Role::CheckBox | Role::Radio | Role::Switch => {
-            Some(aria_bool(node, "aria-checked").unwrap_or_else(|| flag(node, "checked")))
-        }
+        Role::CheckBox | Role::Radio | Role::Switch => Some(match attr(node, "aria-checked") {
+            // Only a checkbox has a third state: on a radio button and a switch, ARIA reads "mixed" as false.
+            Some("mixed") if *role == Role::CheckBox => Checked::Mixed,
+            Some("mixed") => Checked::False,
+            _ if aria_bool(node, "aria-checked").unwrap_or_else(|| flag(node, "checked")) => Checked::True,
+            _ => Checked::False,
+        }),
         _ => None,
     };
     let selected = match role {

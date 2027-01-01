@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The groups `traits` and `dyn` of generate.py: generics, associated types and consts, default methods, operators, derives,
 trait objects, `Box`, `Rc` and `RefCell`. Each statement uses a template whose types are drawn from the seed; the template's

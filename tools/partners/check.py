@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Build partner projects with a published compiler package, twice, and say whether the products are the same.
+"""Build or prove partner projects with a compiler package, twice, and compare the products.
 
     python3 tools/partners/check.py --package rattle-x86_64-linux.tar.xz --out results.jsonl
     python3 tools/partners/check.py --package P.tar.gz --out r.jsonl --only bob
@@ -23,12 +23,33 @@ For each project of projects.json it makes, in Docker volumes of its own:
      output and the product, and checks out and fetches again, so the second build has nothing of the first one
      to read: it costs one more download. Only the Bazel binary is shared, and builds mount it read-only.
 
+A project of layout `package` is one with a `Rattle.json` and no Bazel. It is checked with the
+package's own `cargo-rattle`, and steps 1 and 3 are not made for it. Each of its two runs, with new
+volumes, is a git checkout at the pinned commit with network (no code of the project runs), and
+then, in one container without network, `cargo rattle prove --no-cache` and `cargo rattle status`,
+and then, in a container of its own without network, `cargo rattle test`. The dependencies of such a
+project have to be folders in its repository: nothing is downloaded (`--offline`). The product is
+what `prove` leaves in target/prove/bin. `proved` of the list is the number of functions that
+`status` has to count as proved (`proved`, `proved-up-to` and `proved-alone` together): fewer is a
+failure, and the functions that no proof covers are named. When `prove` refuses the project, the
+functions of its open goals are named. `tests` and the names of failed tests are the project's own
+word, since its code writes the text that they are read from.
+Its line of results has also `proved` [2], `recorded`,
+`tests` (the tests that ran, doc tests among them) [2] and `counts` (`status`, first run).
+
 WHAT RUNS WHERE. `bazel fetch` runs with network and DOES evaluate the project's MODULE.bazel and its repository
 rules, which can run any program (`repository_ctx.execute`). It runs as an ordinary user with no capabilities,
 sees only the volumes of that one project, holds no credential, and can write neither the checkout of this
 repository nor the Bazel binary. Every build runs without network, with the same limits, and limits of CPUs
 and memory. Nothing of a partner's runs outside a container. Hashes and sizes of the products and of Bazel are
 taken afterwards in a container that runs none of the project's code.
+
+THE RESULT IS THE RUNNER'S. Whether a step passed is the exit status of its container, never a line
+that it printed. For a `package` project the container whose output is read for the count of proved
+functions runs no code of the project, and the container that runs its tests mounts neither the
+product nor anything that a later step reads. For a Bazel project the build is the project's own
+definition, and its code runs beside the script that starts it: there the result is worth as much as
+that definition at the pinned commit.
 
 Each target is built twice, each time from an empty Bazel output folder (the downloaded repositories are
 kept), and one line of JSON per target goes to --out:
@@ -133,6 +154,92 @@ if [ $rc = 0 ]; then
 fi
 echo "@@RUN@@ rc=$rc t0=$t0 t1=$t1 peak=$(cat /tmp/peak 2>/dev/null || echo 0)"
 [ $rc = 0 ] || { echo "@@LOG@@"; tail -c 16384 /tmp/log | tail -n 25; }
+exit $rc
+"""
+
+# Runs inside the proof container of a `package` project (no network): prove and status, and no code
+# of the project. The folders come from the environment only for the tests of this script. Prints
+# `@@PROVED@@ {json}` and then `@@RUN@@ ...`, and ends with the status of the run.
+PROVE = r"""
+w=${W:-/w} o=${O:-/o} p=${P:-/p} k=${K:-/k/rattle-x86_64-linux}
+cd "$w/$NAME" || exit 3
+mkdir -p "$o/home"
+export HOME="$o/home"
+unset CARGO_RATTLE_HOME XDG_CACHE_HOME
+cr() { python3 "$k/cargo-rattle" "$@" --compiler "$k"; }
+( m=0; while sleep 2; do
+    s=$(ps -eo rss= | awk '{s+=$1} END{print s+0}')
+    [ "$s" -gt "$m" ] && { m=$s; echo $m > "$o/peak"; }
+  done ) &
+sp=$!
+t0=$(date +%s.%N)
+cr prove --offline --no-cache --message-format json -j "$JOBS" --target-dir "$o/target" \
+  > "$o/goals" 2> "$o/log"
+rc=$?
+t1=$(date +%s.%N); kill $sp 2>/dev/null
+rm -rf "$p/files" "$p/complete" "$o/status"
+if [ $rc = 0 ]; then
+  cr status --json --target-dir "$o/target" > "$o/status" 2>> "$o/log" || rc=71
+  mkdir -p "$p/files"
+  if [ ! -d "$o/target/prove/bin" ] || cp -R "$o/target/prove/bin/." "$p/files/"; then
+    touch "$p/complete"
+  else
+    rm -rf "$p/files"; rc=70
+  fi
+fi
+python3 -I -c "$SAY" "$o"
+echo "@@RUN@@ rc=$rc t0=$t0 t1=$t1 peak=$(cat "$o/peak" 2>/dev/null || echo 0)"
+[ $rc = 0 ] || { echo "@@LOG@@"; tail -c 16384 "$o/log" | tail -n 25; }
+exit $rc
+"""
+
+# Runs the project's tests in a container of their own (no network), which has the checkout and the
+# compiler and nothing of the result. Only its exit status decides.
+TEST = r"""
+w=${W:-/w} t=${T:-/tmp/t} k=${K:-/k/rattle-x86_64-linux}
+cd "$w/$NAME" || exit 3
+mkdir -p "$t/home"
+export HOME="$t/home"
+unset CARGO_RATTLE_HOME XDG_CACHE_HOME
+exec python3 "$k/cargo-rattle" test --offline -j "$JOBS" --target-dir "$t/test" --compiler "$k" 2>&1
+"""
+
+# The part of PROVE that reads what cargo rattle wrote: how many functions are proved, which ones no
+# proof covers, and where `prove` has an open goal.
+SAY = r"""
+import json, os, re, sys
+o = sys.argv[1]
+def lines(name):
+    try:
+        with open(os.path.join(o, name), encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+said = {"proved": None, "counts": {}, "uncovered": [], "goals": [], "tests": None, "failed": []}
+try:
+    with open(os.path.join(o, "status"), encoding="utf-8") as f:
+        status = json.load(f)
+except (OSError, ValueError):
+    status = None
+if status:
+    said["counts"] = status["summary"]
+    kinds = ("proved", "proved-up-to", "proved-alone")
+    said["proved"] = sum(status["summary"].get(k, 0) for k in kinds)
+    said["uncovered"] = ["%s::%s (%s:%s, %s)" % (c["name"], f["name"], f["file"], f["line"],
+                                                 f["state"])
+                         for c in status["crates"] for f in c["functions"]
+                         if f["state"] in ("unproved", "not-compiled")]
+for line in lines("goals"):
+    try:
+        d = json.loads(line)
+    except ValueError:
+        continue
+    if d.get("reason") in ("goal", "error") and d.get("severity") == "error":
+        where = (d.get("crate"), d.get("declaration") or "?", d.get("file"), d.get("line"))
+        said["goals"].append("%s::%s (%s:%s): %s" % (*where, str(d.get("message"))[:200]))
+for key in ("uncovered", "goals"):
+    said[key] = said[key][:50]
+print("@@PROVED@@ " + json.dumps(said))
 """
 
 # Runs in a container that runs none of the project's code: hashes of what came out, and of Bazel.
@@ -218,11 +325,17 @@ def module_flag(project):
     return "--override_module=rattle=/t/rattle" if project["layout"] == "module" else ""
 
 
+def package_layout(project):
+    """A project with a `Rattle.json`, which `cargo rattle` proves; the others are Bazel modules."""
+    return project["layout"] == "package"
+
+
 def validate(doc):
     """Returns the projects of a parsed projects.json, or raises ValueError that says what is wrong."""
     names = set()
     for p in doc["projects"]:
-        for key in ("name", "address", "commit", "layout", "targets"):
+        what = "proved" if p.get("layout") == "package" else "targets"
+        for key in ("name", "address", "commit", "layout", what):
             if key not in p:
                 raise ValueError(f"{p.get('name', '?')}: no {key}")
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", p["name"]) or p["name"] in names:
@@ -232,10 +345,16 @@ def validate(doc):
             raise ValueError(f"{p['name']}: commit must be 40 hex digits (64 in a repository with SHA-256 names), not a branch")
         if not ADDRESS.fullmatch(p["address"]):
             raise ValueError(f"{p['name']}: address must be a plain https address of a repository")
+        if p["layout"] not in ("third_party", "sibling", "module", "package"):
+            raise ValueError(f"{p['name']}: layout is third_party, sibling, module or package")
+        if package_layout(p):
+            if type(p["proved"]) is not int or p["proved"] < 1:
+                raise ValueError(f"{p['name']}: proved is the number of proved functions, above 0")
+            if "targets" in p:
+                raise ValueError(f"{p['name']}: a package has no targets: all of it is proved")
+            continue
         if not p["targets"]:
             raise ValueError(f"{p['name']}: targets is empty, so nothing would be built")
-        if p["layout"] not in ("third_party", "sibling", "module"):
-            raise ValueError(f"{p['name']}: layout is third_party, sibling or module")
         for target in p["targets"]:
             if not isinstance(target, list) or not target or not all(re.fullmatch(r"//[A-Za-z0-9_/.-]*:?[A-Za-z0-9_.+-]*", t) for t in target):
                 raise ValueError(f"{p['name']}: {target} has to be a list of Bazel labels")
@@ -262,15 +381,40 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def run_line(output):
-    """Reads the `@@RUN@@` line of a build container: a dict with rc, seconds, peak and the log tail."""
+def run_line(output, rc):
+    """A run as a dict with rc, seconds, peak and the log tail. RC is the exit status of the container, which
+    decides: the `@@RUN@@` line only says how long it took and how much memory."""
     line = next((l for l in output.splitlines() if l.startswith("@@RUN@@")), None)
     if line is None:
-        return {"rc": 125, "seconds": 0.0, "peak": 0, "size": None, "sum": None, "log": output[-1500:]}
+        return {"rc": rc or 125, "seconds": 0.0, "peak": 0, "size": None, "sum": None, "log": output[-1500:]}
     kv = dict(w.split("=", 1) for w in line.split()[1:] if "=" in w)
     log = output.split("@@LOG@@\n", 1)[1][-1500:] if "@@LOG@@" in output else ""
-    return {"rc": int(kv.get("rc", 125)), "seconds": round(float(kv["t1"]) - float(kv["t0"]), 1),
-            "peak": int(kv.get("peak") or 0) * 1024, "size": None, "sum": None, "log": log}
+    try:
+        seconds, peak = round(float(kv["t1"]) - float(kv["t0"]), 1), int(kv.get("peak") or 0) * 1024
+    except (KeyError, ValueError):
+        seconds, peak = 0.0, 0
+    return {"rc": rc, "seconds": seconds, "peak": peak, "size": None, "sum": None, "log": log}
+
+
+def tests_said(output):
+    """How many tests ran and which failed, from what the test container printed: the project's own word."""
+    ran, failed = 0, []
+    for line in output.splitlines():
+        result = re.match(r"test result: .{0,200}?\b([0-9]{1,9}) passed; ([0-9]{1,9}) failed;", line)
+        name = re.match(r"test (.{1,200}) \.\.\. FAILED", line)
+        if result:
+            ran += int(result[1]) + int(result[2])
+        elif name:
+            failed.append(name[1])
+    return {"tests": ran, "failed": failed[:50]}
+
+
+def add_tests(run, said, rc, output):
+    """Adds the test container to a run whose proof passed. Its exit status RC decides."""
+    said |= tests_said(output)
+    run["rc"] = rc
+    if rc:
+        run["log"] = output[-1500:]
 
 
 def hashes(output):
@@ -283,6 +427,32 @@ def hashes(output):
         elif l.startswith("@@BAZEL@@") and len(w) == 2:
             bazel = w[1]
     return files, bazel
+
+
+def proved_line(output):
+    """Reads the `@@PROVED@@` line of a proof container, which runs no code of the project."""
+    for l in output.splitlines():
+        if l.startswith("@@PROVED@@ "):
+            return json.loads(l[len("@@PROVED@@ "):])
+    return {"proved": None, "counts": {}, "uncovered": [], "goals": [], "tests": None, "failed": []}
+
+
+def complaints(said, recorded, rc):
+    """What to tell about one run of a package project; nothing when all is as recorded."""
+    out = []
+    if rc and said["goals"]:
+        out += ["open goal or error: " + g for g in said["goals"]]
+    if said["failed"]:
+        out += ["failed test: " + t for t in said["failed"]]
+    if said["proved"] is not None and said["proved"] != recorded:
+        less = said["proved"] < recorded
+        out.append(f"{said['proved']} functions proved, {recorded} recorded" +
+                   ("" if less else ": if this is meant, record the new number in projects.json"))
+        if less:
+            out += ["no proof covers " + f for f in said["uncovered"]] or [
+                "`status` calls no function unproved: one that had a contract has none now, "
+                "or is not listed"]
+    return out
 
 
 def product(files):
@@ -326,7 +496,10 @@ def table(lines):
         differ = d.get("differing_files")  # None unless both builds left files
         where = f", {len(differ)} of {files} files" if differ and files > 1 else ""
         same = {True: "yes" + of, False: f"no ({count}{where})", None: "no product"}[d["identical"]]
-        rows.append(f"| {d['project']} | `{d['target']}` | {d['exit'][0]}, {d['exit'][1]} | "
+        target = f"`{d['target']}`"
+        if d.get("recorded"):
+            target += f" ({d['proved'][0]} proved)"
+        rows.append(f"| {d['project']} | {target} | {d['exit'][0]}, {d['exit'][1]} | "
                     f"{d['seconds'][0]:.0f}, {d['seconds'][1]:.0f} | {peak:.1f} GiB | {size} | {same} | `{d['compiler_sha256'][:12]}` |")
     return "\n".join(rows) + "\n"
 
@@ -442,11 +615,11 @@ class Docker:
         if not self.command or posixpath.basename(self.command[0].replace("\\", "/")).lower() in ("ssh", "ssh.exe"):
             raise ValueError('--docker may not start with ssh: use "docker -H ssh://host" (ssh would run half of a script on the host)')
 
-    def run(self, args, stdin=None, check=True):
+    def run(self, args, stdin=None, check=True, status=False):
         code, out, err = capture(self.command + args, stdin)
         if check and code:
             raise RuntimeError(f"docker {' '.join(args[:6])} ... failed ({code}): {(out + err)[-800:]}")
-        return out + err
+        return (code, out + err) if status else out + err
 
     def volume(self, name):
         self.run(["volume", "create", name])
@@ -464,11 +637,12 @@ class Docker:
             args += ["-v", f"{vol}:{path}{':ro' if ro else ''}"]
         return args
 
-    def box(self, mounts, script, network=False, env=None, limits=False, stdin=None, check=True, argv=(), seconds=None):
+    def box(self, mounts, script, network=False, env=None, limits=False, stdin=None, check=True, argv=(), seconds=None,
+            status=False):
         # the deadline is kept inside the container: ending the docker command would leave the container running
         deadline = ["timeout", "-s", "KILL", str(seconds)] if seconds else []
         args = self.args(mounts, network, env, limits, stdin) + [self.image, *deadline, "bash", "-c", script, "box"] + list(argv)
-        return self.run(args, stdin=stdin, check=check)
+        return self.run(args, stdin=stdin, check=check, status=status)
 
     def unpack(self, volume, package):
         """Streams the package, checked member by member, into /p of the volume."""
@@ -484,6 +658,90 @@ class Docker:
         out = proc.stdout.read().decode(errors="replace")
         if proc.wait():
             raise RuntimeError("unpacking the package failed: " + out[-500:])
+
+
+GIT = "git -c core.hooksPath=/dev/null -c protocol.file.allow=never -c protocol.ext.allow=never"
+
+
+def checkout(p):
+    """The shell commands that put the project at its pinned commit into /w/NAME, without .git."""
+    n = p["name"]
+    return (f"mkdir -p /w/{n} && cd /w/{n} && {GIT} {git_init(p['commit'])} && "
+            f"{GIT} remote add origin {shlex.quote(p['address'])} && "
+            f"{GIT} fetch -q --depth 1 origin {p['commit']} && {GIT} checkout -q FETCH_HEAD && "
+            "rm -rf .git .bazeliskrc")
+
+
+def hash_product(d, mounts):
+    """Hashes the product at /p in a container that runs none of the project's code;
+    (files, Bazel hash, why refused)."""
+    most = (str(MAX_PRODUCT), str(MAX_PRODUCT_FILES))
+    said = d.box(mounts, HASH, limits=True, check=False, argv=most, seconds=READ_SECONDS)
+    files, bazel = hashes(said)
+    mark = "@@REFUSED@@ "
+    refused = next((l[len(mark):] for l in said.splitlines() if l.startswith(mark)), None)
+    return files, bazel, refused
+
+
+def compare(d, label, vol, runs):
+    """Says which output files of the two runs differ, and how many bytes; None when none does."""
+    if not (runs[0]["sum"] and runs[1]["sum"]):
+        return None
+    one, two = runs[0]["files"], runs[1]["files"]
+    paths = differing_files(one, two)
+    if not paths:
+        return None
+    both = [(vol[1]["p"], "/p1", True), (vol[2]["p"], "/p2", True)]
+    o = d.box(both, CMP, argv=paths, limits=True, check=False, seconds=READ_SECONDS)
+    print(f"{label}: these output files differ: {', '.join(paths)}", file=sys.stderr)
+    try:
+        count, first = parse_cmp(o)
+    except ValueError as e:
+        print(f"{label}: the products differ, but {e}", file=sys.stderr)
+        return None
+    differing = count + sum(differing_bytes(0, one.get(x, (0,))[0], two.get(x, (0,))[0]) for x in paths)
+    sizes = f"sizes {runs[0]['size']} and {runs[1]['size']}"
+    print(f"{label}: the products differ at {differing} bytes ({sizes}); "
+          "first offsets (1-based, bytes in octal):\n" + "\n".join(first), file=sys.stderr)
+    return differing
+
+
+def prove_package(d, p, tag, pkg, made, jobs):
+    """Proves a project of layout `package` twice; (the runs, what each said, their volumes)."""
+    n = p["name"]
+    runs, said, vol = [], [], {}
+    for i in (1, 2):
+        vol[i] = {k: f"{tag}-{k}-{n}-{i}" for k in ("w", "o", "p")}
+        for x in vol[i].values():
+            d.volume(x)
+            made.append(x)
+        d.box([(vol[i]["w"], "/w", False)], checkout(p), network=True)
+        # from here on no network: prove and test run what the project brings
+        mounts = [(vol[i]["w"], "/w", False), (pkg, "/k", True), (vol[i]["o"], "/o", False),
+                  (vol[i]["p"], "/p", False)]
+        env = {"NAME": n, "JOBS": jobs, "SAY": SAY}
+        code, output = d.box(mounts, PROVE, env=env, limits=True, check=False, status=True)
+        run = run_line(output, code)
+        said.append(proved_line(output))
+        files, _, refused = hash_product(d, [(vol[i]["p"], "/p", True)])
+        if run["rc"] == 0:  # the tests run the project's code: the checkout and the compiler, nothing of the result
+            add_tests(run, said[-1], *d.box(mounts[:2], TEST, env={"NAME": n, "JOBS": jobs}, limits=True,
+                                            check=False, status=True))
+        for k in ("w", "o"):
+            d.run(["volume", "rm", "-f", vol[i][k]], check=False)
+            made.remove(vol[i][k])
+        if files:
+            run["files"] = files
+            run["size"], run["sum"] = product(files)
+        if run["rc"] == 0 and (refused or said[-1]["proved"] is None):
+            run["rc"] = 70
+            run["log"] = refused or "cargo rattle status gave no list of the functions"
+        runs.append(run)
+        if run["rc"]:
+            print(f"{n} prove run {i}: exit {run['rc']}\n{run['log']}", file=sys.stderr)
+        for text in complaints(said[-1], p["proved"], run["rc"]):
+            print(f"{n} run {i}: {text}", file=sys.stderr)
+    return runs, said, vol
 
 
 def main(argv):
@@ -537,19 +795,38 @@ def main(argv):
         compiler = d.box(pkg, "sha256sum /p/rattle-x86_64-linux/rattle").split()[0]
         commit = build_info_commit(d.box(pkg, "cat /p/rattle-x86_64-linux/BUILD-INFO.md"))
         print(f"package {package_sha[:12]}, compiler {compiler[:12]}, commit {commit[:12]}", file=sys.stderr)
+        bazel_projects = not all(map(package_layout, projects))
         # Network on, no project code: the pinned Bazelisk, and this repository's checkout.
-        d.box([(shared["dl"], "/d", False)],
-              f"curl -fsSL -o /d/bazel {BAZELISK[0]} && echo '{BAZELISK[1]}  /d/bazel' | sha256sum --check --strict && chmod +x /d/bazel",
-              network=True)
-        git = "git -c core.hooksPath=/dev/null -c protocol.file.allow=never -c protocol.ext.allow=never"
-        d.box([(shared["tree"], "/t", False), (shared["pkg"], "/p", True)],
-              f"cd /t && {git} init -q . && {git} remote add origin {FOUNDATION} && "
-              f"{git} sparse-checkout set --no-cone '/rattle/' '/antt/' '!/antt/mathlib/' '/x86-model/' && "
-              f"{git} fetch -q --depth 1 --filter=blob:none origin {commit} && {git} checkout -q FETCH_HEAD && "
-              "mkdir -p rattle/build && cp /p/rattle-x86_64-linux/rattle rattle/build/rattle && rm -rf .git", network=True)
+        if bazel_projects:
+            d.box([(shared["dl"], "/d", False)],
+                  f"curl -fsSL -o /d/bazel {BAZELISK[0]} && echo '{BAZELISK[1]}  /d/bazel' | sha256sum --check --strict && chmod +x /d/bazel",
+                  network=True)
+            d.box([(shared["tree"], "/t", False), (shared["pkg"], "/p", True)],
+                  f"cd /t && {GIT} init -q . && {GIT} remote add origin {FOUNDATION} && "
+                  f"{GIT} sparse-checkout set --no-cone "
+                  "'/rattle/' '/antt/' '!/antt/mathlib/' '/x86-model/' && "
+                  f"{GIT} fetch -q --depth 1 --filter=blob:none origin {commit} && "
+                  f"{GIT} checkout -q FETCH_HEAD && "
+                  "mkdir -p rattle/build && cp /p/rattle-x86_64-linux/rattle rattle/build/rattle && rm -rf .git", network=True)
         with open(a.out, "w", encoding="utf-8") as out:
             for p in projects:
                 n, v = p["name"], own[p["name"]]
+                if package_layout(p):
+                    runs, said, vol = prove_package(d, p, tag, shared["pkg"], made, a.cpus)
+                    differing = compare(d, n, vol, runs)
+                    target = ["cargo rattle prove"]
+                    line = result_line(n, p["commit"], target, compiler, package_sha, runs,
+                                       differing)
+                    counted = [x["proved"] for x in said]
+                    line |= {"recorded": p["proved"], "proved": counted,
+                             "counts": said[0]["counts"], "tests": [x["tests"] for x in said]}
+                    out.write(json.dumps(line) + "\n")
+                    out.flush()
+                    print(json.dumps(line))
+                    fewer = any(c is not None and c < p["proved"] for c in counted)
+                    lost = fewer or any(r["rc"] for r in runs)
+                    status = max(status, 1 if lost else 2 if line["identical"] is False else 0)
+                    continue
                 link = ("mkdir -p third_party && ln -sfn /t third_party/rattle" if p["layout"] == "third_party"
                         else "ln -sfn /t /w/rattle")
                 for ti, target in enumerate(p["targets"]):
@@ -560,10 +837,8 @@ def main(argv):
                         for x in vol[i].values():
                             d.volume(x)
                             made.append(x)
-                        d.box([(vol[i]["w"], "/w", False)],
-                              f"mkdir -p /w/{n} && cd /w/{n} && {git} {git_init(p['commit'])} && {git} remote add origin {shlex.quote(p['address'])} && "
-                              f"{git} fetch -q --depth 1 origin {p['commit']} && {git} checkout -q FETCH_HEAD && rm -rf .git .bazeliskrc && {link}",
-                              network=True)
+                        source = [(vol[i]["w"], "/w", False)]
+                        d.box(source, f"{checkout(p)} && {link}", network=True)
                         if ti == 0 and i == 1:
                             # Bazelisk fetches the Bazel that .bazelversion names (the file is only read; the project's tools/bazel is never run),
                             # into a volume that every build mounts read-only.
@@ -586,11 +861,10 @@ def main(argv):
                         args = " ".join(filter(None, [module_flag(p), *target]))
                         d.box(mounts, f'mkdir -p /o/home && cd /w/{n} && bazel --output_user_root=/o/run fetch {args} '
                                       "--repository_cache=/c/repo 2>&1 | tail -3", network=True, env=bazel_env, check=False)
-                        run = run_line(d.box(mounts, BUILD, env=env, limits=True, check=False))
-                        said = d.box([(vol[i]["p"], "/p", True), (v["b"], "/b", True)], HASH, limits=True, check=False,
-                                     argv=(str(MAX_PRODUCT), str(MAX_PRODUCT_FILES)), seconds=READ_SECONDS)
-                        files, bazel = hashes(said)
-                        refused = next((l[len("@@REFUSED@@ "):] for l in said.splitlines() if l.startswith("@@REFUSED@@ ")), None)
+                        code, output = d.box(mounts, BUILD, env=env, limits=True, check=False, status=True)
+                        run = run_line(output, code)
+                        read = [(vol[i]["p"], "/p", True), (v["b"], "/b", True)]
+                        files, bazel, refused = hash_product(d, read)
                         for k in ("w", "c", "o"):
                             d.run(["volume", "rm", "-f", vol[i][k]], check=False)
                             made.remove(vol[i][k])
@@ -605,19 +879,7 @@ def main(argv):
                             print(f"{n} {' '.join(target)} run {i}: exit {run['rc']}\n{run['log']}", file=sys.stderr)
                     if len(runs) < 2:  # the project was refused
                         break
-                    differing = None
-                    if runs[0]["sum"] and runs[1]["sum"] and differing_files(runs[0]["files"], runs[1]["files"]):
-                        one, two = runs[0]["files"], runs[1]["files"]
-                        paths = differing_files(one, two)
-                        o = d.box([(vol[1]["p"], "/p1", True), (vol[2]["p"], "/p2", True)], CMP, argv=paths, limits=True, check=False, seconds=READ_SECONDS)
-                        print(f"{n} {' '.join(target)}: these output files differ: {', '.join(paths)}", file=sys.stderr)
-                        try:
-                            count, first = parse_cmp(o)
-                            differing = count + sum(differing_bytes(0, one.get(x, (0,))[0], two.get(x, (0,))[0]) for x in paths)
-                            print(f"{n} {' '.join(target)}: the products differ at {differing} bytes (sizes {runs[0]['size']} and {runs[1]['size']}); "
-                                  "first offsets (1-based, bytes in octal):\n" + "\n".join(first), file=sys.stderr)
-                        except ValueError as e:
-                            print(f"{n} {' '.join(target)}: the products differ, but {e}", file=sys.stderr)
+                    differing = compare(d, f"{n} {' '.join(target)}", vol, runs)
                     line = result_line(n, p["commit"], target, compiler, package_sha, runs, differing, bazel)
                     out.write(json.dumps(line) + "\n")
                     out.flush()

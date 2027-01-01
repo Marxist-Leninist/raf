@@ -24,12 +24,16 @@ if sys.version_info < (3, 11):
                 break
         except (OSError, subprocess.SubprocessError):
             pass
+    import os, shlex
+    # the file itself, by its whole path: `python3.11 cargo-rattle` is looked for in the folder one is in, not on PATH
+    here = os.path.abspath(sys.argv[0])
+    here = '"%s"' % here if sys.platform == "win32" else shlex.quote(here)
     sys.exit("cargo-rattle: this needs Python 3.11 or later, and this is Python %d.%d.%d (%s). Start it with %s "
              "(any Python from 3.11 on works)" % (
                  sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python",
-                 "`python3.%d cargo-rattle ...`, which is on your PATH" % found if found else
-                 "a newer one, as `python3.11 cargo-rattle ...` (`py -3.11 cargo-rattle ...` on Windows), "
-                 "after installing one"))
+                 "`python3.%d %s ...`" % (found, here) if found else
+                 "a newer one, as `%s %s ...`, after installing one"
+                 % ("py -3.11" if sys.platform == "win32" else "python3.11", here)))
 
 
 def _program(folder):

@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """remote.py: the answer is `pass` only for Bazel status 0, every other case leaves the GitHub jobs to run, and the key stays out of sight."""
 import argparse

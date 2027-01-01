@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- A load or store whose base is SP stops when SP is not a multiple of 16: `step` is `none`, as for a word the model does not know. The

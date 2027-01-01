@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Writes src/Insn.antt from ../../A64/Insn.lean: one constructor per `| name (args : Type)` line.
 
@@ -17,7 +17,7 @@ OUT = HERE / "src" / "Insn.antt"
 
 def generate():
     src = LEAN.read_text(encoding="utf-8")
-    out = ["-- Copyright 2026 Open Rattle contributors",
+    out = ["-- Copyright 2026 Rattle Foundation contributors",
            "-- SPDX-License-Identifier: Apache-2.0", "",
            "-- Generated from A64/Insn.lean by tools/lean2antt_insn.py: do not edit by hand.",
            "-- A field `Fin n` of the Lean type is a native number below `n` here; `decode` makes only such numbers.",

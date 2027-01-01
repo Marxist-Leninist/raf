@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The five-body solar system of the Computer Language Benchmarks Game; the input file holds the number of steps.
 #[derive(Clone, Copy)]

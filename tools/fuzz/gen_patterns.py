@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The group `patterns` of generate.py: enums with payloads of many shapes, and matches over them with nested patterns,
 bindings (`x @ 1..=5`), or-patterns, ranges, guards, tuples of scrutinees and binding by reference.
@@ -11,6 +11,31 @@ INT_TYPES = ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64", "u128", "i128
 
 
 class Patterns:
+    def guarded_moves(self):
+        # A rejected arm keeps the effects of its guard, not the move of the
+        # payload. Run the same match with each possible winner.
+        rng = self.guards_rng
+        first, second = rng.sample(range(1, 10), 2)
+        self.reg("guards", [
+            "fn try_arm(log: &mut u32, arm: u32, word: &str, wanted: usize) -> bool {",
+            "    *log = *log * 10 + arm;",
+            "    word.len() == wanted",
+            "}",
+        ])
+        word = rng.choice(["a", "oak", "é", "λx", ""])
+        return ["{", f'    let label = "{word}";',
+                f"    println!(\"arms {first} {second}\");",
+                "    for offset in 0..3usize {",
+                "        let mut log = 0u32;",
+                "        let row = (String::from(label), label.len());",
+                "        let (winner, kept) = match row {",
+                f"            (s, n) if try_arm(&mut log, {first}, &s, n + offset) => (1, s),",
+                f"            (s, n) if try_arm(&mut log, {second}, &s, n + offset - 1) => (2, s),",
+                "            (s, _) => (3, s),",
+                "        };",
+                '        println!("guard {} {} <{}>", winner, log, kept);',
+                "    }", "}"]
+
     def pat_type(self, depth, enums_below):
         rng = self.rng
         pick = rng.randrange(10 if depth > 0 else 4)

@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! `<&str>::name`, `<&[T]>::name` and `<&Path>::name` name a trait's function for the reference itself, if

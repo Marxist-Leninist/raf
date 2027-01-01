@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for commands that write in a project's folder: a link in it, or a name in its manifest that is
@@ -10,8 +10,10 @@ Run: python3 -m unittest discover -s tests -v
 import contextlib
 import json
 import os
+import shutil
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -282,6 +284,178 @@ class ProjectLinkTests(unittest.TestCase):
         (self.prog / "more").unlink()
         (self.prog / "same.rt").symlink_to(self.prog / "src/lib.rt")
         self.accepted("pack")
+
+    def packed(self):
+        """What `pack` says, and the archive's files with their bytes."""
+        with _cwd(self.prog):
+            code, _, err = run_cargo_rattle("pack")
+        self.assertEqual(code, 0, err)
+        with zipfile.ZipFile(self.prog / "app-0.1.0.zip") as archive:
+            return err, {name[len("app-0.1.0/"):]: archive.read(name) for name in archive.namelist()}
+
+    def test_pack_takes_the_files_behind_a_link_to_a_folder(self):
+        (self.prog / "shared/deep").mkdir(parents=True)
+        (self.prog / "shared/part.rt").write_text("// part\n")
+        (self.prog / "more").mkdir()
+        (self.prog / "more/other.rt").write_text("// other\n")
+        (self.prog / "shared/deep/more").symlink_to("../../more", target_is_directory=True)
+        (self.prog / "src/shared").symlink_to("../shared", target_is_directory=True)
+        _, linked = self.packed()
+        self.assertEqual(sorted(linked), [
+            "Rattle.json", "more/other.rt", "shared/deep/more/other.rt", "shared/part.rt", "src/lib.rt",
+            "src/shared/deep/more/other.rt", "src/shared/part.rt"])
+        self.assertEqual(linked["src/shared/part.rt"], b"// part\n")
+        for link, to in (("shared/deep/more", "more"), ("src/shared", "shared")):  # as with the folders themselves
+            (self.prog / link).unlink()
+            shutil.copytree(self.prog / to, self.prog / link)
+        self.assertEqual(self.packed()[1], linked)
+
+    def test_a_link_with_the_name_of_a_file_that_pack_leaves_out_is_left_out_and_stops_nothing(self):
+        """`add` refuses an archive with a part of such a name, and the package may do without the link."""
+        (self.prog / ".git").mkdir()
+        (self.prog / "src/deep").mkdir()
+        (self.prog / ".git/config").write_text("secret")
+        for name, to in (("build", self.away), ("src/Workspace", self.away), ("src/rules.bzl", "../.git"),
+                         ("src/build", "../.git"), ("workspace", "."), ("build", "src"),
+                         ("src/BUILD.bazel", "deep"), ("src/more.bzl", "deep")):
+            with self.subTest(name=name):
+                (self.prog / name).symlink_to(to, target_is_directory=True)
+                self.assertEqual(self.packed(), ("", {"Rattle.json": mock.ANY, "src/lib.rt": mock.ANY}))
+                (self.prog / name).unlink()
+        (self.away / "in").mkdir()
+        (self.prog / "build").symlink_to(self.away / "in", target_is_directory=True)
+        self.away.chmod(0)  # whether there is a folder can't be asked, and nothing of it is packed
+        self.addCleanup(self.away.chmod, 0o700)
+        self.assertEqual(sorted(self.packed()[1]), ["Rattle.json", "src/lib.rt"])
+
+    def test_pack_does_not_ask_where_a_link_leads_that_is_git_s_or_in_target(self):
+        (self.prog / "target/debug").mkdir(parents=True)
+        for link in (".git", "target/debug/away"):
+            (self.prog / link).symlink_to(self.away, target_is_directory=True)
+            self.assertEqual(sorted(self.packed()[1]), ["Rattle.json", "src/lib.rt"])
+
+    def test_the_note_about_target_names_the_whole_path(self):
+        (self.prog / "target/debug").mkdir(parents=True)
+        (self.prog / "src" / ("long" * 20)).symlink_to("../target/debug", target_is_directory=True)
+        self.assertIn('"src/%s" leads into target' % ("long" * 20), self.packed()[0])
+
+    def test_pack_takes_them_from_the_folder_that_the_link_leads_to_as_well(self):
+        (self.prog / "shared").mkdir()
+        (self.prog / "shared/part.rt").write_text("// part\n")
+        (self.prog / "src/shared").symlink_to("../shared", target_is_directory=True)
+        with _cwd(self.prog / "shared"):
+            code, _, err = run_cargo_rattle("pack", "..")
+            self.assertEqual(code, 0, err)
+            with zipfile.ZipFile("app-0.1.0.zip") as archive:
+                self.assertIn("app-0.1.0/src/shared/part.rt", archive.namelist())
+
+    def test_pack_takes_each_file_behind_a_junction_once(self):
+        """Python takes a junction of Windows for a folder. So does this test: the folder is there, and only `is_link` and
+        `_resolved` say that it leads elsewhere."""
+        for name in ("shared", "src/shared", "target", "src/made"):
+            (self.prog / name).mkdir()
+            (self.prog / name / "part.rt").write_text("// part\n")
+        leads = {"src/shared": self.prog / "shared", "src/made": self.prog / "target"}
+        is_link, resolved = cargo_rattle.is_link, cargo_rattle._resolved
+        with mock.patch.object(cargo_rattle, "is_link", lambda path: Path(path).as_posix() in leads or is_link(path)), \
+                mock.patch.object(cargo_rattle, "_resolved", lambda path: (
+                    leads[path.as_posix()].resolve() if path.as_posix() in leads else resolved(path))):
+            self.accepted("pack")
+        with zipfile.ZipFile(self.prog / "app-0.1.0.zip") as archive:
+            self.assertEqual(sorted(archive.namelist()), ["app-0.1.0/" + name for name in (
+                "Rattle.json", "shared/part.rt", "src/lib.rt", "src/shared/part.rt")])
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "root reads every folder, and Windows has no such mode")
+    def test_pack_refuses_an_unreadable_folder_but_not_in_target(self):
+        for folder in (self.prog / "target/locked", self.prog / "src/locked"):
+            folder.mkdir(parents=True)
+            folder.chmod(0)
+            self.addCleanup(folder.chmod, 0o700)
+            if folder.parent.name == "target":
+                self.accepted("pack")
+        self.refused("pack", says="permission denied")
+
+    def test_pack_refuses_a_link_to_a_folder_that_it_is_in(self):
+        (self.prog / "src/a").mkdir()
+        (self.prog / "src/b").mkdir()
+        for links in ({"src/up": ".."}, {"src/a/up": "../../src"}, {"src/a/b": "../b", "src/b/a": "../a"}):
+            for link, to in links.items():
+                (self.prog / link).symlink_to(to, target_is_directory=True)
+            self.refused("pack", says="a folder that it is in itself")
+            self.assertFalse((self.prog / "app-0.1.0.zip").exists())
+            for link in links:
+                (self.prog / link).unlink()
+
+    def test_pack_stops_at_links_that_make_more_paths_than_an_archive_has(self):
+        for number in range(60):
+            (self.prog / "src" / ("m%d.rt" % number)).write_text("")
+        for level in range(6):
+            (self.prog / ("l%d" % level)).mkdir()
+        (self.prog / "l5/end").symlink_to("../l4", target_is_directory=True)
+        with mock.patch.object(cargo_rattle, "MOST_ENTRIES", 40):
+            self.accepted("pack")  # what no link leads to is not counted: it can be in .git or target
+        for number in range(40):
+            (self.prog / "l4" / ("m%d" % number)).mkdir()
+        with mock.patch.object(cargo_rattle, "MOST_ENTRIES", 40):
+            self.accepted("pack")  # exactly the most
+        with mock.patch.object(cargo_rattle, "MOST_ENTRIES", 39):
+            self.refused("pack", says="make more than 39 paths")
+        shutil.rmtree(self.prog / "l4")
+        (self.prog / "l4").mkdir()
+        (self.prog / "l5/end").unlink()
+        (self.prog / "app-0.1.0.zip").unlink()
+        for level in range(5):
+            for name in "ab":
+                (self.prog / ("l%d" % level) / name).symlink_to("../l%d" % (level + 1), target_is_directory=True)
+        with mock.patch.object(cargo_rattle, "MOST_ENTRIES", 40):
+            self.refused("pack", says="make more than 40 paths")
+        for number in range(200):  # and it doesn't list the rest of them before it says so
+            (self.prog / "l5" / ("m%d.rt" % number)).write_text("")
+        listed = []
+        walk = cargo_rattle._paths_below
+        with mock.patch.object(cargo_rattle, "MOST_ENTRIES", 40), \
+                mock.patch.object(cargo_rattle, "_paths_below",
+                                  lambda at, errors: (listed.append(p) or p for p in walk(at, errors))):
+            self.refused("pack", says="make more than 40 paths")
+        self.assertEqual(len(listed) - sum(1 for _ in walk(self.prog, {})), 41)
+        self.assertEqual(list(self.prog.glob("*.zip")), [])
+
+    def test_pack_takes_nothing_from_target_through_a_link_and_says_so(self):
+        (self.prog / "out/debug").mkdir(parents=True)
+        (self.prog / "out/debug/app").write_text("built")
+        (self.prog / "target").symlink_to("out", target_is_directory=True)
+        err, files = self.packed()
+        self.assertEqual((err, sorted(files)), ("", ["Rattle.json", "out/debug/app", "src/lib.rt"]))
+        (self.prog / "target").unlink()
+        (self.prog / "out").rename(self.prog / "target")
+        (self.prog / "src/made").symlink_to("../target/debug", target_is_directory=True)
+        err, files = self.packed()
+        self.assertEqual(sorted(files), ["Rattle.json", "src/lib.rt"])
+        self.assertIn('"src/made" leads into target, and nothing in there goes into the archive', err)
+        (self.prog / "src/made").unlink()
+        (self.prog / "src/one.rt").symlink_to("../target/debug/app")  # a link to a file is that file, as before
+        err, files = self.packed()
+        self.assertEqual((err, files.get("src/one.rt")), ("", b"built"))
+
+    def test_a_link_to_target_in_capitals_leads_there_if_the_disk_sees_no_difference(self):
+        (self.prog / "target/debug").mkdir(parents=True)
+        (self.prog / "target/debug/app").write_text("built")
+        same = (self.prog / "TARGET").exists()
+        (self.prog / "TARGET/debug").mkdir(parents=True, exist_ok=True)
+        (self.prog / "TARGET/debug/own").write_text("mine")
+        (self.prog / "src/made").symlink_to("../TARGET/debug", target_is_directory=True)
+        err, files = self.packed()
+        self.assertEqual("leads into target" in err, same)
+        self.assertEqual([f for f in files if f.startswith("src/made")], [] if same else ["src/made/own"])
+        with mock.patch.object(Path, "samefile", return_value=not same):  # a disk of the other kind
+            self.assertEqual("leads into target" in self.packed()[0], not same)
+        shutil.rmtree(self.prog / "target")
+        (self.prog / "TARGET/debug").mkdir(parents=True, exist_ok=True)
+        (self.prog / "TARGET/debug/own").write_text("mine")
+        exists = Path.exists  # and a disk that sees a difference, where there is no `target`
+        with mock.patch.object(Path, "exists", lambda path, **how: path.name != "target" and exists(path, **how)), \
+                mock.patch.object(Path, "samefile", side_effect=FileNotFoundError):
+            self.assertIn("src/made/own", self.packed()[1])
 
     def test_the_vendor_folder_is_not_a_link(self):
         self.manifest({"packages": {"tiny": self.entry()}})

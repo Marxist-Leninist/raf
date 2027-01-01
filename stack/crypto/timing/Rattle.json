@@ -1,0 +1,85 @@
+{
+  "name": "crypto-timing",
+  "version": "0.1.0",
+  "crates": {
+    "compare": {
+      "path": "compare",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "hashing": {
+      "path": "hashing",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "keys": {
+      "path": "keys",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "sealing": {
+      "path": "sealing",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "aesgcm": {
+      "path": "aesgcm",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "exchange": {
+      "path": "exchange",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "p256sign": {
+      "path": "p256sign",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "p256dh": {
+      "path": "p256dh",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "mlkem": {
+      "path": "mlkem",
+      "deps": [
+        "std",
+        "crypto"
+      ]
+    },
+    "leaky": {
+      "path": "leaky",
+      "deps": [
+        "std"
+      ]
+    }
+  },
+  "packages": {
+    "crypto": {
+      "version": "0.1.0",
+      "path": ".."
+    },
+    "foreign": {
+      "version": "0.1.0",
+      "path": "../../foreign"
+    }
+  }
+}

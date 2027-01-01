@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 # The whole benchmark as one command, from the unpacked Rattle package to the page's tables.
 #

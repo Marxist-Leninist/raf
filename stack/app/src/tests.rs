@@ -471,14 +471,16 @@ const tell = async (type, data) => {
 };
 "#;
 
-/// Runs the reload script in Node.
+/// Runs the reload script in Node, and gives what it says of each event.
 fn told(address: &str, events: &[(&str, &str)]) -> String {
+    let steps: String = events.iter().map(|(event, path)| format!("await tell({event:?}, {path:?});\n")).collect();
+    in_node(address, &steps)
+}
+
+/// Runs the reload script and then `steps` in Node, and gives what they print.
+fn in_node(address: &str, steps: &str) -> String {
     let dir = folder("told");
-    let mut program = format!("const address = {address:?};\n{BROWSER}{}(async () => {{\nawait settle();\n", watch::RELOAD_JS);
-    for (event, path) in events {
-        program.push_str(&format!("await tell({event:?}, {path:?});\n"));
-    }
-    program.push_str("})();\n");
+    let program = format!("const address = {address:?};\n{BROWSER}{}(async () => {{\nawait settle();\n{steps}}})();\n", watch::RELOAD_JS);
     fs::write(dir.join("told.js"), program).unwrap();
     let run = std::process::Command::new("node").arg(dir.join("told.js")).output().expect("node runs (the stack tests need Node.js)");
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -513,6 +515,24 @@ fn an_edited_sheet_or_page_shows_whatever_its_name_and_however_it_is_loaded() {
         let shown = told(address, &[("markup", file), ("markup", "equipe.html")]);
         assert_eq!(shown, format!("markup {file}: patch\nmarkup equipe.html: nothing\n"));
     }
+}
+
+#[test]
+fn an_edit_that_is_taken_back_shows_and_a_later_one_leaves_what_a_script_wrote() {
+    let steps = r#"
+const edit = async (data) => {
+  text = data;
+  await heard.markup({ data: "index.html" });
+  console.log(document.body.data);
+};
+await edit("two");
+await edit("one");
+await edit("three");
+document.body.data = "written by a script";
+await edit("three");
+console.log(said.length);
+"#;
+    assert_eq!(in_node("/", steps), "two\none\nthree\nwritten by a script\n0\n");
 }
 
 #[test]

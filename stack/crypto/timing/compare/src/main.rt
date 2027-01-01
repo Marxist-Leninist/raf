@@ -1,0 +1,14 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Compare secret bytes with zeros and with themselves. Against zeros, the secrets of the tool first differ at
+//! byte 0, at byte 31 and nowhere, so a comparison that stops early takes another path for some of them.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    let copy = *core::hint::black_box(&SECRET);
+    let other = [0u8; 32];
+    core::hint::black_box(crypto::ct::eq(&secret, &other));
+    core::hint::black_box(crypto::ct::eq(&secret, &copy));
+}

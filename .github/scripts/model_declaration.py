@@ -87,6 +87,10 @@ TOOLS = set("claude codex cursor copilot opencode antigravity aider windsurf cli
 FAMILY = VAGUE | set("claude opus sonnet haiku fable gpt chatgpt gemini llama mistral deepseek codex composer".split())
 
 
+# Small words that belong to a tool's name and don't begin it: `Gemini web app`.
+KIND = {"app", "web", "cli"}
+
+
 def harness_before(text):
     """The tool named right before a parenthesis: up to three words after the last comma, colon or sentence end."""
     text = re.sub(r"\s+v?\d+(\.\d+)*\s*$", "", text)  # the tool's own version (PrivacyOnion)
@@ -95,10 +99,10 @@ def harness_before(text):
     for w in reversed(tail.split()):
         w = w.strip("*_`\"'")
         ok = re.fullmatch(r"[A-Za-z][\w.+/-]*", w) and w.lower() not in STOP
-        if not ok or (words and not w[0].isupper()) or len(words) == 3:
+        if not ok or (words and not w[0].isupper() and w not in KIND) or len(words) == 3:
             break
         words.append(w)
-        if not w[0].isupper():
+        if not w[0].isupper() and w not in KIND:
             break
     return " ".join(reversed(words))
 
@@ -124,7 +128,7 @@ def read_field(field):
                 bad.append(problem)
     for part in re.split(r",|;|\band\b|\s\+\s|\.(?:\s|$)", re.sub(r"\([^()]*\)", "()", field)):
         words = set(re.sub(r"[\s*_`]+", " ", part).lower().split())
-        if words & TOOLS and words <= TOOLS | {"code", "cli"}:
+        if words & TOOLS and words <= TOOLS | KIND | {"code"}:
             bad.append(f"'{part.strip()}' names a tool and no model: write `Harness (model)`, e.g. {EXAMPLE}")
     return found, bad
 

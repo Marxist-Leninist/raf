@@ -698,15 +698,21 @@ fn the_fixtures_pinned_not_structural() {
         loops,
         [
             "ABlankWhoseShapeAnInstanceCanMoveIsNotRead",
+            "ACallAtTheValueThatWasTakenApart",
+            "ACallBehindALetOfTheArgument",
             "ACallInABindersAnnotationDoesNotDescend",
             "ACallInATypeThatAMotiveAbstractsDoesNotDescend",
             "ACallThatChangesARecursiveFieldDoesNotKeepIt",
+            "ACallThatGrowsUnderItsConstructor",
+            "ACallThatShrinksOneArgumentAndGrowsTheOther",
+            "ACallThatSwapsItsTwoArguments",
             "ACallWritesItsPatternAbbrevAgain",
             "ALaterFunctionOfABlockCallsOnNoPartOfItsPatterns",
             "ASectionOfTheFunctionThatDoesNotDescend",
             "MutualSiblingNotField",
             "MutualSiblingOnVariable",
             "NotStructural",
+            "TwoFunctionsThatCallEachOtherWithoutShrinking",
             "WhereNotStructural"
         ],
         "{moved}"

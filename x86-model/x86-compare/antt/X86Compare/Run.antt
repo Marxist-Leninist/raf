@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 -- Mirrors x86-compare/X86Compare/Run.lean and the verdict of Compare.lean: runs one instruction of the AnTT model from a
 -- recorded state, answers what the model leaves open as a process with one thread sees it, and says whether the state

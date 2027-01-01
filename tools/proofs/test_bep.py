@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tests of bep.py with made-up build events and logs: python3 -m unittest discover -s tools/proofs"""
 import json

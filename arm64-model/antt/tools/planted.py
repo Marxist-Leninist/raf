@@ -13,6 +13,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(HERE)
 # (name, file, old, new, module that must be refused); a file starting with "+" is a module copied in from tools/plants/.
 PLANTS = [
+    ("sub with a shifted immediate does not shift", "src/Exec.antt", "(wsub (readRegSP s rn) (imm * 4096))", "(wsub (readRegSP s rn) imm)", "CasesEmu"),
+    ("the offset of ldur is not sign-extended", "src/Exec.antt", "(readMem s (wadd (readRegSP s rn) (sext 9 imm)))", "(readMem s (wadd (readRegSP s rn) imm))", "CasesEmu"),
+    ("the offset of stur is not sign-extended", "src/Exec.antt", "(wadd (readRegSP s rn) (sext 9 imm)) (readReg s rt)", "(wadd (readRegSP s rn) imm) (readReg s rt)", "CasesEmu"),
+    ("a word of main for Linux as built today is wrong", "src/Main42.antt", "0xd2800549", "0xd2800569", None),
+    ("a word of main for macOS as built today is wrong", "src/Main42Mac.antt", "0xd2800549", "0xd2800569", None),
+    ("a word of the mended sum as built today is wrong", "src/SumFixedCode.antt", "0x8b010000", "0xcb010000", None),
+    ("a word of the mended largest as built today is wrong", "src/LargestFixedCode.antt", "0x54000062", "0x54000063", None),
+    ("a word of the caller of wrapping_add as built today is wrong", "src/WrapMain.antt", "0xd2801900", "0xd2801920", None),
+    ("a word of wrapping_add as built today is wrong", "src/WrapAdd.antt", "0x8b080220", "0xcb080220", None),
+    ("a word of the folded main as built today is wrong", "src/WrapFolded.antt", "0xd2800580", "0xd2800560", None),
     ("the carry-in of addFlags is dropped", "src/Exec.antt", "ltb 18446744073709551615 (x + y + cin)", "ltb 18446744073709551615 (x + y)", "CasesEmu"),
     ("a byte of sum: add becomes sub", "src/SumCode.antt", "0x8b010000", "0xcb010000", None),
     ("a byte of sum: b.cs becomes b.cc", "src/SumCode.antt", "0x54000182", "0x54000183", None),
@@ -34,6 +44,12 @@ PLANTS = [
     ("the premise that SP is a multiple of 16 is dropped from sum", "src/SumTheorem.antt", "pub align : s.sp % 16 ≡ 0", "pub align : 0 ≡ 0", "SumTheorem"),
     ("the premise that SP is a multiple of 16 is dropped from main", "src/Main42Theorem.antt", "pub align : s.sp % 16 ≡ 0", "pub align : 0 ≡ 0", "Main42Theorem"),
     ("the compare of largest is turned round in the words (b.cs becomes b.cc)", "src/LargestCode.antt", "0x54000062", "0x54000063", None),
+    ("the branch of the stack check is turned round", "src/StackCheck.antt", "some 0x5400004a)", "some 0x5400004b)", "StackCheck"),
+    ("the stack check is said to write x10", "src/StackCheck.antt", "x9Low n = 0xD10003E9", "x9Low n = 0xD10003EA", "StackCheck"),
+    ("sumFramed is given a check of a smaller frame", "src/SumFramed.antt", "0xd10383e9", "0xd10343e9", "SumFramed"),
+    ("sumFramed says the result is one more", "src/SumFramed.antt", "× (r.regs 0 ≡ tri (s.regs 0) % 18446744073709551616)",
+     "× (r.regs 0 ≡ (tri (s.regs 0) + 1) % 18446744073709551616)", "SumFramed"),
+    ("largestFramed loses the last restore", "src/LargestFramed.antt", "0xa97ed3b3", "0xa97ddbb5", "LargestFramed"),
 ]
 
 

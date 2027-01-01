@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 /// Adds up the numbers from 1 to `n`: how many games a round of everyone against everyone needs.

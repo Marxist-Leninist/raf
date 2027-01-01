@@ -1,0 +1,170 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a build says when a library has a `fn main` at its root. Such a crate gets std's default
+//! allocator, as a program does, so the build finds two allocators and fails on their ids. This
+//! changes only the words of that error.
+
+use super::crates::Crate;
+use super::jobs;
+use base::ItemId;
+use cli::arguments::Arguments;
+use cli::messages;
+use codegen::BuildError;
+use engine::Mode;
+use pool::Pool;
+use syntax::{Item, ItemKind, List};
+
+/// What a crate's root and modules say about the program's allocator.
+#[derive(Drop)]
+struct Found<'a> {
+    name: &'a str,
+    /// Where its root `fn main` is, if that one takes no parameters.
+    main: Option<String>,
+    has_own_allocator: bool,
+}
+
+/// `message`, unless it is about two allocators and a library's `main` brought one of them.
+#[never_panics]
+#[unconfined]
+pub fn explained(
+    message: String,
+    arguments: &Arguments<'_>,
+    listed: &[Crate<'_>],
+    pool: &Pool,
+) -> String {
+    if !is_about_allocators(message.as_str()) {
+        return message;
+    }
+
+    let (mut libraries, mut places) = (Vec::new(), Vec::new());
+    let (mut program, mut explicit) = (None, 0u8);
+    for krate in listed {
+        let Some(found) = look_at(krate, arguments, pool) else {
+            continue;
+        };
+        if found.has_own_allocator {
+            explicit = explicit.saturating_add(1);
+        } else if let Some(place) = found.main {
+            if found.name == arguments.crate_name {
+                program = Some(place);
+            } else {
+                libraries.push(found.name);
+                places.push(place);
+            }
+        }
+    }
+
+    // Two declared allocators clash without any `main`, and one allocator alone can't clash.
+    let all = libraries.len().saturating_add(usize::from(program.is_some()));
+    if libraries.is_empty() || explicit > 1 || all.saturating_add(usize::from(explicit)) < 2 {
+        return message;
+    }
+    worded(&libraries, &places, program)
+}
+
+#[never_panics]
+fn worded(libraries: &[&str], places: &[String], program: Option<String>) -> String {
+    let mut text = String::from("error: only a program may have a `fn main` at its root, but ");
+    let mut between = "";
+    for (name, place) in libraries.iter().zip(places.iter()) {
+        text.push_str(between);
+        text.push_str(format!("the library `{name}` has one at {place}").as_str());
+        between = " and ";
+    }
+    if let Some(place) = program {
+        text.push_str(format!(" (the program's is at {place})").as_str());
+    }
+    text.push_str(match libraries.len() {
+        1 => "\nhelp: remove the library's `main` or rename it",
+        _ => "\nhelp: remove the libraries' `main`s or rename them",
+    });
+    text
+}
+
+/// Whether two crates define one of the functions that an allocator defines.
+#[never_panics]
+#[unconfined]
+fn is_about_allocators(message: &str) -> bool {
+    let functions = [
+        "extern-allocate",
+        "extern-allocate_zeroed",
+        "extern-deallocate",
+        "extern-reallocate",
+    ];
+    functions.iter().any(|name| {
+        let id = ItemId::root("global").child(name);
+        message.contains(messages::build_error(&BuildError::SameId(id), "main").as_str())
+    })
+}
+
+/// It is `None` for a crate that is already built, whose sources this build doesn't have.
+#[never_panics]
+#[unconfined]
+fn look_at<'a>(krate: &Crate<'a>, arguments: &Arguments<'_>, pool: &Pool) -> Option<Found<'a>> {
+    if krate.built().is_some() {
+        return None;
+    }
+    let mut session = jobs::new_session(Mode::OneShot, krate, arguments.limits, arguments.effort());
+    jobs::load(&mut session, krate, pool).ok()?;
+
+    let mut found = Found {
+        name: krate.name,
+        main: None,
+        has_own_allocator: false,
+    };
+    for (position, module) in session.modules().iter().enumerate() {
+        let items = module.file().file().items();
+        found.has_own_allocator = found.has_own_allocator || has_allocator(items);
+        if position > 0 {
+            continue;
+        }
+        for item in (0..items.len()).filter_map(|at| items.get(at)) {
+            if is_main(item) {
+                let line = module.source().line(0, item.span());
+                found.main = Some(format!("{}:{line}", module.path()));
+            }
+        }
+    }
+    Some(found)
+}
+
+/// A `fn main()` that no condition can leave out.
+#[never_panics]
+#[unconfined]
+fn is_main(item: Item<'_>) -> bool {
+    let ItemKind::Function(function) = item.kind() else {
+        return false;
+    };
+    function.name().as_str() == "main"
+        && function.parameters().is_empty()
+        && !has_attribute(item, "cfg")
+        && !has_attribute(item, "cfg_attr")
+}
+
+/// Whether `items` or a module written out among them declares an allocator that no condition can leave out.
+#[never_panics]
+#[unconfined]
+fn has_allocator(items: List<'_, Item<'_>>) -> bool {
+    // A list instead of a recursion, since a source may nest its modules deeply.
+    let mut open = Vec::new();
+    open.push(items);
+    while let Some(items) = open.pop() {
+        for item in (0..items.len()).filter_map(|at| items.get(at)) {
+            if has_attribute(item, "global_allocator") && !has_attribute(item, "cfg") {
+                return true;
+            }
+            if let ItemKind::Module { items: Some(inner), .. } = item.kind() {
+                open.push(inner);
+            }
+        }
+    }
+    false
+}
+
+#[never_panics]
+#[unconfined]
+fn has_attribute(item: Item<'_>, name: &str) -> bool {
+    let attributes = item.attributes();
+    (0..attributes.len()).filter_map(|at| attributes.get(at)).any(|it| it.name().as_str() == name)
+}

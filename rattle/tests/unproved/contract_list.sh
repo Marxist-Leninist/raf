@@ -92,6 +92,42 @@ echo 'fn worse(it: Missing) {}' >> broken/src/marks.rt
 grep -q 'nothing named `Missing`' errors
 [[ ! -e broken.jsonl ]]
 
+# Equal resolved types can give different lifetimes to a result. The body is deliberately no clue.
+copy loans
+cat >> loans/src/marks.rt <<'END'
+type Bytes<'a> = &'a [u16];
+pub fn left<'a, 'b>(x: Bytes<'a>, y: Bytes<'b>) -> Bytes<'a> { missing() }
+pub fn right<'a, 'b>(x: Bytes<'a>, y: Bytes<'b>) -> Bytes<'b> { missing() }
+pub fn both<'a>(x: &'a u16, y: &'a u16) -> &'a u16 { x }
+pub fn shorten<'a, 'b: 'a>(x: &'b str) -> &'a str { x }
+pub fn keep(f: fn(&u16) -> &u16, x: &mut u16) -> &mut u16 { x }
+pub fn wrap(x: &u16) -> Option<&u16> { Some(x) }
+pub fn pinned<'a>(x: &'a pin const u16) -> &'a pin const u16 { x }
+pub fn slices<'a, 'b>(x: &'a pin const [u16], y: &'b pin mut [u16]) -> &'b pin mut [u16] { y }
+pub fn shared_slice(x: &pin const [u16]) -> &pin const [u16] { x }
+pub fn forever<'a>(x: &'a u16, y: &'static u16) -> &'static u16 { y }
+pub struct Row(u16);
+impl Row {
+    pub fn item(&self, y: &u16) -> &u16 { &self.0 }
+}
+END
+contracts loans loans.jsonl
+loan() {
+    grep -F "\"path\":\"one_of_each::marks::$1\"" loans.jsonl | grep -qF "\"borrow_lifetimes\":{$2}"
+}
+loan left '"parameters":[0,1],"result":0,"outlives":[]'
+loan right '"parameters":[0,1],"result":1,"outlives":[]'
+loan both '"parameters":[0,0],"result":0,"outlives":[]'
+loan shorten '"parameters":[1],"result":0,"outlives":[{"longer":1,"shorter":0}]'
+loan forever '"parameters":[0,"static"],"result":"static","outlives":[]'
+loan keep '"parameters":[null,0],"result":0,"outlives":[]'
+loan impl-Row::item '"parameters":[0,1],"result":0,"outlives":[]'
+loan pinned '"parameters":[0],"result":0,"outlives":[]'
+loan slices '"parameters":[0,1],"result":1,"outlives":[]'
+loan shared_slice '"parameters":[0],"result":0,"outlives":[]'
+wrap=$(grep -F '"path":"one_of_each::marks::wrap"' loans.jsonl)
+[[ $wrap != *$'\n'* && $wrap != *'"borrow_lifetimes"'* ]] ||
+    fail "expected one wrap without an outer borrow"
 # The compiler decides what a name means.
 copy renamed
 sed -i 's/^type u8 = u64;/type u8 = u16;/' renamed/src/lib.rt
@@ -99,6 +135,46 @@ contracts renamed renamed.jsonl
 grep -q '"written":"u8","resolved":"u64"' list.jsonl
 grep -q '"written":"u8","resolved":"u16"' renamed.jsonl
 ! grep -q '"resolved":"[^"]*u64' renamed.jsonl || fail "the old meaning of \`u8\` is still in the list"
+
+# A name in a sibling module, or later in the file, cannot hide a read. Local calls do not count.
+mkdir -p shadow/src
+cat > shadow/src/lib.rt <<'END'
+mod child;
+fn before() -> &'static str { file!() }
+macro_rules! file { () => { "local" } }
+fn after() -> &'static str { file!() }
+fn qualified() -> &'static str { core::file!() }
+mod inner {
+    macro_rules! line { () => { 0 } }
+    fn local() -> u32 { line!() }
+}
+macro_rules! number { () => { line!() } }
+fn outside() -> u32 { line!() }
+mod writer {
+    macro_rules! line { () => { 0 } }
+    #[macro_export]
+    macro_rules! at_call { () => { line!() } }
+}
+fn elsewhere() -> u32 { crate::at_call!() }
+END
+echo 'fn earlier() -> u32 { line!() }' > shadow/src/child.rt
+contracts shadow shadow.jsonl
+diff -u <(printf '%s\n' 'file null 2' 'file null 5' 'line "number" 10' 'line null 11' 'line "at_call" 15' 'line null 1') \
+    <(grep -oP '"macro":"\w+","text":"[^"]*","in_rules_of":[^,]+,"at":\{[^}]*\}' shadow.jsonl |
+      sed -E 's/^"macro":"([^"]+)".*"in_rules_of":([^,]+),.*"line":([0-9]+),.*/\1 \2 \3/')
+
+# A leading :: starts a path even after a keyword. The crate alias points to our own macro.
+mkdir -p rooted/src
+cat > rooted/src/lib.rt <<'END'
+extern crate self as me;
+#[macro_export]
+macro_rules! file { () => { "local" } }
+fn local() -> &'static str { return ::me::file!(); }
+fn builtin() -> &'static str { return ::core::file!(); }
+END
+contracts rooted rooted.jsonl
+[[ $(grep -o '"macro":"file"' rooted.jsonl | wc -l) == 1 ]]
+grep -qF '"text":"file!()","in_rules_of":null,"at":{"file":"src/lib.rt","line":5,"column":47,' rooted.jsonl
 
 # With its tests, the list has two functions more, and says that only the tests have them.
 contracts whole tests.jsonl --tests

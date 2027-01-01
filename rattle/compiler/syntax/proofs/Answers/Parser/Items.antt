@@ -12,11 +12,11 @@ use Rattle.syntax.crate.needs {𝓁} as goal
 from Rattle.syntax.specs.Internal.ItemTasks use Opens, gap_before, starts_of
 from Rattle.syntax.specs.Internal.Nesting use nested_rule, unlimited
 from Rattle.syntax.specs.Internal.Productions use
-    any_import, attribute, attribute_list, const_item, declaration, enum_item, extern_item, file,
-    function, generic_list, ghost_item, ghost_use, impl_generics, impl_item, impl_types, import,
-    item, item_list, item_list_end, item_or_broken, items_up_to, modifiers, module_item,
-    plain_function, skip_item, static_item, struct_item, trait_item, trait_path, ty, type_alias,
-    typed_value, use_item, visibility, where_clause
+    any_import, attribute, attribute_list, attribute_name, attr_path, const_item, declaration,
+    enum_item, extern_item, file, function, generic_list, ghost_item, ghost_use, impl_generics,
+    impl_item, impl_types, import, item, item_list, item_list_end, item_or_broken, items_up_to,
+    modifiers, module_item, plain_function, skip_item, static_item, struct_item, trait_item,
+    trait_path, ty, type_alias, typed_value, use_item, visibility, where_clause
 from Rattle.syntax.specs.Internal.Spans use gap_of
 from Rattle.syntax.specs.Internal.State use here, state_of
 from Rattle.syntax.specs.Internal.Steps use
@@ -26,6 +26,7 @@ from Rattle.syntax.specs.Internal.Tests use at_plain_path, at_restart
 from Rattle.syntax.specs.Lemmas.Grammar.Fuel use unlimited_unfolds
 from Rattle.syntax.specs.Lemmas.ItemTasks use
     closing, finished, guarded, one_more_item, opened, preceded, unguarded
+from Rattle.syntax.specs.Input use size
 from Rattle.syntax.specs.Lemmas.Loops use repeat_down, repeat_step
 from Rattle.syntax.specs.Lemmas.Running use GoesOn, GoesOn-trans, opens_none, runs_on
 from Rattle.syntax.specs.Lookahead use at, at_list_end, non, ◌or◌
@@ -39,6 +40,14 @@ from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
 pub parser-items-attribute-returns : goal.parser-items-attribute-returns-goal
 unfolding attribute
 parser-items-attribute-returns known = (grind_qf, grind)
+
+pub parser-items-attribute_name-returns : goal.parser-items-attribute_name-returns-goal
+unfolding attribute_name attr_path
+parser-items-attribute_name-returns known = (grind, grind)
+
+pub parser-items-attribute_name-keep_bytes-requires :
+    goal.parser-items-attribute_name-keep_bytes-requires-goal
+parser-items-attribute_name-keep_bytes-requires known = grind_qf
 
 pub parser-items-attribute_list-returns : goal.parser-items-attribute_list-returns-goal
 unfolding attribute_list

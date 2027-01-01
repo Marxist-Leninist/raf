@@ -1,3 +1,4 @@
+// Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Translates the PTX that Rattle's `emit_ptx` writes into a SPIR-V compute shader. **Nothing here is proved.**
@@ -281,6 +282,9 @@ struct Translation<'a> {
     local_addresses: HashMap<String, u32>,
     /// Registers that ever held one: their variable was never written, so nothing else may read or write them.
     held_addresses: HashSet<String>,
+    /// Registers that were read or written as values. A block that holds an address in one may be translated after
+    /// the block that uses it, so such a register never holds one.
+    value_registers: HashSet<String>,
     local: u32,
     push: u32,
     workgroup: u32,
@@ -321,9 +325,13 @@ fn known(op: &str) -> bool {
 }
 
 impl Translation<'_> {
-    fn hold(&mut self, register: &str, offset: u32) {
+    fn hold(&mut self, register: &str, offset: u32) -> Result<(), Unsupported> {
+        if self.value_registers.contains(register) {
+            return no("a register that holds a value and an address in the thread's memory too");
+        }
         self.local_addresses.insert(register.to_string(), offset);
         self.held_addresses.insert(register.to_string());
+        Ok(())
     }
 
     fn register(&self, name: &str) -> Result<(Ty, u32), Unsupported> {
@@ -348,6 +356,7 @@ impl Translation<'_> {
             return no("an address in the thread's memory that is kept or passed on");
         }
         if operand.starts_with('%') {
+            self.value_registers.insert(operand.to_string());
             let (ty, variable) = self.register(operand)?;
             let t = self.m.scalar(ty);
             let value = self.m.value(61, t, &[variable]);
@@ -391,6 +400,7 @@ impl Translation<'_> {
         if self.held_addresses.contains(name) {
             return no("a register that holds an address in the thread's memory and a value too");
         }
+        self.value_registers.insert(name.to_string());
         let value = self.cast(value, ty, into)?;
         self.m.emit(62, &[variable, value]);
         Ok(())
@@ -618,10 +628,7 @@ impl Translation<'_> {
             "cvta" if op == "cvta.local.u64" => {
                 let [to, from] = line.args.as_slice() else { return no(op) };
                 match self.local_addresses.get(from).copied() {
-                    Some(offset) => {
-                        self.hold(to, offset);
-                        Ok(())
-                    }
+                    Some(offset) => self.hold(to, offset),
                     None => no(op),
                 }
             }
@@ -629,8 +636,7 @@ impl Translation<'_> {
                 let [to, from] = line.args.as_slice() else { return no(op) };
                 let offset = if from == "values" { Some(0) } else { self.local_addresses.get(from).copied() };
                 if let Some(offset) = offset {
-                    self.hold(to, offset);
-                    return Ok(());
+                    return self.hold(to, offset);
                 }
                 let ty = if op == "mov.pred" { Ty::Bool } else { suffix(op)? };
                 let v = self.read(from, ty)?;
@@ -641,8 +647,7 @@ impl Translation<'_> {
                 let Some(at) = self.local_addresses[&line.args[1]].checked_add(by) else {
                     return no("an offset in the thread's memory that is too large");
                 };
-                self.hold(&line.args[0], at);
-                Ok(())
+                self.hold(&line.args[0], at)
             }
             "cvt" => {
                 let [to, from] = line.args.as_slice() else { return no(op) };
@@ -802,6 +807,7 @@ pub fn translate(ptx: &str, name: &str) -> Result<Vec<u32>, Unsupported> {
         registers,
         local_addresses: HashMap::new(),
         held_addresses: HashSet::new(),
+        value_registers: HashSet::new(),
         local,
         push,
         workgroup,

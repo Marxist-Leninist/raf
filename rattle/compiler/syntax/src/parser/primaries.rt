@@ -19,6 +19,7 @@ ghost { from Rattle.syntax.specs.Lookahead use closure_is_second };
 
 use crate::error::Error;
 use crate::form::Form;
+use crate::lexer::is_at;
 use crate::operator::{ASSIGNMENT, COMPARISON};
 use crate::parser::blocks::at_block_like;
 use crate::parser::expressions::{
@@ -26,7 +27,7 @@ use crate::parser::expressions::{
     optional_operand,
 };
 use crate::parser::hints::{hints, skip_hints};
-use crate::parser::macros::{is_at, move_past};
+use crate::parser::macros::move_past;
 use crate::parser::patterns::pattern;
 use crate::parser::signatures::{clause_list, plain_parameter};
 use crate::parser::tasks::Task;

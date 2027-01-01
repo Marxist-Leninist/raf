@@ -1,4 +1,4 @@
-/* Copyright 2026 Open Rattle contributors */
+/* Copyright 2026 Rattle Foundation contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Stands in for macOS's <libkern/OSCacheControl.h> so that cpu.c, which is
    Mac code, builds unchanged on Linux: `cc -O1 -Ilinux cpu.c`. The program

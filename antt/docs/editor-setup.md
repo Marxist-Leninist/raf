@@ -1,10 +1,45 @@
-# Using AnTT in VS Code and Zed on macOS
+# Using AnTT in VS Code and Zed
 
 AnTT's language server is part of the `antt` executable. It speaks LSP over
 standard input and output: the editor starts `antt lsp`. You do not need
 to build the full Rattle compiler.
 
-## Build and open the example
+In VS Code on Linux or macOS, [our extension](#vs-code-with-our-extension) needs
+the fewest steps. The sections after it are for macOS: they use an `antt` that
+you build, in VS Code with another extension or in Zed. The last one, on
+[hover and definition](#check-hover-and-definition), is for each setup. The page
+doesn't cover Windows, or Zed on Linux.
+
+## VS Code with our extension
+
+Install [Rattle and AnTT](https://marketplace.visualstudio.com/items?itemName=RattleFoundation.rattle),
+by RattleFoundation, from the Extensions view or with this command. If a Mac
+doesn't know `code`, first run **Shell Command: Install 'code' command in PATH**
+from the Command Palette.
+
+```sh
+code --install-extension RattleFoundation.rattle
+```
+
+It starts `antt lsp` when you open a `.antt` file in a folder that you trust.
+It looks for `antt` beside `cargo-rattle`, and the Rattle package for Linux has
+it there. For AnTT alone, take `antt-aarch64-macos.tar.gz` (a Mac with Apple
+silicon) or `antt-x86_64-linux.tar.gz` from the
+[release page](https://github.com/rattle-foundation/rattle/releases), and unpack it:
+
+```sh
+tar xzf antt-aarch64-macos.tar.gz
+```
+
+Then set `rattle.anttPath`, in your user settings, to the full path of its
+`antt`. If macOS refuses to start that, the archive's `README.md` says what to do.
+
+Open the folder `examples/first-proof` of the archive, or `antt/docs/first-proof`
+of a checkout of this repository, and in it `src/Lib.antt`. Then
+[check hover and definition](#check-hover-and-definition). Put a `?` in
+place of a proof, and its goal shows at that line before you save.
+
+## Build and open the example on macOS
 
 Follow [Building AnTT on macOS](building-on-macos.md). If your checkout is
 at `/Users/you/src/rattle`, the executable is
@@ -18,7 +53,7 @@ below are for this workspace only. Both setups use Plain Text to match
 `.antt` files; in this workspace the adapter may also see other
 plain-text buffers. Do not copy these settings into your global profile.
 
-## VS Code
+## VS Code with Generic LSP Client
 
 Install [Generic LSP Client (v2)](https://marketplace.visualstudio.com/items?itemName=zsol.vscode-glspc)
 (extension ID `zsol.vscode-glspc`). Its server settings below match

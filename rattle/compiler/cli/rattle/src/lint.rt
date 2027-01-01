@@ -1,7 +1,8 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Warns about what a crate has and never uses, and about other code that is likely a mistake.
+//! Warns about what a crate has and never uses, about names in an unusual case, and about other code that is
+//! likely a mistake.
 //! It knows no types. A name counts as used wherever else its word is written, except in a comment, so
 //! each warning is meant to be right, and some unused things get none.
 
@@ -11,6 +12,7 @@ mod expected;
 mod imports;
 mod levels;
 mod mutable;
+mod names;
 mod page;
 mod results;
 mod std_methods;
@@ -29,6 +31,7 @@ use expected::{Seen, add_loose, live_functions, may_be_missed, unfulfilled};
 use imports::add_unused_imports;
 use levels::{Level, Lint, level_of};
 use mutable::add_unused_mut;
+use names::Names;
 use page::{Entry, Page, Place, end_of, start_of};
 use pool::Pool;
 use results::add_unused_results;
@@ -81,6 +84,7 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         add_unused_imports(page, &pages, &items, &mut findings);
         add_std_names(page, &pages, &items, &mut findings);
         for &entry in &page.items {
+            Names::new(page, &items, entry.module, None).add_of_item(0, entry.item, entry.place, &mut findings);
             let ItemKind::Function(function) = entry.item.kind() else {
                 add_deprecated_in_item(page, entry, &items, &mut findings);
                 continue;
@@ -112,6 +116,8 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
                     local = tokens.local_names(bound);
                     let code = Code { page, items: &items, module: entry.module, start, local: &local };
                     add_unreachable(&code, root, &mut findings);
+                    Names::new(page, &items, entry.module, Some(tokens))
+                        .add_of_body(start, root, &mut scratch, &mut findings);
                     if !expectations.is_empty() {
                         add_loose(&code, root, &mut seen.loose);
                     }
@@ -227,7 +233,7 @@ fn dead_items(page: &Page<'_>, pages: &[Page<'_>]) -> Vec<Finding> {
 #[never_panics]
 fn private_name(entry: Entry<'_>) -> Option<(&'static str, Ident<'_>)> {
     let Entry { item, place, .. } = entry;
-    if place == Place::Fixed
+    if !matches!(place, Place::Module | Place::Impl)
         || matches!(item.visibility(), Visibility::Public)
         || !are_harmless(item.attributes())
     {

@@ -17,18 +17,21 @@ from Rattle.syntax.specs.Lemmas.Having use name_has_token
 from Rattle.syntax.specs.Lemmas.Kinds use text_has_no_end
 from Rattle.syntax.specs.Lemmas.Lists use bytes_eq-true, slice_index-++, split_left
 from Rattle.syntax.specs.Lemmas.Nodes use length-++
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
 from Rattle.syntax.specs.Lemmas.Pieces use
-    close_later, cut_empty, front_is_within, joined-drop, joined-front, joined-take,
-    nothing_is_next, past_trivia-source, size-joined, take_bytes-prepend, token_is_next,
-    upcoming-source
+    close_later, cut_empty, front_is_within, joined-drop, joined-front, joined-past_trivia,
+    joined-take, nothing_is_next, past_trivia-source, past_trivia_size_le, size-drop, size-joined,
+    take_bytes-prepend, token_is_next, upcoming-source
 from Rattle.syntax.specs.Lemmas.Tokens use
-    EndsAt, IsBracedLen, IsToken, antt_len_facts, close_braces_ends, close_brackets_ends, cut_token,
-    digit_starts_a_word, first_token_facts, from_second, has_text, number_is_digit, plain_token,
-    slice_index-take
-from Rattle.syntax.specs.Lookahead use at, at_word, next_token, same_kind, spelled, token_len, ◌or◌
+    EndsAt, IsBracedLen, IsToken, antt_len_facts, by_test, close_braces_ends, close_brackets_ends,
+    cut_token, digit_starts_a_word, first_token_facts, from_second, has_text, number_is_digit,
+    plain_token, slice_index-later, slice_index-take
+from Rattle.syntax.specs.Lookahead use
+    at, after_token, at_word, attr_path_len, attr_path_up_to, next_token, same_kind, second_is,
+    spelled, token_len, ◌and◌, ◌or◌
 from Rattle.syntax.specs.Tokens use first_token, is_opener, skip_trivia, word_end
 from Rattle.syntax.types use
-    End, Identifier, Lifetime, Number, OpenBlock, OpenBrace, SlashStar, Unknown,
+    ColonColon, End, Identifier, Lifetime, Number, OpenBlock, OpenBrace, SlashStar, Unknown,
     token-TokenKind as TokenKind, tokens-Bracket as Bracket, tokens-Fragment as Fragment,
     tokens-Kind as Kind
 from RattleGenerated.Prelude use Err, Ok, Result
@@ -37,7 +40,7 @@ from RattleLemmas.Lists use get_or_zero
 from RattleLemmas.Results use result_ok
 from RattleLemmas.Tests use ◌==◌
 from RattleLemmas.Text use codes
-from native.List use drop, length, take
+from native.List use drop, drop-drop, length, length-drop, take
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
 from std.List use [], ◌++◌, ◌∷◌
 from std.Option use Option, get_or, none as None, some as Some
@@ -241,6 +244,134 @@ IsNameToken input =
 
 pub name_token : Knows IsNameToken
 name_token input spelled = (whole_token input spelled, name_has_token input)
+
+-- The name of an attribute may be a path, `#[tokio::main]`, which the parser keeps as one leaf.
+abbrev pub IsAttrPathToken : Input → Type 0
+IsAttrPathToken input =
+    (at Identifier and second_is ColonColon) input ≡ true
+    → is_word_text (leading (attr_path_len input) input) ≡ true
+
+-- A name that a view reads.
+identifier_text : has_text Identifier ≡ true
+unfolding has_text same_kind
+identifier_text = grind_qf
+
+-- A name token ends in ASCII: the scan of a piece's text, or the piece's own spelling, says so.
+attr_name_ends : (prev : Input) → is_spelled prev ≡ true → at Identifier prev ≡ true
+    → has_ascii_ends (front prev) (token_len prev) ≡ true
+unfolding same_kind
+attr_name_ends prev spelled name =
+  grind_qf ((upcoming_facts prev spelled).0.1, identifier_text, name)
+
+-- Where the recursion of `attr_path_up_to` stands: `prev` starts a name of the input, its bytes
+-- begin at the offset `off`, and `acc` counts the bytes from the start of the input to the end of
+-- that name. The cut of the whole path ends after such a name, so it fits and reads as a word.
+pub attr_path_word :
+    (input prev : Input) (acc off : ℕ)
+    → is_spelled input ≡ true
+    → at Identifier input ≡ true
+    → is_spelled prev ≡ true
+    → at Identifier prev ≡ true
+    → joined prev ≡ drop off (joined input)
+    → acc ≡ off + token_len prev
+    → (0 < acc)
+    × (acc ≤ length (joined input))
+    × (has_ascii_ends (joined input) acc ≡ true)
+attr_path_word input prev acc off spelled first spelled_prev name suffix state =
+  let ends_prev = attr_name_ends prev spelled_prev name in
+  let ends_input = attr_name_ends input spelled first in
+  let within : token_len prev ≤ length (front prev) = (upcoming_facts prev spelled_prev).0.0 in
+  let size_prev : size prev ≡ size input - off =
+    grind_qf (suffix, size-joined prev, size-joined input, length-drop off (joined input)) in
+  let last : get_or_zero (joined input) (acc - 1) ≡ get_or_zero (front prev) (token_len prev - 1) =
+    grind_qf
+      (state, suffix, joined-drop off input, slice_index-later (joined input) off (token_len prev - 1),
+       joined-front prev, slice_index-++ (front prev) (joined (drop 1 prev)) (token_len prev - 1),
+       ends_prev, within) in
+  let ends : has_ascii_ends (joined input) acc ≡ true =
+    grind_qf
+      (state, ends_prev, ends_input, within, size_prev, first_byte input, last,
+       size-joined input, size-joined prev, joined-front prev,
+       length-++ (front prev) (joined (drop 1 prev))) in
+  (grind_qf (state, ends_prev),
+   grind_qf (state, ends_prev, within, size_prev, size-joined input, joined-front prev,
+     length-++ (front prev) (joined (drop 1 prev))),
+   ends)
+
+-- The walk past a token drops its bytes from the front of the text.
+pub after_token_joined : (input : Input) → is_spelled input ≡ true
+    → joined (after_token input) ≡ drop (size input - size (after_token input)) (joined input)
+after_token_joined input spelled =
+  grind_qf
+    (joined-past_trivia (drop_bytes (token_len input) input),
+     joined-drop (token_len input) input,
+     size-drop (token_len input) input,
+     past_trivia_size_le (drop_bytes (token_len input) input),
+     drop-drop (size (drop_bytes (token_len input) input) - size (after_token input))
+       (token_len input) (joined input),
+     (upcoming_facts input spelled).0.0,
+     front_is_within input)
+
+-- The bytes of the whole path: the recursion ends after a name, so its cut fits, and the first and
+-- last bytes of the path are ASCII, as `has_ascii_ends` says.
+pub attr_path_reaches :
+    (limit : ℕ) (input prev : Input) (acc off : ℕ)
+    → is_spelled input ≡ true
+    → at Identifier input ≡ true
+    → is_spelled prev ≡ true
+    → at Identifier prev ≡ true
+    → joined prev ≡ drop off (joined input)
+    → acc ≡ off + token_len prev
+    → (0 < attr_path_up_to limit prev acc)
+    × (attr_path_up_to limit prev acc ≤ length (joined input))
+    × (has_ascii_ends (joined input) (attr_path_up_to limit prev acc) ≡ true)
+unfolding attr_path_up_to second_is
+attr_path_reaches zero input prev acc off spelled first spelled_prev name suffix state =
+  let facts = attr_path_word input prev acc off spelled first spelled_prev name suffix state in
+  (facts.0, facts.1, facts.2)
+attr_path_reaches (suc limit) input prev acc off spelled first spelled_prev name suffix state =
+  by_test
+    (λ found.
+        (0 < found)
+        × (found ≤ length (joined input))
+        × (has_ascii_ends (joined input) found ≡ true))
+    (at ColonColon (after_token prev) && second_is Identifier (after_token prev))
+    (λ yes.
+        let after = after_token prev in
+        let next = after_token after in
+        let off' = off + size prev - size next in
+        let acc' = acc + size prev - size next - token_len prev + token_len next in
+        let spelled_after =
+          trivia_spelled (drop_bytes (token_len prev) prev)
+            (drop_spelled (token_len prev) prev spelled_prev) in
+        let spelled_next =
+          trivia_spelled (drop_bytes (token_len after) after)
+            (drop_spelled (token_len after) after spelled_after) in
+        let next_at : at Identifier next ≡ true = grind_qf yes in
+        let next_suffix : joined next ≡ drop off' (joined input) =
+          grind_qf
+            (suffix, after_token_joined prev spelled_prev, after_token_joined after spelled_after,
+             size-drop (token_len prev) prev, size-drop (token_len after) after,
+             past_trivia_size_le (drop_bytes (token_len prev) prev),
+             past_trivia_size_le (drop_bytes (token_len after) after),
+             drop-drop (size after - size next) (size prev - size after) (joined prev),
+             drop-drop (size prev - size next) off (joined input)) in
+        attr_path_reaches limit input next acc' off' spelled first spelled_next next_at
+          next_suffix (grind_qf (state)))
+    (λ no.
+        let facts = attr_path_word input prev acc off spelled first spelled_prev name suffix state in
+        (facts.0, facts.1, facts.2))
+
+pub attr_path_facts : Knows IsAttrPathToken
+unfolding attr_path_len
+attr_path_facts input spelled guard =
+  let first : at Identifier input ≡ true = grind_qf guard in
+  let reaches =
+    attr_path_reaches MAX_FILE_BYTES input input (token_len input) 0 spelled first spelled first
+      refl omega in
+  grind_qf
+    (reaches.2, joined-take (attr_path_len input) input,
+     cut_token (joined input) (attr_path_len input) reaches.2)
 
 abbrev pub IsFieldNumber : Input → Type 0
 IsFieldNumber input =

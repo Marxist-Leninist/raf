@@ -60,6 +60,12 @@ impl Input<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The tables that this thread has built, for a test of how many there are.
+    pub(crate) static TABLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A canonical Huffman code: how many codes of each length, the symbols in
 /// code order, and a table for the short codes.
 struct Huffman {
@@ -75,6 +81,8 @@ impl Huffman {
     /// The code with these lengths (0: the symbol is not used). Refuses a
     /// table with more codes of some length than there is room for.
     fn new(lengths: &[u8]) -> Result<Huffman, Error> {
+        #[cfg(test)]
+        TABLES.set(TABLES.get() + 1);
         let mut count = [0u16; MAX_BITS + 1];
         for &len in lengths {
             count[len as usize] += 1;

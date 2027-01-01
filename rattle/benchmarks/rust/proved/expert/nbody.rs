@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same simulation as ../../programs/nbody.rs, with the pairs taken by split_at_mut and iterators, so that no index is checked.
 // The five-body solar system of the Computer Language Benchmarks Game; the input file holds the number of steps.

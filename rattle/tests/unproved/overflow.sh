@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # Checks that an unproved executable which runs out of stack says so on standard error, as Rust does, and still ends

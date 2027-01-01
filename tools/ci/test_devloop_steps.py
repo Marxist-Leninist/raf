@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """antt/devloop.sh: the static checks that run side by side each fail the script, and the release step reads
 the crates that Rattle links with warnings denied. Stand-ins answer for python3 and cargo: nothing is compiled."""

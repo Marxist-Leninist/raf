@@ -23,7 +23,7 @@ ghost { from RattleLemmas.Results use IfErr, IfOk, IsErr, IsOk, OnOk };
 use crate::error::Error;
 use crate::form::Form;
 use crate::input::{Entry, Input, TokenBuf};
-use crate::lexer::Lexer;
+use crate::lexer::{is_at, Lexer};
 use crate::parser::tasks::Task;
 use crate::parser::types::{IN_TYPE, IN_VALUE, path};
 use crate::parser::{Parser, items};
@@ -185,12 +185,6 @@ pub(super) fn move_past(tokens: &mut Lexer<'_>, kind: TokenKind)
     if is_at(tokens, kind) {
         tokens.advance(tokens.token_len());
     }
-}
-
-pub(super) fn is_at(tokens: &Lexer<'_>, kind: TokenKind) -> bool
-    ensures { result ≡ at kind tokens.now.rest }
-{
-    tokens.peek() == kind
 }
 
 pub(super) fn braced_call(parser: &mut Parser<'_>)

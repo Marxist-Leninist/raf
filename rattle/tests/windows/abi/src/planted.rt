@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // The check has to be able to fail. Each function of abi_harness.dll named `plant_*` breaks Microsoft's x64 convention in exactly

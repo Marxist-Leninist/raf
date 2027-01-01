@@ -14,9 +14,9 @@ ghost { from Rattle.syntax.specs.Internal.Steps use hints, skip_hints };
 ghost { from Rattle.syntax.specs.Lookahead use at_word, second_is };
 ghost { from RattleLemmas.Tests use if◌then◌else◌ };
 
-use crate::lexer::Lexer;
+use crate::lexer::{is_at, Lexer};
 use crate::parser::Parser;
-use crate::parser::macros::{is_at, move_past};
+use crate::parser::macros::move_past;
 use crate::token::TokenKind::{self, *};
 use limits::MAX_FILE_BYTES;
 

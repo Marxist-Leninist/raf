@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 //! The client side of the OAuth 2.0 device authorization grant (RFC 8628), as
 //! GitHub and others offer it to programs with no browser of their own. The

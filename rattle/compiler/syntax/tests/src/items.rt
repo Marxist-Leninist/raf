@@ -245,19 +245,39 @@ fn an_extern_function_names_its_abi() {
     check_error("#[link(name = \"c\")] unsafe extern { fn f(); }", no_abi);
 }
 
+/// The parser takes an attribute name that is a path, `#[tokio::main]`, as one name. Attribute
+/// macros do not exist yet, so a later stage refuses the form; the parser keeps its bytes.
 #[test]
-fn an_attribute_with_a_path_is_an_attribute_macro() {
-    let refused = Error::Unsupported(Feature::AttributeMacro);
-    check_error("#[tokio::main] async fn main() {}", refused);
-    check_error("#[a::b::c] fn f() {}", refused);
-    check_error("#[tokio::test(flavor = \"x\")] async fn t() {}", refused);
-    check_error("#[ tokio :: test ] fn t() {}", refused);
-    check_error("#![tokio::main] fn t() {}", refused);
-    check_error("struct S { #[serde::skip] a: u8 }", refused);
-    // The tool paths that an attribute may have are not macros.
-    for text in ["#[clippy::pedantic] fn f() {}", "#[diagnostic::on_unimplemented(note = \"x\")] trait T {}"] {
+fn an_attribute_name_may_be_a_path() {
+    check(
+        "#![tokio::main] fn t() {}",
+        "InnerAttribute [tokio::main];Function [t] [{}];",
+    );
+
+    let file = syntax::parse_file("#[tokio::main] async fn main() {}");
+    assert!(file.errors().is_empty());
+    let attribute = item_at(file.items(), 0).attributes().get(0).expect("it is there");
+    assert_eq!(attribute.name().as_str(), "tokio::main");
+
+    for text in [
+        "#[tokio::main] async fn main() {}",
+        "#[a::b::c] fn f() {}",
+        "#[a::b = 3] fn f() {}",
+        "#[ tokio :: test ] fn t() {}",
+        "#![test_case::test] fn t() {}",
+        "struct S { #[serde::skip] a: u8 }",
+    ] {
         assert!(syntax::parse_file(text).errors().is_empty(), "{text}");
     }
+    // The tool paths that an attribute may have are not macros.
+    for text in [
+        "#[clippy::pedantic] fn f() {}",
+        "#[diagnostic::on_unimplemented(note = \"x\")] trait T {}",
+    ] {
+        assert!(syntax::parse_file(text).errors().is_empty(), "{text}");
+    }
+    // A `::` that no name follows is the attribute macro the form asks for.
+    check_error("#[tokio::] fn f() {}", Error::Unsupported(Feature::AttributeMacro));
     // Anything else after the name is still a missing `]`.
     check_error("#[a b] fn f() {}", Error::Expected(TokenKind::CloseBracket));
 }

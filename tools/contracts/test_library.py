@@ -181,6 +181,60 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.lacks["core::list::free"], [])
         self.assertEqual(self.lacks["core::iter::Iterator::by_ref"], [])
 
+    def test_outer_mutable_loan_including_pin_syntax(self):
+        source = """
+pub trait Run {
+    fn poll(&pin mut self, cx: &mut Context);
+    fn other<'a>(self: Pin<&'a mut Self>);
+    fn explicit(self: core::pin::Pin::<&mut Self>);
+    fn shared(self: Pin<&Wrap<&mut Self>>);
+}
+pub fn apply<'a>(dst: &'a pin mut [u8], src: &pin const [u8], #[cfg(unix)] raw: (&mut u8)) {}
+pub fn pair(parts: (&mut u8, &u8)) {}
+pub fn pin<'a>(x: Pin<&'a mut u8>, y: (core::pin::Pin<(&mut u8)>), nested: Wrap<Pin<&mut u8>>) {}
+pub fn not_loans(pair: Pin<(&mut u8, &u8)>, wrapped: Option<(&mut u8,)>, shared: &Pin<&mut u8>) {}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": source})
+            missing = {row.name: row.lacks for row in library.survey(folder)}
+        self.assertEqual(missing, {"poll": ["self", "cx"], "other": ["self"], "shared": [],
+                                   "explicit": ["self"], "apply": ["dst", "raw"], "pair": ["parts.0"],
+                                   "pin": ["x", "y"], "not_loans": []})
+
+    def test_tuple_loans_are_checked_separately(self):
+        source = """
+pub fn write_through(t: (u8, &mut u8, bool)) ensures { t.1.new ≡ t.0 } { *t.1 = t.0; }
+pub fn leave_both(cells: (&mut dyn Cell, &mut dyn Cell))
+    ensures { cells.1.new ≡ cells.1.old } {}
+pub fn old_only(t: (&mut u8,)) -> u8 ensures { result ≡ t.0.old } { *t.0 }
+pub fn mixed<'a>(p: (Pin<&'a mut T>, (&u8, &pin mut T), &(&mut T,)))
+    ensures { p.0.new ≡ p.0.old } ensures { q.p.1.1.new ≡ p.1.1.old } {}
+pub fn whole(p: ((&mut T, &mut T), &mut T)) ensures { specs.kept p.0 } {}
+pub fn outer(p: &mut (&mut u8, &mut u8)) {}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": source})
+            rows = library.survey(folder)
+        self.assertEqual(library.silent_lines(rows), [
+            "core::leave_both: cells.0", "core::mixed: p.1.1", "core::old_only: t.0",
+            "core::outer: p", "core::whole: p.1",
+        ])
+        self.assertEqual([r.as_dict()["said"] for r in rows if r.name == "write_through"], [["t.1"]])
+        self.assertIn("`core::leave_both: cells.0", library.compare(rows, [])[0][0])
+
+    def test_grouped_projections_name_only_the_loan_they_write(self):
+        source = """
+pub fn left(p: (&mut u8, &mut u8)) ensures { (p).0.new ≡ (p).0.old } {}
+pub fn deep(p: (u8, (&mut u8, &mut u8))) ensures { ((p.1).0).new ≡ p.0 } {}
+pub fn read(p: (&mut u8,)) -> u8 ensures { result ≡ (p.0).old } { *p.0 }
+pub fn both(p: (&mut u8, &mut u8)) ensures { (specs.pair p).0 } {}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(folder)), [
+                "core::deep: p.1.1", "core::left: p.1", "core::read: p.0",
+            ])
+
     def test_what_a_parameter_was_is_no_output(self):
         self.assertEqual(self.lacks_of("old_only"), ["result", "self"])
 
@@ -210,6 +264,205 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.lacks["core::macros::numbers!::<$T>::least"], [])
         self.assertEqual(self.lacks["core::macros::numbers!::$name"], ["result"])
 
+    def test_the_semicolon_in_an_array_does_not_end_its_impl(self):
+        source = """
+impl<T, const N: usize> [T; N] {
+    pub const fn as_slice(&self) -> &[T] ensures { result.now ≡ self.now } { self }
+    pub fn as_mut_slice(&mut self) -> &mut [T] ensures { result.old ≡ self.old } { self }
+    pub(crate) fn internal(&self) -> usize { N }
+}
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual({r.path: r.lacks for r in library.survey(root)}, {
+                "core::<[T; N]>::as_slice": [], "core::<[T; N]>::as_mut_slice": ["self"],
+            })
+
+    def test_a_logic_predicate_and_ghost_do_not_swallow_later_exports(self):
+        # As in alloc::alloc::by_layout: a function without a return type
+        # precedes the other functions of a private module.
+        source = """
+mod by_layout {
+    pub unsafe fn dealloc<level l>(block: *mut u8)
+        logic l
+        ghost shape: { specs.Shape }
+        requires* { specs.block {l} block shape }
+    {}
+    pub unsafe fn grow(block: *mut u8) -> *mut u8 { block }
+    pub fn fail() -> ! { loop {} }
+    pub fn internal() -> u8 { 0 }
+}
+pub use by_layout::{dealloc, grow as realloc, fail};
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"alloc/src/lib.rt": source})
+            rows = library.survey(root)
+        self.assertEqual([(row.name, row.has_body) for row in rows], [("dealloc", True), ("fail", True), ("grow", True)])
+        self.assertEqual(library.silent_lines(rows), ["alloc::by_layout::grow: result"])
+
+    def test_logic_predicates_are_not_results_or_bodies(self):
+        source = """
+pub fn clear<level l>(x: &mut u8) logic l ensures { x.new ≡ 0 } { *x = 0; }
+pub fn reset<level l>(x: &mut u8) -> () logic l { *x = 0; }
+pub fn halt<level l>() -> ! logic l { loop {} }
+pub fn set<level l, level m>(x: &mut u8) where l >= { m + 1 }, logic l
+    ensures { x.new ≡ 1 } { *x = 1; }
+pub struct logic;
+pub fn value() -> logic ensures { result ≡ types.logic } { logic }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            outputs = {row.name: row.said for row in library.survey(root)}
+        self.assertEqual(outputs, {"clear": {"x": True}, "reset": {"x": False}, "halt": {},
+                                   "set": {"x": True}, "value": {"result": True}})
+
+    def test_logic_can_name_the_type_before_a_predicate_or_the_level_in_it(self):
+        source = """
+pub struct logic;
+pub fn value<level l>() -> logic logic l { logic }
+impl<level l> logic logic l { pub fn id(&self) -> u8 { 7 } }
+pub fn stop<level logic>() -> ! logic logic { loop {} }
+pub fn reset<level logic>(n: &mut u8) -> () logic logic ensures { n.new ≡ 0 } { *n = 0; }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(sorted(library.silent_lines(library.survey(root))),
+                             ["core::logic::id: result", "core::value: result"])
+
+    def test_level_predicates_do_not_expose_private_owners_or_fields(self):
+        source = """
+mod inner {
+    pub struct Ticket;
+    impl Ticket { pub fn id(&self) -> u8 { 8 } }
+    pub struct Label;
+    impl Label { pub fn name(&self) -> u8 { 1 } }
+}
+use inner::Label as logic;
+struct Private;
+impl<level l> Private logic l { pub fn hidden(&self) -> u8 { 0 } }
+pub struct Holder<level l> logic l { ticket: inner::Ticket }
+impl<level l> Holder<l> logic l { pub fn get(&self) -> u8 { self.ticket.id() } }
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(root)), ["core::<Holder<l>>::get: result"])
+
+    def test_a_braced_level_bound_does_not_hide_public_fields_or_methods(self):
+        source = """
+mod inner {
+    pub struct Ticket;
+    impl Ticket { pub fn id(&self) -> u8 { 8 } }
+}
+pub struct Holder<level l, level m> where l >= { m + 1 }, logic l { pub ticket: inner::Ticket }
+impl<level l, level m> Holder<l, m> where l >= { m + 1 }, logic l {
+    pub fn get(&self) -> u8 { self.ticket.id() }
+}
+"""
+        with tempfile.TemporaryDirectory() as root:
+            make(root, {"core/src/lib.rt": source})
+            self.assertEqual(library.silent_lines(library.survey(root)), [
+                "core::<Holder<l, m>>::get: result", "core::inner::Ticket::id: result",
+            ])
+
+    def test_a_facade_can_reexport_a_name_through_a_long_import_chain(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = ["mod m0 { pub fn value() -> u8 { 7 } pub fn other() -> u8 { 0 } }"]
+            for n in range(1, 14):
+                source.append("mod m%d { pub use crate::m%d::value; }" % (n, n - 1))
+            source.append("pub use m13::value as from_facade;")
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::m0::value: result"])
+
+    def test_shared_glob_misses_leave_room_for_the_last_route(self):
+        levels = 17
+        source = ["mod a0 {} mod b0 {}"]
+        for n in range(1, levels + 1):
+            imports = "pub use crate::a%d::*; pub use crate::b%d::*;" % (n - 1, n - 1)
+            source.append("mod a%d { %s } mod b%d { %s }" % (n, imports, n, imports))
+        source.append("mod source { pub fn value() -> u8 { 7 } }")
+        source.append("mod api { pub use crate::a%d::*; pub use crate::source::*; } pub use api::value;" % levels)
+        # Two modules with two edges per level. Count even cache hits; do not
+        # let a correct answer after an exponential walk pass this regression.
+        lookup, visits = library.Library.lookup, 0
+
+        def counted(lib, module, name, depth=0):
+            nonlocal visits
+            if name == "value":
+                visits += 1
+                self.assertLessEqual(visits, 8 * levels)
+            return lookup(lib, module, name, depth)
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(library.Library, "lookup", counted):
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::source::value: result"])
+
+    def test_an_exhausted_import_chain_is_not_an_empty_survey(self):
+        source = ["mod m0 { pub fn value() -> u8 { 7 } }"]
+        for n in range(1, 55):
+            source.append("mod m%d { pub use crate::m%d::value; }" % (n, n - 1))
+        source.append("pub use m54::value;")
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": "\n".join(source)})
+            with self.assertRaisesRegex(ValueError, "too many imports"):
+                library.survey(folder)
+            with mock.patch.object(library, "write") as write, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(library.main(["--root", folder, "--write"]), 1)
+                self.assertIn("too many imports", out.getvalue())
+                write.assert_not_called()
+
+    def test_a_glob_cycle_leaves_the_other_route_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::source::*; }
+                mod b { pub use crate::a::*; }
+                mod source { pub fn value() -> u8 { 1 } pub fn hidden() -> u8 { 2 } }
+                pub use a::value;
+            """})
+            self.assertEqual(library.silent_lines(library.survey(folder)), ["core::source::value: result"])
+
+    def test_a_cycle_cut_is_not_a_cached_miss_for_the_other_entry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::source::*; }
+                mod b { pub use crate::a::*; }
+                mod source { pub fn value() -> u8 { 1 } }
+                pub use a::value;
+            """})
+            lib = library.Library(folder)
+            root = lib.crates["core"]
+            self.assertIs(lib.resolve(root, ["b", "value"]), root.children["source"].names["value"])
+
+    def test_a_glob_value_does_not_hide_a_crate_prefix(self):
+        alloc = """pub mod alloc {
+            pub fn alloc() {}
+            pub trait Read {
+                ghost gives: { Self → ℕ → Self → Type 0 } = { λ _ _ _. Unit {0} };
+                fn get(&mut self) -> u8 ensures { gives self.old result self.new };
+            }
+        }"""
+        for root in ("::", ""):
+            for route in ("alloc", "more"):
+                with self.subTest(root=root, route=route), tempfile.TemporaryDirectory() as folder:
+                    facade = """pub mod alloc { pub use %salloc::alloc::*; }
+                        mod more { pub use crate::alloc::Read; }
+                        use crate::%s::Read;
+                        pub struct Missing;
+                        impl Read for Missing { fn get(&mut self) -> u8 { 0 } }""" % (root, route)
+                    make(folder, {"alloc/src/lib.rt": alloc, "std/src/lib.rt": facade})
+                    self.assertIn("std::<Missing as Read>::get: result, self", library.silent_lines(library.survey(folder)))
+
+    def test_following_cyclic_misses_has_a_work_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"core/src/lib.rt": """
+                mod a { pub use crate::b::*; pub use crate::c::*; }
+                mod b { pub use crate::a::*; pub use crate::c::*; }
+                mod c { pub use crate::a::*; pub use crate::b::*; }
+                pub use a::missing;
+            """})
+            # Four modules fit; entering the fifth uncached lookup does not.
+            with mock.patch.object(library, "MOST_MODULES", 4):
+                with self.assertRaisesRegex(ValueError, "too many import lookups"):
+                    library.survey(folder)
     def test_methods_of_a_supertrait_in_a_private_module(self):
         source = """
 mod hidden {
@@ -345,11 +598,69 @@ impl Read for Specified {
         self.assertEqual(self.run_with(listed, "--write")[2], [silent[0], silent[1], silent[2] + "  # kept"])
         self.assertEqual(self.run_with(None, "--write")[2], silent)
 
+    def test_count_generic_calls_but_not_references_to_methods(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"a.rs": """
+                let _ = Vec::<Vec<u8>>::new();
+                let _ = Vec::<fn() -> u8>::with_capacity(3);
+                let _ = x.collect::<Vec<_>>();
+                let _ = List::<u8>::clear::<Option<_>>(&mut xs);
+                let clear = List::clear::<u8>;
+                let _ = List::clear::<u16
+            """})
+            dot, qualified = library.count_calls([folder])
+        self.assertEqual(dot, {"collect": 1})
+        self.assertEqual(qualified, {("Vec", "new"): 1, ("Vec", "with_capacity"): 1, ("List", "clear"): 1})
+
+    def test_incomplete_type_arguments_leave_later_calls_visible(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {"a.rs": "x.pending::<" * 500 + "Vec::<[u8; { 1 << 3 }]>::new(); "
+                                      "a.convert::<fn(Option<u8>) -> u8>(); Box::<{ 8 >> 1 }>::make();"})
+            self.assertEqual(library.count_calls([folder]),
+                             ({"convert": 1}, {("Vec", "new"): 1, ("Box", "make"): 1}))
     def test_calls_are_counted_by_owner_and_by_name(self):
         with tempfile.TemporaryDirectory() as programs:
             make(programs, {"a.rs": 'fn main() { l.clear(); List::clear(&mut l); // l.clear()\n let s = "l.clear()"; }', "b.txt": "l.clear()"})
             ranked = library.ranked(self.rows, [programs])
         self.assertEqual((ranked[0][0], ranked[0][1].name), (2, "clear"))
+
+    def test_a_path_module_reexports_its_neighbors_not_the_namesake_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {
+                "core/src/lib.rt": '#[path = "compat/entry.rt"] mod platform; pub use platform::export;',
+                "core/src/compat/entry.rt": "mod raw; pub use raw::read as export;",
+                "core/src/compat/raw.rt": "pub fn read() -> u32 { 7 }",
+                "core/src/platform/raw.rt": "pub fn read() -> u32 ensures { result ≡ 0 } { 0 }",
+            })
+            row, = library.survey(folder)
+            self.assertEqual((row.file, row.lacks), ("core/src/compat/raw.rt", ["result"]))
+
+    def test_an_inline_path_sets_the_base_for_its_own_path_attributes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {
+                "core/src/lib.rt": "pub mod outer;",
+                "core/src/outer.rt": '#[path = "v2"] pub mod api { pub mod raw; #[path = "read.rt"] pub mod from; }',
+                "core/src/v2/raw.rt": "pub fn raw() -> u8 { 1 }",
+                "core/src/v2/read.rt": "pub fn read() -> u8 { 2 }",
+                "core/src/read.rt": "pub fn unrelated() -> u8 { 3 }",
+            })
+            self.assertEqual(sorted(r.file for r in library.survey(folder)),
+                             ["core/src/v2/raw.rt", "core/src/v2/read.rt"])
+
+    def test_named_modules_and_paths_in_the_rust_dialect(self):
+        with tempfile.TemporaryDirectory() as folder:
+            make(folder, {
+                "core/src/lib.rt": "pub mod a; pub mod front;",
+                "core/src/a.rt": "pub mod b;",
+                "core/src/a/b.rt": "pub fn sibling() -> u8 { 1 }",
+                "core/src/b.rt": "pub fn unrelated() -> u8 { 2 }",
+                "core/src/front.rs": '#[path = r#"v2/entry.rs"#] pub mod api;',
+                "core/src/v2/entry.rs": 'pub mod helpers; #[path = r"inline"] pub mod nested { pub mod leaf; }',
+                "core/src/v2/helpers/mod.rs": "pub fn helper() -> u8 { 1 }",
+                "core/src/v2/inline/leaf.rs": "pub fn leaf() -> u8 { 2 }",
+            })
+            self.assertEqual(sorted(r.file for r in library.survey(folder)),
+                             ["core/src/a/b.rt", "core/src/v2/helpers/mod.rs", "core/src/v2/inline/leaf.rs"])
 
     def test_a_link_that_is_kept_as_text_is_followed(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -5,6 +5,12 @@
 theorems of src/Main42*.antt, src/Sum*.antt, src/Largest*.antt and src/WrapReturn.antt are about.
 
     RATTLE=/path/to/rattle RATTLE_FAULTY=/path/to/older/rattle python3 -I tools/check_programs.py [--target aarch64-linux|arm64-macos]
+        [--require] [--write]
+
+With `--require`, a missing compiler or one without the ARM64 backend is a failure and not a skip: use it wherever a pass has to mean that
+the words were compared. With `--write` the modules are written from what RATTLE builds instead of compared; the faulty ones are left alone.
+The functions are found in the image without symbols: `main` is the code from the first executable byte to the entry point, another
+function is the one that `main` calls, up to its `ret`, with the function that it calls if that one follows it directly.
 
 Each case compares the words extracted from a freshly built image with the words in the named module. The wrapping example
 checks both the caller and the callee in one baseline image, then checks the caller after constant folding in a second image.
@@ -14,6 +20,7 @@ No compiled file is kept in the repository.
 The compiler must have the real ARM64 backend (the stand-in on Linux says "built without the ARM64 backend" and this check is then skipped, exit 0,
 and says so). The library is taken from `rattle/library` of this checkout (or LIBRARY=...)."""
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -45,11 +52,54 @@ def build(rattle, library, source, target, out, folded=False):
     return subprocess.run(args, capture_output=True, text=True)
 
 
+RET = 0xD65F03C0
+ENTRY_NAMES = {"main", "macMain", "wrapMain", "wrapFolded"}
+
+
+def span(out, name):
+    """The addresses of the function that the module `name` is about, read from the image `out`."""
+    sys.path.insert(0, HERE)
+    import extract_program
+
+    data, entry, segments = extract_program.load(out)
+    first = min(vaddr for flags, _, vaddr, _ in segments if flags & 1)
+
+    def word(a):
+        return extract_program.words_at(data, segments, a, a + 4)[0]
+
+    def after_ret(a):
+        while word(a) != RET:
+            a += 4
+        return a + 4
+
+    def calls(start, end):
+        found = set()
+        for a in range(start, end, 4):
+            w = word(a)
+            if w >> 26 == 0x25:
+                offset = w & 0x3FFFFFF
+                found.add(a + 4 * (offset - (offset >> 25 << 26)))
+        return found
+
+    if name in ENTRY_NAMES:
+        return first, entry, entry
+    targets = calls(first, entry)
+    assert len(targets) == 1, f"{name}: main calls {len(targets)} functions, not one"
+    start = targets.pop()
+    end = after_ret(start)
+    if end in calls(start, end):
+        end = after_ret(end)
+    return start, end, entry
+
+
 def main(argv):
+    require = "--require" in argv
+    write = "--write" in argv
+    argv = [a for a in argv if a not in ("--require", "--write")]
     rattle = os.environ.get("RATTLE")
     if not rattle:
         print("skipped: set RATTLE to a compiler with the ARM64 backend")
-        return 0
+        return int(require)
     library = os.environ.get("LIBRARY", os.path.join(ROOT, "rattle", "library"))
     targets = [argv[1]] if len(argv) == 2 and argv[0] == "--target" else list(CASES)
     status = 0
@@ -64,6 +114,7 @@ def main(argv):
                 done = build(comp, library, os.path.join(HERE, "..", "programs", "main42", source), target, out, folded=which == "folded")
                 if "built without the ARM64 backend" in done.stdout + done.stderr:
                     print(f"skipped {source} for {target}: this compiler has the stand-in, not the ARM64 backend")
+                    status |= require
                     continue
                 if done.returncode != 0:
                     print(f"FAIL {source} for {target}: the build failed\n{done.stderr[-500:]}")
@@ -75,6 +126,15 @@ def main(argv):
                 if name == "wrapMain":
                     parts.append(("wrapAdd", "src/WrapAdd.antt"))
                 for label, path in parts:
+                    if write:
+                        if which == "faulty":
+                            continue
+                        start, end, entry = span(out, label)
+                        inner = [] if end == entry else ["inner"]
+                        status |= subprocess.run([sys.executable, "-I", os.path.join(HERE, "extract_program.py"), "write", out, label,
+                                                  hex(start), hex(end), os.path.join(HERE, "..", path), *inner]).returncode != 0
+                        print(f"wrote {path}: {(end - start) // 4} words at {start:#x}")
+                        continue
                     check = subprocess.run([sys.executable, "-I", os.path.join(HERE, "extract_program.py"), "check-words", out, label,
                                             os.path.join(HERE, "..", path)], capture_output=True, text=True)
                     print(f"{'ok  ' if check.returncode == 0 else 'FAIL'} {source} ({label}) for {target}: {(check.stdout + check.stderr).strip().splitlines()[-1]}")

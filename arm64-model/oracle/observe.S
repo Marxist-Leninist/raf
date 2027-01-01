@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// observe(x, y, record, function, nzcv). Test functions use x0, x1, FP,
-// LR and SP only. Keep the record and recovery SP in x19 and x20.
+// observe(x, y, record, function, nzcv). Test functions use x0, x1, x16,
+// FP, LR and SP only. Keep the record and recovery SP in x19 and x20.
 .text
 .p2align 2
 #ifdef __APPLE__

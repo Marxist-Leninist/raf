@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! A value with two `AsRef` impls, and a call to `cmp` that only the other side's type decides. Rust takes the impl

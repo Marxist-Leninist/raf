@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // C = A * B for two n*n matrices of f64 in the input file (n as the first 8 bytes), loop order i, k, j.
 fn main() {

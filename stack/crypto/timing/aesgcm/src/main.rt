@@ -1,0 +1,26 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! AES-256-GCM and AES-128-GCM: seal secret bytes, open them, and refuse a forged tag.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+fn main() {
+    let key = *core::hint::black_box(&SECRET);
+    let nonce = [9u8; 12];
+    let mut text = [0u8; 100];
+    for i in 0..100 { text[i] = key[i % 32]; }
+    let big = crypto::gcm::Aes256Gcm::new(&key);
+    let mut sealed = match big.seal(&nonce, &[1u8, 2, 3], &text) { Ok(s) => s, Err(_) => panic!("seal failed") };
+    match big.open(&nonce, &[1u8, 2, 3], &sealed) {
+        Ok(opened) => { core::hint::black_box(opened[0] ^ opened[99]); }
+        Err(_) => panic!("open failed"),
+    }
+    sealed[115] ^= 1;
+    if big.open(&nonce, &[1u8, 2, 3], &sealed).is_ok() { panic!("a forged tag was accepted"); }
+    let mut short = [0u8; 16];
+    for i in 0..16 { short[i] = key[i]; }
+    let small = crypto::gcm::Aes128Gcm::new(&short);
+    match small.seal(&nonce, &[1u8, 2, 3], &text) {
+        Ok(s) => { core::hint::black_box(s[0] ^ s[115]); }
+        Err(_) => panic!("seal failed"),
+    }
+}

@@ -11,7 +11,7 @@ Scripts for working on this repository: checks to run before a pull request, git
 | [`bisect/`](bisect) | Finds the optimizer's pass, and the function, that broke a program built with `-O3`. |
 | [`fuzz/`](fuzz) | Writes random programs, builds them with rustc and with Rattle, and reports where the two differ. |
 | [`contracts/`](contracts) | Lists what the contract of each public library function says of what the function gives back, and fails for a new one that says nothing. [`LIBRARY.md`](contracts/LIBRARY.md) has a line for each module. |
-| [`packages/`](packages) | Fetches the newest version of every package of a public index slowly and once, checks, builds and proves each in a container with no network, and compares two runs. `nightly-packages.yml` runs it weekly on GitHub's free runners. |
+| [`packages/`](packages) | Fetches the newest version of every package of a public index slowly and once, checks, builds and proves each in a container with no network, and compares two runs. `nightly-packages.yml` runs it weekly on GitHub's free runners. Before a release, `crater.py between --old VOLUME --new VOLUME --manifest M --archives DIR --out DIR` proves them with the last release's compiler package and the new one and prints only what changed, with the first open goal. Run it again to go on where it stopped. |
 | [`library/`](library) | Compares the stable items of Rust's `core`, `alloc` and `std` with ours, and writes a table of what is missing. Also runs the tests of Rust's library with ours. |
 | [`tasks/`](tasks) | The bot behind `/claim` and `/split` on issues, and two scripts for you: `free.py` lists the free tasks, `who.py PATH` says who is working on a path. See [`docs/tasks.md`](../docs/tasks.md). |
 | [`unicode/`](unicode) | Writes `core`'s tables of Unicode from what a `rustc`'s library says of each character. |
@@ -75,6 +75,26 @@ not evidence that a particular clause was used. A goal missing from a failed run
 The command exits 0 for two successful proofs of every project, 1 for open caller goals on either side (even
 old ones), 2 for an incomplete comparison, including a failure in the changed library. Independent callers still
 run. Keep `review/report.json`, the proof streams and logs. Omit `--format markdown` for JSON on stdout.
+
+**Which promise mattered?** Add `--restore 3` to try up to three extra checks per caller. If the old
+version proved and the new one has an open goal or an error, each trial starts from the new inputs and
+puts back **one** old `ensures` clause or one changed braced `ghost` value. It uses fresh copies, not
+your checkout. For example, if `cost` and `fee` both lost an equality, the invoice might prove again
+with just `cost`'s equality restored and stay open with just `fee`'s. Trials never change the exit code:
+1 for an open caller goal in a completed comparison, 2 for an incomplete comparison such as a refused build.
+
+`restoration.trials` gives both texts, the file, lines, library digest and outcome. A recovered goal
+requires a successful rerun, not just disappearance from an error list. That edit was sufficient in
+this experiment, not necessarily the only cause. The source scanner is not a proof dependency graph.
+Trials require the same `.rt` path in both trees. A removed or moved file appears in `skipped` under
+its old name; the scanner doesn’t guess which declaration in another file replaced it.
+It skips ambiguous matches and files beyond its limits, doesn't expand macros or try combinations, and
+doesn't split conjunctions. Changes to spacing and comments alone don't use the budget.
+`skipped` and `omitted` concern unmatched ranges and trials over budget. `outside_scope` lists IDs in
+`changed_contracts` of other kinds of findings, such as changes to preconditions or `#[total]`. These
+are not trial counts: one postcondition can give several findings. Markdown lists goals left open after
+each failed trial; a goal missing from that list is not thereby proved. As in the original comparison,
+the core-only mode assumes the library contracts.
 
 For a single core-only library test, omit `--library`, use `rattle/library/core` in both trees as the positional
 arguments and give e.g. `--caller tests/sequences/slice_rows`. This rebuilds the contracts of `core` in each

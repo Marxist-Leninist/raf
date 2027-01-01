@@ -41,7 +41,9 @@ def url_of(name, vers):
 def write_file(index, name, lines):
     target = index / "packages" / name[:2]
     target.mkdir(parents=True, exist_ok=True)
-    (target / (name + ".json")).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # an index has LF lines, on Windows too
+    (target / (name + ".json")).write_text(
+        "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 def version_line(name, vers, from_addr=None, requires=None, sha=None, repository_id=None, commit=None, folder=None):

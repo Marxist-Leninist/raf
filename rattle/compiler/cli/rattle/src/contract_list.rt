@@ -172,6 +172,6 @@ fn crate_line(arguments: &Arguments<'_>, session: &Session, texts: &Texts<'_>) -
         .flag("unconfined", session.definitions().is_unconfined())
         .list("files", &files)
         .texts("included_files", &included)
-        .list("built_in_reads", &reads::list(texts))
+        .list("built_in_reads", &reads::list(texts, session.definitions()))
         .end()
 }

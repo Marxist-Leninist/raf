@@ -37,6 +37,8 @@ pub mod LargestFixedCode
 pub mod LargestFixedStraight
 pub mod LargestFixedSym
 pub mod LargestFixedTheorem
+pub mod LargestFixedBodySym
+pub mod LargestFramed
 pub mod ProSym
 pub mod ExitSym
 pub mod PassSym
@@ -47,9 +49,14 @@ pub mod SumFixedPassSym
 pub mod SumFixedExitSym
 pub mod LoopGen
 pub mod SumFixedTheorem
+pub mod SumFixedInSym
+pub mod SumFixedOutSym
+pub mod SumFramed
 pub mod SpAlign
 pub mod Ubfm
 pub mod WrapAdd
 pub mod WrapMain
 pub mod WrapFolded
 pub mod WrapReturn
+pub mod Frame
+pub mod StackCheck

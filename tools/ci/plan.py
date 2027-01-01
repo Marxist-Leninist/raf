@@ -20,6 +20,7 @@ Standard library only, so a contributor's machine can run it too.
 """
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -37,6 +38,9 @@ import unread  # noqa: E402
 # The antt tests that a pull request runs in its first stage: crates whose tests
 # together take about this long on one runner. The rest wait for stage 2, in shards.
 FAST_SECONDS = 240
+# The rows of controls.py that one job of `ci-controls` takes. A run takes every row. 1,426 rows did
+# not end in the 40 minutes of one runner (1 January 2027); 500 take about 15 minutes at that pace.
+ROWS_PER_PART = 500
 MODELS = ("x86-model", "arm64-model", "ptx-model", "win-model")
 
 # The files in which controls.py plants its bugs, and the test modules that have to catch them. A change to either can make a
@@ -61,6 +65,13 @@ ANTT_MOUNTS = re.compile(r"^rattle/(reference/mounts/|compiler/[^/]+/(.*/)?src/)
 # The PostgreSQL crate: the AnTT job also checks its proof about the first message in a buffer (src/framing), which is written
 # after the decoder by hand, so a change to either selects it. Prose does not.
 ANTT_POSTGRES = re.compile(r"^stack/postgres/(?!.*\.md$)")
+# The Rattle logic, the reference front end and the compiler backend: the AnTT job has the proved kernel recheck what antt
+# admits of their proofs. So does all that its script (.github/scripts/recheck_proved.sh) reads besides them: bootstrap/proof,
+# bootstrap/mounts, functions of bootstrap/steps.sh, the x86 model, from which the table of system calls is cut, and the
+# script itself. Prose does not. The backend's proofs import specs of other crates too: bootstrap/mounts/sources names their
+# folders, and the generator takes specs/ and lemmas/ from them. A link in one of these paths leads the script to what it
+# points to: Plan.read_through_a_link follows the links of the tree.
+ANTT_RECHECKED = re.compile(r"^(?:\.github/scripts/recheck_proved\.sh$|(?:x86-model|rattle/(?:logic|reference|compiler/backend|bootstrap/proof|bootstrap/mounts))/(?!.*\.md$)|rattle/bootstrap/steps\.sh$|rattle/(?:compiler/(?:base|limits|lemmas/std)|library/std)/(?:specs|lemmas)/(?!.*\.md$))")
 # The second-spec checks under rattle/benchmarks/everyday/: the AnTT job checks them with the release checker. Prose does not.
 ANTT_SPEC_CHECKS = re.compile(r"^rattle/benchmarks/everyday/spec-checks/(?!.*\.md$)")
 # Paths that reach proofs (tools/proofs/reach.py: antt builds the checker that every proof runs, the models are read by a
@@ -149,6 +160,7 @@ class Plan:
         self.mounts = False            # the reference mounts, and what they are generated from, changed
         self.postgres = False          # the PostgreSQL crate, and so its framing proof, changed
         self.spec_checks = False       # the second-spec checks under rattle/benchmarks/everyday/ changed
+        self.rechecked = False         # proofs that the proved kernel rechecks changed
         self.antt_any = False
         self.stack_files = []
         self.bazel_pkgs = set()
@@ -166,6 +178,8 @@ class Plan:
         self.areas[path] = area
 
     def add(self, path):
+        if ANTT_RECHECKED.match(path) or self.read_through_a_link(path):
+            self.rechecked = True
         if INERT.match(path):
             return self.note(path, "inert")
         folder, _, name = path.rpartition("/")
@@ -240,6 +254,17 @@ class Plan:
             self._labels = unread.Labels(self.root)
         return self._labels
 
+    def read_through_a_link(self, path):
+        """Whether the recheck reads `path` through a link of the tree. When git cannot tell, every AnTT file of rattle/ counts,
+        but for the benchmarks, which no link of the recheck leads to."""
+        if path.endswith(".md"):
+            return False
+        if not hasattr(self, "_reached"):
+            self._reached = self.tree.reached_by(ANTT_RECHECKED)
+        if self._reached is None:
+            return path.startswith("rattle/") and not path.startswith("rattle/benchmarks/") and path.endswith((".antt", "/antt-project.json"))
+        return unread._under(path, self._reached)
+
     def root_build(self):
         """The text of rattle/BUILD.bazel, or None when it cannot be read."""
         if not hasattr(self, "_root_build"):
@@ -279,6 +304,8 @@ class Plan:
             self.docs = True
             return self.note(path, "model docs")
         self.lean.add(model)
+        if path.startswith("x86-model/x86/lean/"):
+            self.lean.add("win-model")  # win-call imports it
         self.note(path, f"lean model {model}" + (f" ({name})" if name else ""))
 
     # --- results
@@ -300,7 +327,7 @@ class Plan:
         slow = [c for c in crates if c not in fast]
         run = bool(crates) or self.antt_any or self.antt_lib or bool(self.full)
         return {"run": run, "all": bool(self.antt_all or self.full), "crates": crates, "fast": sorted(fast), "slow": sorted(slow),
-                "lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.full), "seconds": round(sum(sec(c) for c in crates))}
+                "lib": bool(self.antt_lib or self.mounts or self.postgres or self.spec_checks or self.rechecked or self.full), "seconds": round(sum(sec(c) for c in crates))}
 
     def stack(self, everything):
         """Which stack crates to test, whether controls run, on how many parts."""
@@ -487,6 +514,12 @@ def controls_before(event, base, root=ROOT):
     return None if done.returncode else done.stdout
 
 
+def controls_parts(plan, rows=None):
+    """The matrix of the job `ci-controls`: one job, or as many as keep each near 15 minutes."""
+    rows = len(controls.CONTROLS) if rows is None else rows
+    return list(range(1, max(1, math.ceil(rows / ROWS_PER_PART)) + 1)) if plan["ci"] else [1]
+
+
 def github_output(plan, fh):
     """Lines for $GITHUB_OUTPUT: the plan as one JSON value plus the few matrices a job reads."""
     a = plan["antt"]
@@ -495,6 +528,7 @@ def github_output(plan, fh):
     fh.write("plan=" + json.dumps(small, separators=(",", ":"), sort_keys=True) + "\n")
     fh.write("antt_shards=" + json.dumps(ids) + "\n")
     fh.write("stack_parts=" + json.dumps(plan["stack"]["parts"]) + "\n")
+    fh.write("controls_parts=" + json.dumps(controls_parts(plan)) + "\n")
     fh.write("antt_fast=" + " ".join(a["fast"]) + "\n")
 
 

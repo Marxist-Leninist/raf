@@ -1,0 +1,15 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Hash 200 secret bytes, in one call, with every SHA-2 and SHA-3 function of the crate.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    let mut text = [0u8; 200];
+    for i in 0..200 { text[i] = secret[i % 32]; }
+    core::hint::black_box(crypto::sha2::sha256(&text));
+    core::hint::black_box(crypto::sha2::sha384(&text));
+    core::hint::black_box(crypto::sha2::sha512(&text));
+    core::hint::black_box(crypto::sha3::sha3_256(&text));
+    core::hint::black_box(crypto::sha3::sha3_512(&text));
+}

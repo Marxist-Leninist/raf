@@ -1,0 +1,484 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- THE STACK CHECK that stands in front of the prologue (`check_stack` in the ARM64 backend, buf.rt), for every frame below 2^24 bytes:
+--
+--   sub x9, sp, #n    (`sub x9, sp, #(n / 4096), lsl #12` and `sub x9, x9, #(n % 4096)` from 4096 on);  cmp x9, x28;  b.ge +8;  b overflow
+--
+-- where n is the frame size and 16 for the frame record, and x28 holds the stack limit. Both ways are proved. With room (x28 + n <= SP) the
+-- call goes on at the prologue, and `framedEntry` puts this in front of `framed`, so that the theorem starts at the first word of a function.
+-- Without room (SP < x28 + n, which includes an SP below n, where x9 wraps to a negative number) it goes to the `b`, and that branch lands
+-- where its offset says. Only x9, the flags and the PC change either way.
+--
+-- What it takes as premises: SP and x28 below 2^63 (the comparison is signed). It says nothing about who set x28, about the routine the
+-- branch goes to, or about a frame of 2^24 bytes or more (the compiler then builds the size in x15).
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use Bool, beq, false, not, true, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, some
+from std.Path use refl, ◌≡◌, ap, sym, ◌∙◌
+from a64.Word use Word, msb, shl, wadd, wnot, wrap, wsub
+from a64.State use State, nextPc
+from a64.Exec use addFlags, branchTo, condHolds
+from a64.Insn use b, subImm, subImmHigh
+from a64.Decode use decode, f
+from a64.Step use step, aligned-ok
+from a64.Proof use runN, stepAt, length
+from a64.Block use Straight, AlignedAlong, exe, exes
+from a64.Seq use runSeq
+from a64.Cond use condGE-false, condGE-true
+from a64.Main42Run use msb-false, msb-true
+from a64.Convention use Convention
+from a64.Frame use Holds, Run, runOf, Entry, Saves, Opened, Body, Returned, HoldsPrologue,
+      HoldsEpilogue, prologueSteps, saveCount,
+  saveCount-le, subCount-le, framedWith
+
+-- ---------------------------------------------------------------- the words
+
+abbrev pub x9Low : ℕ → ℕ
+x9Low n = 0xD10003E9 + n * 1024
+
+abbrev pub x9High : ℕ → ℕ
+x9High n = 0xD14003E9 + n * 1024
+
+abbrev pub x9From : ℕ → ℕ
+x9From n = 0xD1000129 + n * 1024
+
+abbrev pub x9Words : ℕ → List ℕ
+x9Words n = cond (ltb n 4096) [ x9Low n ] (cond (eqb (n % 4096) 0) [ x9High (n / 4096) ] [ x9High
+      (n / 4096), x9From (n % 4096) ])
+
+abbrev pub x9Count : ℕ → ℕ
+x9Count n = length (x9Words n)
+
+pub dec-x9Low : (n : ℕ) → n < 4096 → decode (x9Low n) ≡ some (subImm 9 31 n)
+unfolding decode
+dec-x9Low n h = rw (a, b, c, d, e, g, i, j, k) refl
+  where
+    a : f (x9Low n) 31 26 ≡ 52
+    a = omega
+    b : f (x9Low n) 31 31 ≡ 1
+    b = omega
+    c : f (x9Low n) 28 24 ≡ 17
+    c = omega
+    d : f (x9Low n) 23 22 ≡ 0
+    d = omega
+    e : f (x9Low n) 30 30 ≡ 1
+    e = omega
+    g : f (x9Low n) 29 29 ≡ 0
+    g = omega
+    i : f (x9Low n) 4 0 ≡ 9
+    i = omega
+    j : f (x9Low n) 9 5 ≡ 31
+    j = omega
+    k : f (x9Low n) 21 10 ≡ n
+    k = omega
+
+pub dec-x9From : (n : ℕ) → n < 4096 → decode (x9From n) ≡ some (subImm 9 9 n)
+unfolding decode
+dec-x9From n h = rw (a, b, c, d, e, g, i, j, k) refl
+  where
+    a : f (x9From n) 31 26 ≡ 52
+    a = omega
+    b : f (x9From n) 31 31 ≡ 1
+    b = omega
+    c : f (x9From n) 28 24 ≡ 17
+    c = omega
+    d : f (x9From n) 23 22 ≡ 0
+    d = omega
+    e : f (x9From n) 30 30 ≡ 1
+    e = omega
+    g : f (x9From n) 29 29 ≡ 0
+    g = omega
+    i : f (x9From n) 4 0 ≡ 9
+    i = omega
+    j : f (x9From n) 9 5 ≡ 9
+    j = omega
+    k : f (x9From n) 21 10 ≡ n
+    k = omega
+
+pub dec-x9High : (n : ℕ) → n < 4096 → decode (x9High n) ≡ some (subImmHigh 9 31 n)
+unfolding decode
+dec-x9High n h = rw (a, b, c, d, e, g, i, j, k, l, m, o) refl
+  where
+    a : f (x9High n) 31 26 ≡ 52
+    a = omega
+    b : f (x9High n) 31 31 ≡ 1
+    b = omega
+    c : f (x9High n) 28 24 ≡ 17
+    c = omega
+    d : f (x9High n) 23 22 ≡ 1
+    d = omega
+    e : f (x9High n) 31 24 ≡ 209
+    e = omega
+    g : f (x9High n) 31 25 ≡ 104
+    g = omega
+    i : f (x9High n) 28 23 ≡ 34
+    i = omega
+    j : eqb (f (x9High n) 31 16) 54879 ≡ false
+    j = (eqb-eq-false_iff _ _).1 (λ x. omega)
+    k : f (x9High n) 31 22 ≡ 0x345
+    k = omega
+    l : f (x9High n) 4 0 ≡ 9
+    l = omega
+    m : f (x9High n) 9 5 ≡ 31
+    m = omega
+    o : f (x9High n) 21 10 ≡ n
+    o = omega
+
+pub dec-b : (off : ℕ) → off < 67108864 → decode (0x14000000 + off) ≡ some (b off)
+unfolding decode
+dec-b off h = rw (a, c) refl
+  where
+    a : f (0x14000000 + off) 31 26 ≡ 5
+    a = omega
+    c : f (0x14000000 + off) 25 0 ≡ off
+    c = omega
+
+-- ---------------------------------------------------------------- x9 = sp - n
+
+pub st-x9Low : (n : ℕ) → n < 4096 → Straight (x9Low n)
+st-x9Low n h t = rw (dec-x9Low n h) (refl, refl, refl)
+
+pub st-x9From : (n : ℕ) → n < 4096 → Straight (x9From n)
+st-x9From n h t = rw (dec-x9From n h) (refl, refl, refl)
+
+pub st-x9High : (n : ℕ) → n < 4096 → Straight (x9High n)
+st-x9High n h t = rw (dec-x9High n h) (refl, refl, refl)
+
+pub st-cmp : Straight 0xeb1c013f
+unfolding decode
+st-cmp t = (refl, refl, refl)
+
+-- What a run of these words leaves: x9, and everything else as it was.
+pub record Reached (t u : State) (x : ℕ) : Type 0 where
+  pub x9 : u.regs 9 ≡ x
+  pub others : (i : ℕ) → i ≢ 9 → u.regs i ≡ t.regs i
+  pub sp : u.sp ≡ t.sp
+  pub mem : u.mem ≡ t.mem
+
+pub other9 : (r : ℕ → ℕ) (v i : ℕ) → i ≢ 9 → cond (eqb i 9) v (r i) ≡ r i
+other9 r v i ne = rw ((eqb-eq-false_iff _ _).1 ne) refl
+
+abbrev pub X9Goal : State → ℕ → ℕ → List ℕ → Type 0
+X9Goal t x p ws = Holds t.code p ws → t.pc ≡ p → p + 4 * length ws < 18446744073709551616
+  → (u : State) × Run (length ws) p t u × Reached t u x
+
+pub x9One : (t : State) (n p : ℕ) → n < 4096 → t.sp < 9223372036854775808
+      → X9Goal t (wsub t.sp n) p [ x9Low n ]
+unfolding decode
+x9One t n p hn hsp h hp hb = (u, run, record { x9 = x9; others = oth; sp = usp; mem = umem })
+  where
+    u : State
+    u = exe (x9Low n) t
+    al : AlignedAlong [ x9Low n ] t
+    al = (rw (dec-x9Low n hn) refl, tt)
+    run : Run 1 p t u
+    run = runOf [ x9Low n ] p 1 t h (st-x9Low n hn, tt) hp al refl hb
+    x9 : u.regs 9 ≡ wsub t.sp n
+    x9 = rw (dec-x9Low n hn) refl
+    oth : (i : ℕ) → i ≢ 9 → u.regs i ≡ t.regs i
+    oth i ne = rw (dec-x9Low n hn) (other9 t.regs (wsub t.sp n) i ne)
+    usp : u.sp ≡ t.sp
+    usp = rw (dec-x9Low n hn) refl
+    umem : u.mem ≡ t.mem
+    umem = rw (dec-x9Low n hn) refl
+
+pub x9OneHigh : (t : State) (n m p : ℕ) → m < 4096 → m * 4096 ≡ n → t.sp < 9223372036854775808
+      → X9Goal t (wsub t.sp n) p [ x9High m ]
+unfolding decode
+x9OneHigh t n m p hm hmn hsp h hp hb = (u, run, record { x9 = x9; others = oth; sp = usp
+      ; mem = umem })
+  where
+    u : State
+    u = exe (x9High m) t
+    al : AlignedAlong [ x9High m ] t
+    al = (rw (dec-x9High m hm) refl, tt)
+    run : Run 1 p t u
+    run = runOf [ x9High m ] p 1 t h (st-x9High m hm, tt) hp al refl hb
+    x9 : u.regs 9 ≡ wsub t.sp n
+    x9 = rw (dec-x9High m hm) (ap (wsub t.sp) omega)
+    oth : (i : ℕ) → i ≢ 9 → u.regs i ≡ t.regs i
+    oth i ne = rw (dec-x9High m hm) (other9 t.regs (wsub t.sp (m * 4096)) i ne)
+    usp : u.sp ≡ t.sp
+    usp = rw (dec-x9High m hm) refl
+    umem : u.mem ≡ t.mem
+    umem = rw (dec-x9High m hm) refl
+
+pub x9Two : (t : State) (n m k p : ℕ) → m < 4096 → k < 4096 → m * 4096 + k ≡ n → n < 16777216
+      → t.sp < 9223372036854775808
+  → X9Goal t (wsub t.sp n) p [ x9High m, x9From k ]
+unfolding decode
+x9Two t n m k p hm hk hmn hn hsp h hp hb = (u, run, record { x9 = x9; others = oth; sp = usp
+      ; mem = umem })
+  where
+    v : State
+    v = exe (x9High m) t
+    u : State
+    u = exe (x9From k) v
+    al : AlignedAlong [ x9High m, x9From k ] t
+    al = (rw (dec-x9High m hm) refl, (rw (dec-x9From k hk) refl, tt))
+    run : Run 2 p t u
+    run = runOf [ x9High m, x9From k ] p 2 t h (st-x9High m hm, (st-x9From k hk, tt)) hp al refl hb
+    v9 : v.regs 9 ≡ wsub t.sp (m * 4096)
+    v9 = rw (dec-x9High m hm) refl
+    u9 : u.regs 9 ≡ wsub (v.regs 9) k
+    u9 = rw (dec-x9From k hk) refl
+    x9 : u.regs 9 ≡ wsub t.sp n
+    x9 = u9 ∙ ap (λ y. wsub y k) v9 ∙ omega (hmn, hn, hsp)
+    oth : (i : ℕ) → i ≢ 9 → u.regs i ≡ t.regs i
+    oth i ne = first ∙ second
+      where
+        first : u.regs i ≡ v.regs i
+        first = rw (dec-x9From k hk) (other9 v.regs (wsub (v.regs 9) k) i ne)
+        second : v.regs i ≡ t.regs i
+        second = rw (dec-x9High m hm) (other9 t.regs (wsub t.sp (m * 4096)) i ne)
+    usp : u.sp ≡ t.sp
+    usp = rw (dec-x9High m hm, dec-x9From k hk) refl
+    umem : u.mem ≡ t.mem
+    umem = rw (dec-x9High m hm, dec-x9From k hk) refl
+
+pub x9Run : (t : State) (n p : ℕ) → n < 16777216 → t.sp < 9223372036854775808
+      → X9Goal t (wsub t.sp n) p (x9Words n)
+x9Run t n p hn hsp = small (ltb n 4096) refl
+  where
+    whole : (c : Bool) → eqb (n % 4096) 0 ≡ c → ltb n 4096 ≡ false
+      → X9Goal t (wsub t.sp n) p (cond c [ x9High (n / 4096) ] [ x9High (n / 4096),
+            x9From (n % 4096) ])
+    whole true e big = x9OneHigh t n (n / 4096) p omega (omega ((eqb-eq-true_iff _ _).0 e)) hsp
+    whole false e big = x9Two t n (n / 4096) (n % 4096) p omega omega omega hn hsp
+    small : (c : Bool) → ltb n 4096 ≡ c
+      → X9Goal t (wsub t.sp n) p (cond c [ x9Low n ] (cond (eqb (n % 4096) 0) [ x9High
+            (n / 4096) ] [ x9High (n / 4096), x9From (n % 4096) ]))
+    small true e = x9One t n p ((ltb-eq-true_iff _ _).0 e) hsp
+    small false e = whole (eqb (n % 4096) 0) refl e
+
+pub x9Count-le : (n : ℕ) → x9Count n ≤ 2
+x9Count-le n = go (ltb n 4096) (eqb (n % 4096) 0) refl refl
+  where
+    go : (c d : Bool) → ltb n 4096 ≡ c → eqb (n % 4096) 0 ≡ d → x9Count n ≤ 2
+    go true d e1 e2 = rw e1 omega
+    go false true e1 e2 = rw (e1, e2) omega
+    go false false e1 e2 = rw (e1, e2) omega
+
+-- ---------------------------------------------------------------- cmp x9, x28; b.ge
+
+-- `ge` after the compare, with room and without.
+pub fitsGe : (v : State) (sp n : ℕ) → v.regs 9 ≡ wsub sp n → sp < 9223372036854775808
+      → v.regs 28 + n ≤ sp
+  → condHolds (addFlags (v.regs 9) (wnot (shl (v.regs 28) 0)) 1) 10 ≡ true
+fitsGe v sp n h9 hsp room = condGE-true (v.regs 9) (shl (v.regs 28) 0) small9 small28 order
+  where
+    x : v.regs 9 ≡ sp - n
+    x = h9 ∙ omega (room, hsp)
+    y : shl (v.regs 28) 0 ≡ v.regs 28
+    y = omega (room, hsp)
+    small9 : v.regs 9 < 9223372036854775808
+    small9 = omega (x, hsp)
+    small28 : shl (v.regs 28) 0 < 9223372036854775808
+    small28 = omega (y, room, hsp)
+    order : shl (v.regs 28) 0 ≤ v.regs 9
+    order = omega (x, y, room)
+
+differ : (n : Bool) → beq n (not (beq n true)) ≡ false
+differ false = refl
+differ true = refl
+
+pub shortGe : (v : State) (sp n : ℕ) → v.regs 9 ≡ wsub sp n → sp < 9223372036854775808
+      → n < 16777216 → v.regs 28 < 9223372036854775808
+  → sp < v.regs 28 + n → condHolds (addFlags (v.regs 9) (wnot (shl (v.regs 28) 0)) 1) 10 ≡ false
+shortGe v sp n h9 hsp hn h28 gap = split (ltb sp n) refl
+  where
+    y : shl (v.regs 28) 0 ≡ v.regs 28
+    y = omega h28
+    small28 : shl (v.regs 28) 0 < 9223372036854775808
+    small28 = omega (y, h28)
+    split : (c : Bool) → ltb sp n ≡ c
+          → condHolds (addFlags (v.regs 9) (wnot (shl (v.regs 28) 0)) 1) 10 ≡ false
+    split true h = rw (mx, my) (differ (msb (wrap (v.regs 9 + wnot (shl (v.regs 28) 0) + 1))))
+      where
+        below : sp < n
+        below = (ltb-eq-true_iff _ _).0 h
+        x : v.regs 9 ≡ 18446744073709551616 + sp - n
+        x = h9 ∙ omega (below, hn)
+        mx : msb (v.regs 9) ≡ true
+        mx = msb-true _ (omega (x, below, hn)) (omega (x, below, hn))
+        my : msb (wnot (shl (v.regs 28) 0)) ≡ true
+        my = msb-true _ omega omega
+    split false h = condGE-false (v.regs 9) (shl (v.regs 28) 0) small9 small28 order
+      where
+        above : n ≤ sp
+        above = (ltb-eq-false_iff _ _).0 h
+        x : v.regs 9 ≡ sp - n
+        x = h9 ∙ omega (above, hsp)
+        small9 : v.regs 9 < 9223372036854775808
+        small9 = omega (x, hsp)
+        order : v.regs 9 < shl (v.regs 28) 0
+        order = omega (x, y, gap, above)
+
+-- The state after the words of the check: x9 and the flags changed, the PC at `pc`.
+pub record Checked (s t : State) (n pc : ℕ) : Type 0 where
+  pub x9 : t.regs 9 ≡ wsub s.sp n
+  pub others : (i : ℕ) → i ≢ 9 → t.regs i ≡ s.regs i
+  pub sp : t.sp ≡ s.sp
+  pub mem : t.mem ≡ s.mem
+  pub code : t.code ≡ s.code
+  pub at : t.pc ≡ pc
+
+abbrev pub HoldsCheck : (ℕ → Option ℕ) → ℕ → ℕ → Type 0
+HoldsCheck c p n = Holds c p (x9Words n) × (c (p + 4 * x9Count n) ≡ some 0xeb1c013f)
+      × (c (p + 4 * x9Count n + 4) ≡ some 0x5400004a)
+
+-- `sub`, `cmp` and `b.ge`, which goes to `p + 4 * x9Count n + 12` with room and to the word before it without.
+pub checkRun : (s : State) (n p : ℕ) (taken : Bool) → n < 16777216 → s.sp < 9223372036854775808
+      → s.pc ≡ p → HoldsCheck s.code p n
+  → p + 4 * x9Count n + 16 < 18446744073709551616
+  → ((v : State) → v.regs 9 ≡ wsub s.sp n → v.regs 28 ≡ s.regs 28
+        → condHolds (addFlags (v.regs 9) (wnot (shl (v.regs 28) 0)) 1) 10 ≡ taken)
+  → (t : State) × (runN (x9Count n + 2) s ≡ some t)
+        × Checked s t n (p + 4 * x9Count n + cond taken 12 8)
+unfolding decode
+checkRun s n p taken hn hsp hp hc hb test = (t, steps, record
+  { x9 = r.2.x9; others = r.2.others; sp = r.2.sp; mem = r.2.mem; code = r.1.code; at = tpc })
+  where
+    r : (u : State) × Run (x9Count n) p s u × Reached s u (wsub s.sp n)
+    r = x9Run s n p hn hsp hc.0 hp (omega hb)
+    u : State
+    u = r.0
+    v : State
+    v = exe 0xeb1c013f u
+    cmpAt : v.code ≡ s.code
+    cmpAt = r.1.code
+    one : Run 1 (p + 4 * x9Count n) u v
+    one = runOf [ 0xeb1c013f ] (p + 4 * x9Count n) 1 u (rw r.1.code (hc.1, tt)) (st-cmp,
+          tt) r.1.pc (refl, tt) refl (omega hb)
+    flagsV : v.flags ≡ addFlags (u.regs 9) (wnot (shl (u.regs 28) 0)) 1
+    flagsV = refl
+    t : State
+    t = record v { pc = p + 4 * x9Count n + cond taken 12 8 }
+    vpc : v.pc ≡ p + 4 * x9Count n + 4
+    vpc = one.pc ∙ omega
+    word : v.code (p + 4 * x9Count n + 4) ≡ some 0x5400004a
+    word = ap (λ g. g (p + 4 * x9Count n + 4)) cmpAt ∙ hc.2
+    decided : condHolds v.flags 10 ≡ taken
+    decided = ap (λ g. condHolds g 10) flagsV ∙ test u r.2.x9 (r.2.others 28 omega)
+    jump : step v ≡ some t
+    jump = stepAt v (p + 4 * x9Count n + 4) 0x5400004a vpc word refl ∙ go taken decided
+      where
+        go : (c : Bool) → condHolds v.flags 10 ≡ c
+          → a64.Step.stepDecoded v (decode 0x5400004a) ≡ some
+                (record v { pc = p + 4 * x9Count n + cond c 12 8 })
+        go true e = rw e (ap (λ y. some (record v { pc = y })) (ap (λ y. wadd y 8) vpc ∙ omega hb))
+        go false e = rw e (ap (λ y. some (record v { pc = y })) (ap (λ y. wadd y 4) vpc ∙ omega hb))
+    last : runN 1 v ≡ some t
+    last = rw jump refl
+    steps : runN (x9Count n + 2) s ≡ some t
+    steps = runSeq (x9Count n) 2 s u t r.1.steps (runSeq 1 1 u v t one.steps last)
+    tpc : t.pc ≡ p + 4 * x9Count n + cond taken 12 8
+    tpc = refl
+
+-- `runSeq` for a run counted as `n + 2` steps, and one more.
+assoc : (n a c : ℕ) → n + a + c ≡ n + (a + c)
+assoc n a c = omega
+
+runPast : (n a c : ℕ) (s t u : State) → runN (n + a) s ≡ some t → runN c t ≡ some u
+      → runN (n + (a + c)) s ≡ some u
+runPast n a c s t u x y = rw (← assoc n a c) (runSeq (n + a) c s t u x y)
+
+-- WITH ROOM the call goes on at the prologue, the word after the `b`.
+pub checkFits : (s : State) (n p : ℕ) → n < 16777216 → s.sp < 9223372036854775808
+      → s.regs 28 + n ≤ s.sp → s.pc ≡ p
+  → HoldsCheck s.code p n → p + 4 * x9Count n + 16 < 18446744073709551616
+  → (t : State) × (runN (x9Count n + 2) s ≡ some t) × Checked s t n (p + 4 * x9Count n + 12)
+checkFits s n p hn hsp room hp hc hb = checkRun s n p true hn hsp hp hc hb
+      (λ v h9 h28. fitsGe v s.sp n h9 hsp (omega (h28, room)))
+
+-- WITHOUT ROOM it takes the `b`, and lands where that branch points: at `branchTo` of its offset.
+pub checkShort : (s : State) (n p off : ℕ) → n < 16777216 → s.sp < 9223372036854775808
+      → s.regs 28 < 9223372036854775808
+  → s.sp < s.regs 28 + n → s.pc ≡ p → HoldsCheck s.code p n → off < 67108864
+        → s.code (p + 4 * x9Count n + 8) ≡ some (0x14000000 + off)
+  → p + 4 * x9Count n + 16 < 18446744073709551616
+  → (t : State) × (runN (x9Count n + 3) s ≡ some t)
+        × Checked s t n (branchTo (p + 4 * x9Count n + 8) 26 off)
+unfolding decode
+checkShort s n p off hn hsp h28 gap hp hc hoff hw hb = (w, three, record
+  { x9 = a.2.x9; others = a.2.others; sp = a.2.sp; mem = a.2.mem; code = a.2.code; at = wat })
+  where
+    a : (t : State) × (runN (x9Count n + 2) s ≡ some t) × Checked s t n (p + 4 * x9Count n + 8)
+    a = checkRun s n p false hn hsp hp hc hb
+      (λ v h9 e28. shortGe v s.sp n h9 hsp hn (omega (e28, h28)) (omega (e28, gap)))
+    t : State
+    t = a.0
+    w : State
+    w = record t { pc = branchTo t.pc 26 off }
+    word : t.code (p + 4 * x9Count n + 8) ≡ some (0x14000000 + off)
+    word = ap (λ g. g (p + 4 * x9Count n + 8)) a.2.code ∙ hw
+    jump : step t ≡ some w
+    jump = stepAt t (p + 4 * x9Count n + 8) (0x14000000 + off) a.2.at word (rw
+          (dec-b off hoff) refl) ∙ rw (dec-b off hoff) refl
+    last : runN 1 t ≡ some w
+    last = rw jump refl
+    -- The check's own run again, as its two parts, so that the counts add up as written.
+    three : runN (x9Count n + 3) s ≡ some w
+    three = runPast (x9Count n) 2 1 s t w a.1 last
+    wat : w.pc ≡ branchTo (p + 4 * x9Count n + 8) 26 off
+    wat = ap (λ y. branchTo y 26 off) a.2.at
+
+-- ---------------------------------------------------------------- framed from the first word of the function
+
+-- Where the prologue starts, from the function's first word at `p`.
+abbrev pub entryAt : ℕ → ℕ → ℕ
+entryAt p size = p + 4 * x9Count (size + 16) + 12
+
+-- `framed` from the real entry: check, prologue, body, epilogue. `Entry`'s premise that SP is at least `size + 16` is what the check finds out.
+pub framedEntry : (k : Saves) (s : State) (size p q : ℕ)
+  → s.sp % 16 ≡ 0 → s.sp < 9223372036854775808 → s.regs 28 + (size + 16) ≤ s.sp → 64 ≤ size
+        → size % 16 ≡ 0 → size + 16 < 16777216
+  → ((i : ℕ) → s.regs i < 18446744073709551616) → s.pc ≡ p → HoldsCheck s.code p (size + 16)
+        → HoldsPrologue s.code (entryAt p size) k size
+  → HoldsEpilogue s.code q k → entryAt p size + 4 * prologueSteps k size < 18446744073709551616
+  → q + 4 * saveCount k + 8 < 18446744073709551616
+  → (P : (c t : State) → Body k c t q → Type 0)
+  → ((c t : State) → Checked s c (size + 16) (entryAt p size) → Opened k c t size (entryAt p size)
+        → (b : Body k c t q) × P c t b)
+  → (c t : State) × Checked s c (size + 16) (entryAt p size) × (b : Body k c t q) × P c t b
+        × (r : State)
+    × (runN (x9Count (size + 16) + 2 + (prologueSteps k size + b.steps +
+          (saveCount k + 2 + 1))) s ≡ some r) × Convention s r × Returned b.last r
+framedEntry k s size p q al hsp room big step16 hsmall words hp hc hpro hepi hbp hbq P body =
+  (c, g.0, ch.2, g.1, g.2, r, steps, conv, g.6)
+  where
+    n : ℕ
+    n = size + 16
+    ch : (t : State) × (runN (x9Count n + 2) s ≡ some t) × Checked s t n (p + 4 * x9Count n + 12)
+    ch = checkFits s n p hsmall hsp room hp hc (omega (hbp, x9Count-le n))
+    c : State
+    c = ch.0
+    reg : (i : ℕ) → c.regs i < 18446744073709551616
+    reg i = split (eqb i 9) refl
+      where
+        split : (d : Bool) → eqb i 9 ≡ d → c.regs i < 18446744073709551616
+        split true e = omega (ap c.regs ((eqb-eq-true_iff _ _).0 e) ∙ ch.2.x9, hsp, hsmall)
+        split false e = omega (ch.2.others i ((eqb-eq-false_iff _ _).0 e), words i)
+    entry : Entry c size
+    entry = record { aligned = omega (ch.2.sp, al); low = omega (ch.2.sp, room)
+          ; high = omega (ch.2.sp, hsp); room = big; step16 = step16
+      ; small = omega hsmall; words = reg }
+    g : (t : State) × (b : Body k c t q) × P c t b × (r : State)
+      × (runN (prologueSteps k size + b.steps + (saveCount k + 2 + 1)) c ≡ some r) × Convention c r
+            × Returned b.last r
+    g = framedWith k c size (entryAt p size) q entry ch.2.at (rw ch.2.code hpro)
+          (rw ch.2.code hepi) hbp hbq (P c)
+      (λ t o. body c t ch.2 o)
+    r : State
+    r = g.3
+    steps : runN (x9Count n + 2 + (prologueSteps k size + (g.1).steps +
+          (saveCount k + 2 + 1))) s ≡ some r
+    steps = runSeq (x9Count n + 2) (prologueSteps k size + (g.1).steps +
+          (saveCount k + 2 + 1)) s c r ch.1 g.4
+    conv : Convention s r
+    conv = record { returns = g.5.returns ∙ ch.2.others 30 omega; stack = g.5.stack ∙ ch.2.sp
+      ; kept = λ i lo hi. g.5.kept i lo hi ∙ ch.2.others i omega }

@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """What counts as a link on Windows. A folder that OneDrive keeps (often Documents and Desktop) is a reparse point, and
@@ -71,7 +71,8 @@ class AProjectThatOneDriveKeeps(Base):
             self.assertEqual(code, 0, err)
         code, _, err = self.clean(folder)
         self.assertEqual(code, 0, err)
-        self.assertFalse((folder / "target").exists())
+        left = [p.name for p in (folder / "target").iterdir()]
+        self.assertEqual(left, ["build.lock"])  # it stays (#1417)
         self.assertTrue((folder / "src/main.rt").is_file())
 
 

@@ -4,18 +4,21 @@
 -- Cutting and joining inputs.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.base.specs.Text use Text
+from Rattle.core.specs.Text.Char use is_ascii_whitespace
 from Rattle.syntax.specs.Input use
     Input, close_piece, close_pieces, drop_bytes, from_source, front, joined, past, past_trivia,
     prepend, size, spelling, take_bytes, upcoming
 from Rattle.syntax.specs.Lemmas.Lists use split_left
 from Rattle.syntax.specs.Lemmas.Nodes use length-++
-from Rattle.syntax.specs.Tokens use after_trivia, first_token, skip_trivia
+from Rattle.syntax.specs.Tokens use
+    after_trivia, closed_block_len, first_token, skip_trivia, starts_comment
 from Rattle.syntax.types use End, token-TokenKind as TokenKind
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleLemmas.Tests use if◌then◌else◌, ◌==◌
 from native.Bool use ltb
-from native.List use drop, length, length-drop, take
-from std.Bool use Bool, false
+from native.List use
+    drop, drop-append, drop-append_of_le, drop-drop, drop_left, length, length-drop, take
+from std.Bool use Bool, false, not, true
 from std.List use [], append-nil, ◌++◌, ◌∷◌
 from std.Option use Option, none as None, some as Some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -225,6 +228,83 @@ pub front_is_within : (input : Input) → length (front input) ≤ size input
 front_is_within input =
     grind_qf
       (joined-front input, size-joined input, length-++ (front input) (joined (drop 1 input)))
+
+-- Skipping trivia leaves the text from one of its edges, and takes no byte more than the text.
+size-prepend : (kind : Option TokenKind) (text : Text) (later : Input)
+    → size (prepend kind text later) ≡ length text + size later
+unfolding prepend size
+size-prepend kind [] later = omega
+size-prepend kind (_ ∷ _) later = refl
+
+trivia_shortens : (ignored : ℕ) (in_comment : Bool) (text : Text)
+    → length (after_trivia ignored in_comment text) ≤ length text
+unfolding after_trivia
+trivia_shortens ignored in_comment [] = omega
+trivia_shortens (suc ignored) in_comment (_ ∷ rest) =
+    omega (trivia_shortens ignored in_comment rest)
+trivia_shortens zero in_comment (byte ∷ rest) =
+    grind_qf (trivia_shortens 0 (not (byte == b'\n')) rest, trivia_shortens 0 false rest,
+      trivia_shortens 0 true rest,
+      trivia_shortens (closed_block_len (byte ∷ rest) - 1) false rest)
+
+-- What `after_trivia` leaves is the text from one of its edges on.
+trivia_is_suffix : (ignored : ℕ) (in_comment : Bool) (text : Text)
+    → after_trivia ignored in_comment text
+      ≡ drop (length text - length (after_trivia ignored in_comment text)) text
+unfolding after_trivia
+trivia_is_suffix ignored in_comment [] = grind_qf
+trivia_is_suffix (suc ignored) in_comment (byte ∷ rest) =
+    grind_qf (trivia_is_suffix ignored in_comment rest, trivia_shortens ignored in_comment rest)
+trivia_is_suffix zero in_comment (byte ∷ rest) =
+    grind_qf (trivia_is_suffix 0 (not (byte == b'\n')) rest, trivia_is_suffix 0 false rest,
+      trivia_is_suffix 0 true rest,
+      trivia_is_suffix (closed_block_len (byte ∷ rest) - 1) false rest,
+      trivia_shortens 0 (not (byte == b'\n')) rest, trivia_shortens 0 false rest,
+      trivia_shortens 0 true rest,
+      trivia_shortens (closed_block_len (byte ∷ rest) - 1) false rest)
+
+piece_size_le : (kind : Option TokenKind) (text : Text) (later : Input)
+    → 0 < length text
+    → size (past_trivia later) ≤ size later
+    → size (past_trivia (prepend kind text later)) ≤ size (prepend kind text later)
+unfolding skip_trivia
+piece_size_le None text later some le = grind_qf (past_trivia-source text later,
+    size-prepend None text later, size-prepend None (skip_trivia false text) later,
+    trivia_shortens 0 false text)
+piece_size_le (Some kind) text later some le =
+    grind_qf ((token_is_next kind text later some).1)
+
+pub past_trivia_size_le : (input : Input) → size (past_trivia input) ≤ size input
+unfolding prepend past_trivia
+past_trivia_size_le [] = omega
+past_trivia_size_le (piece ∷ later) =
+    piece_size_le piece.kind (piece.first ∷ piece.others) later omega (past_trivia_size_le later)
+
+-- `past_trivia` takes bytes off the front only, so what is left is the input's text after them.
+piece_joined : (kind : Option TokenKind) (text : Text) (later : Input)
+    → 0 < length text
+    → joined (past_trivia later) ≡ drop (size later - size (past_trivia later)) (joined later)
+    → joined (past_trivia (prepend kind text later))
+      ≡ drop (size (prepend kind text later) - size (past_trivia (prepend kind text later)))
+        (joined (prepend kind text later))
+unfolding skip_trivia
+piece_joined None text later some ih = grind_qf
+    (past_trivia-source text later,
+     joined-prepend None text later, joined-prepend None (skip_trivia false text) later,
+     size-prepend None text later, size-prepend None (skip_trivia false text) later,
+     trivia_is_suffix 0 false text,
+     past_trivia_size_le later,
+     drop-drop (size later - size (past_trivia later)) (length text) (text ++ joined later),
+     drop_left text (joined later),
+     drop-append_of_le (length text - length (skip_trivia false text)) text (joined later) omega)
+piece_joined (Some kind) text later some ih = grind_qf ((token_is_next kind text later some).1)
+
+pub joined-past_trivia : (input : Input)
+    → joined (past_trivia input) ≡ drop (size input - size (past_trivia input)) (joined input)
+unfolding size joined past_trivia prepend
+joined-past_trivia [] = refl
+joined-past_trivia (piece ∷ later) =
+    piece_joined piece.kind (piece.first ∷ piece.others) later omega (joined-past_trivia later)
 
 cut_piece : (len : ℕ) (kind : Option TokenKind) (text : Text) (later : Input)
     → 0 < len

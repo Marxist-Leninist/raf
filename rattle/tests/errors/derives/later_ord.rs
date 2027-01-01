@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! In Rust, a `PartialOrd` that is derived before `Ord`, in another attribute, doesn't call `cmp`.

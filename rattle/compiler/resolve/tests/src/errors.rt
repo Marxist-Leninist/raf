@@ -505,6 +505,16 @@ fn attributes() {
 }
 
 #[test]
+fn an_attribute_name_that_is_a_path() {
+    // The parser keeps the whole path as one name, and the resolver says what it says of `#[tokio::]`:
+    // the attribute macro the form asks for doesn't exist yet.
+    assert_refused("#[tokio::main] fn f() {}", Error::AttributeMacro);
+    assert_refused("#[a::b] struct S;", Error::AttributeMacro);
+    assert_refused("#[derive(Clone)] struct S { #[foo::bar] x: u8 }", Error::AttributeMacro);
+    assert_refused("#[derive(Clone)] enum E { #[foo::bar] A }", Error::AttributeMacro);
+}
+
+#[test]
 fn impls() {
     assert_refused(
         "unsafe impl Send for bool {}",

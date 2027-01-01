@@ -41,6 +41,16 @@ fn only_quoted_field_docs_stay_for_a_derive() {
 }
 
 #[test]
+fn only_a_formatter_can_ask_to_skip_in_rattle() {
+    let source = "struct S { #[serde::skip] a: u8, #[rattlefmt::skip] b: u8 }";
+    let rt = erase(source, false).unwrap().unwrap();
+    assert!(rt.text.contains("serde::skip"));
+    assert!(!rt.text.contains("rattlefmt::skip"));
+    let rs = erase(source, true).unwrap().unwrap();
+    assert!(!rs.text.contains("skip"));
+}
+
+#[test]
 fn a_literal_must_be_the_entire_value() {
     for attribute in [
         "#[doc = true trailing]",

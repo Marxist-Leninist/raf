@@ -150,7 +150,7 @@ pub keep : Tame reads S.keep
 unfolding S.keep S.keep_bytes
 keep = reading (S.keep unused) λ state. token_shortens state.rest
 
-keeping : (len : State → ℕ) → Tame waits λ deeper state. S.keep_bytes (len state) deeper state
+pub keeping : (len : State → ℕ) → Tame waits λ deeper state. S.keep_bytes (len state) deeper state
 unfolding S.keep_bytes
 keeping len =
     waiting (λ state. S.keep_bytes (len state) unused state)

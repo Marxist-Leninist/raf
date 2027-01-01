@@ -1,3 +1,4 @@
+// Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! `ptx::translate` on the text that `emit_ptx` writes. `testdata/device.ptx` is its output for
@@ -55,6 +56,30 @@ fn an_address_in_the_threads_memory_cannot_be_used_in_a_later_block() {
     let body = "    .local .align 8 .b8 values[8];\n    .reg .u64 %rd<3>;\n\n    mov.u64 %rd0, values;\n    bra L1;\nL1:\n    mov.u64 %rd1, %rd0;\n    add.u64 %rd2, %rd1, 1;\n    ret;\n";
     let refused = translate(&module(body), "k").unwrap_err().to_string();
     assert_eq!(refused, "an address in the thread's memory that is kept or passed on");
+}
+
+#[test]
+fn a_local_address_cannot_be_used_in_a_block_placed_before_its_definition() {
+    // `Use` comes first in the text and runs after `Setup`.
+    let kernel = |used: &str, setup: &str| {
+        module(&format!(
+            "    .local .align 8 .b8 values[8];\n    .reg .u32 %r<1>;\n    .reg .u64 %rd<2>;\n\n    bra Setup;\nUse:\n{used}    ret;\nSetup:\n    mov.u64 %rd0, values;\n{setup}    bra Use;\n"
+        ))
+    };
+    let cases = [
+        // Read as a pointer, then held by `cvta.local`.
+        ("    ld.u32 %r0, [%rd0];\n", "    cvta.local.u64 %rd0, %rd0;\n"),
+        // Written as a value, then held by `mov`.
+        ("    mov.u64 %rd0, 42;\n", ""),
+        // A pointer of a store, then held by `cvta.local`.
+        ("    st.u32 [%rd1], %r0;\n", "    cvta.local.u64 %rd1, %rd0;\n"),
+        // Read as a pointer, then held by `add`.
+        ("    ld.u32 %r0, [%rd1];\n", "    add.u64 %rd1, %rd0, 4;\n"),
+    ];
+    for (used, setup) in cases {
+        let refused = translate(&kernel(used, setup), "k").map(|_| ()).unwrap_err().to_string();
+        assert_eq!(refused, "a register that holds a value and an address in the thread's memory too", "{used}{setup}");
+    }
 }
 
 /// The device, or `None` where there is no Vulkan 1.2 device with what a kernel needs.

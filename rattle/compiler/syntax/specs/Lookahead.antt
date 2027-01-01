@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Tests, which look ahead and read nothing.
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
 from Prim.Native.String use String
 from Rattle.base.specs.Text use Text
 from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
@@ -109,6 +109,23 @@ after_optional kind input = if at kind input then after_token input else input
 unfoldable pub closure_is_second : Test
 closure_is_second input =
     let bars = after_optional Move (after_token input) in at Or bars || at OrOr bars
+
+-- The bytes of an attribute name that is a path, `a::b::c`, from its first byte to the end of its last
+-- name, with the space and comments between the names. `prev` starts at the last name counted, and `acc`
+-- holds the bytes of the path up to there. At most `limit` names are looked at.
+unfoldable pub attr_path_up_to : (limit : ℕ) → Input → ℕ → ℕ
+attr_path_up_to zero prev acc = acc
+attr_path_up_to (suc limit) prev acc =
+    let after = after_token prev in
+    if at ColonColon after && second_is Identifier after
+    then (let name = after_token after in
+          attr_path_up_to limit name (acc + size prev - size name - token_len prev + token_len name))
+    else acc
+
+-- The bytes of the path an attribute name may be, from its first byte. The parser asks it only where
+-- an identifier is, as the guard of the attribute rule says.
+unfoldable pub attr_path_len : Input → ℕ
+attr_path_len input = attr_path_up_to MAX_FILE_BYTES input (token_len input)
 
 -- After the first name of `a::b! {`. At most `limit` names are looked at.
 unfoldable pub continues_braced_call : (limit : ℕ) → Test

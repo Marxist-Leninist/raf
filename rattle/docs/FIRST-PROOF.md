@@ -6,7 +6,7 @@ This page is for Rattle: you prove a Rust-like function with the compiler. To le
 
 A normal compiler checks that your code is well formed. Rattle can also check that your code does what you say it does, for every input and not only the ones you tried. You say it in a contract, a promise written above the function. Rattle's checker reads the code and the contract, and answers yes or no.
 
-Each command and each output below was run on a clean Ubuntu 24.04 with no network. Your paths and times will differ. A line that is only `...` means that lines were left out here. Links lead to files of the repository on GitHub, and not into the download.
+Each command and each output below was run on a clean Ubuntu 24.04 with no network, but for those of [the section on editors](#errors-and-goals-in-your-editor): they were run on Debian 12, and installing the extension needs a network. Your paths and times will differ. A line that is only `...` means that lines were left out here. Links lead to files of the repository on GitHub, and not into the download.
 
 ## What you need
 
@@ -184,6 +184,35 @@ That is a refusal, and the normal answer to a package that lacks something. Read
 - The next lines tell you what to do. The easy way is the default tactic, and its line is printed. The lines after `or answer each goal` show how to prove a goal by hand. You do not need them on this page.
 
 The second error, left out above, is about the test `doubles`: `prove` checks your package's tests too, and `assert_eq!` there asks for the `requires` of `double`. The third error is the one about `main`, and `cargo rattle` adds `help:` lines that say what to do. Put both back before you go on.
+
+## Errors and goals in your editor
+
+**VS Code.** Install the extension [Rattle and AnTT](https://marketplace.visualstudio.com/items?itemName=RattleFoundation.rattle) by RattleFoundation ([source](https://github.com/rattle-foundation/vscode-rattle)) from VS Code's Extensions view, or with this command:
+
+```console
+$ code --install-extension RattleFoundation.rattle
+```
+
+Open the folder `hello`, and trust it: the extension runs nothing in a folder that you don't trust. It finds the compiler that the installer put in `~/.rattle/current`. If you installed by hand, put the full path of the unpacked folder in the user setting `rattle.compilerPath`. Each time that you save a `.rt` file, it runs `cargo-rattle check` and marks the errors at their lines. Open goals come from a proof, so run **Rattle: Prove the package** from the Command Palette: each goal that is still open is then marked at its line, with the numbers that break it if the checker found some. To prove at each save, turn on the setting `rattle.proveOnSave`.
+
+**Any other editor.** Keep a terminal open beside it, and let `watch` (preview 3 or later) check again at each save. Here `x + x` was changed to `x + true`:
+
+```console
+$ cargo rattle watch
+...
+check  1 error  0.74 s
+
+error: expected `u8`, found `bool`
+ --> src/main.rt:8:9
+  |
+8 |     x + true
+  |         ^^^^
+proof  not looked at: the code does not check
+```
+
+`check  ok` is not a proof. `cargo rattle watch --prove` also proves when no file was saved for 3 seconds. It says `PROVED`, or how many goals are open, and then `cargo rattle prove` prints them. Ctrl+C stops it. [Check and watch](../../stack/cargo-rattle/README.md#check-and-watch) has the other options.
+
+For files of AnTT outside a Rattle package, see [AnTT in an editor](../../antt/docs/editor-setup.md).
 
 ## 4. A contract that says something
 

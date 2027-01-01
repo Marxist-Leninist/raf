@@ -1,0 +1,14 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! P-256: a shared secret with a fixed public key.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    let peer = match crypto::ecdh_p256::SecretKey::from_bytes(&[7u8; 32]) { Ok(k) => k.public_key(), Err(_) => panic!("peer") };
+    let key = match crypto::ecdh_p256::SecretKey::from_bytes(&secret) { Ok(k) => k, Err(_) => panic!("key out of range") };
+    match key.shared_secret(&peer) {
+        Ok(shared) => { core::hint::black_box(shared); }
+        Err(_) => panic!("the peer's key was refused"),
+    }
+}

@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The groups `recenums`, `wheres`, `implargs`, `updates` and `threads` of generate.py: recursive generic enums behind `Box`, generic
 functions with `where` clauses and associated types, `impl Trait` in argument and return position, struct update syntax (`..base`), and

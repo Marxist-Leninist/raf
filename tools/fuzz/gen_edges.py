@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The groups `shifts`, `casts`, `tryops`, `flow` and `exits` of generate.py: shifts at the edge of the width, `as` between every
 pair of widths and with floats, `char` and `bool`, the `?` operator, `let ... else` with `while let` and labeled blocks, and

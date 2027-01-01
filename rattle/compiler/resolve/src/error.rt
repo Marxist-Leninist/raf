@@ -86,6 +86,8 @@ pub enum Error {
     CyclicMarker,
 
     UnknownAttribute,
+    /// The name is a path, so the form asks for an attribute macro, which doesn't exist yet.
+    AttributeMacro,
     ReservedHelper,
     /// An import gives a name that the test harness reads as its own.
     ReservedName,
@@ -258,6 +260,7 @@ pub enum Feature {
     UnsizedImpl,
     UnsizedInHeader,
     TraitForDyn,
+    RepeatedSupertrait,
 }
 
 impl Error {
@@ -358,6 +361,7 @@ impl Error {
             Error::TypeTooLarge =>
                 "written out in full, this type is too large for `--search-depth`",
             Error::UnknownAttribute => "unknown attribute",
+            Error::AttributeMacro => "attribute macros aren't supported; write the code that this one would make",
             Error::ReservedHelper =>
                 "a derive's helper can't have the name of a built-in attribute",
             Error::ReservedName => "a name that starts with `__test_` is the test harness's, so an import can't give it",
@@ -645,6 +649,8 @@ impl Feature {
             Feature::UnsizedInHeader => "`str`, a slice or a `dyn` as an argument of this trait",
             Feature::TraitForDyn =>
                 "an impl of a trait for a `dyn`; write it for a pointer, such as `&dyn A` or `Box<dyn A>`",
+            Feature::RepeatedSupertrait =>
+                "an `impl dyn` that names a marker which its trait already requires, as in `impl dyn A + Send` where `A: Send` (leave the marker out)",
         }
     }
 }

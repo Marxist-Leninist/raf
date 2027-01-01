@@ -84,12 +84,16 @@ if sys.version_info < (3, 11):
                 break
         except (OSError, subprocess.SubprocessError):
             pass
+    import os, shlex
+    # the file itself, by its whole path: `python3.11 cargo-rattle` is looked for in the folder one is in, not on PATH
+    here = os.path.abspath(sys.argv[0])
+    here = '"%s"' % here if sys.platform == "win32" else shlex.quote(here)
     sys.exit("cargo-rattle: this needs Python 3.11 or later, and this is Python %d.%d.%d (%s). Start it with %s "
              "(any Python from 3.11 on works)" % (
                  sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python",
-                 "`python3.%d cargo-rattle ...`, which is on your PATH" % found if found else
-                 "a newer one, as `python3.11 cargo-rattle ...` (`py -3.11 cargo-rattle ...` on Windows), "
-                 "after installing one"))
+                 "`python3.%d %s ...`" % (found, here) if found else
+                 "a newer one, as `%s %s ...`, after installing one"
+                 % ("py -3.11" if sys.platform == "win32" else "python3.11", here)))
 
 import argparse
 import base64
@@ -100,6 +104,7 @@ import errno
 import functools
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -608,7 +613,17 @@ def _read_manifest(file):
     holds the sum of what was read, never of what a later look at the file finds."""
     raw = manifest_bytes(file)
     _MANIFEST_READS.setdefault(str(Path(file).resolve()), hashlib.sha256(raw).hexdigest())
-    return raw.decode("utf-8-sig")  # PowerShell and some editors on Windows put a byte order mark in front
+    return _manifest_text(raw)
+
+
+def _manifest_text(raw):
+    """The text of the bytes of a manifest or a lock, or a ValueError that says how to save the file."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raise ValueError(_UTF16)
+    try:
+        return raw.decode("utf-8-sig")  # PowerShell and some editors on Windows put a byte order mark in front
+    except UnicodeDecodeError:
+        raise ValueError("it is not UTF-8 text: save it as UTF-8, then run this again") from None
 
 
 def read_json(path):
@@ -656,11 +671,11 @@ def package_manifest(folder):
     bt = folder / MANIFEST
     rt = folder / "rattle.toml"
     for file in (bt, rt):
-        if file.exists() and not file.is_file():
+        if _there(file) and not file.is_file():
             die("%s is not a plain file" % file)
-    if bt.exists():
+    if _there(bt):
         return _json_object(bt), False
-    if not rt.exists():
+    if not _there(rt):
         die("no %s and no rattle.toml in %s — write a %s (a package: its name, version and "
             "crates)" % (MANIFEST, folder, MANIFEST))
     pkg = _package_table(rt)[1]
@@ -710,17 +725,53 @@ def _ignored_by_git(folder):
     return set(os.fsdecode(done.stdout).split("\0")) - {""} if done.returncode == 0 else set()
 
 
-def _refuse_unreadable(path):
-    """Stop at a folder that may not be read: `rglob` leaves out what is in it, without a word."""
-    if not os.path.isdir(path):
-        return
+def _there(path):
+    """Whether something is at PATH. `exists` says no where the system cannot answer, from Python 3.14 on."""
     try:
-        with os.scandir(path):
-            readable = os.access(path, os.X_OK)
-    except PermissionError:
-        readable = False
-    if not readable:
+        os.stat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        die("cannot read %s: %s" % (os.path.abspath(path), error.strerror or error))
+    return True
+
+
+def _walk_all(base):
+    """`os.walk` that stops at a folder it cannot list. `os.walk` alone leaves out what is in it, without a word."""
+    def stop(error):
+        if not isinstance(error, FileNotFoundError):  # a folder that a crate does not have
+            die("cannot read %s: %s" % (error.filename, error.strerror or error))
+    return os.walk(base, onerror=stop)
+
+
+def _refuse_unreadable(path, error=None):
+    """Stop at a folder that may not be read, or that gave ERROR to `_paths_below`, which leaves out what is in it."""
+    if not os.path.isdir(path) and (not error or isinstance(error, NotADirectoryError)):  # False on a failing disk too
+        return
+    if not error:
+        try:
+            with os.scandir(path):
+                readable = os.access(path, os.X_OK)
+        except OSError as refusal:
+            error = refusal
+    if error and not isinstance(error, PermissionError):  # a disk that fails
+        die("cannot read %s: %s" % (os.path.abspath(path), error.strerror or error))
+    if error or not readable:
         die("cannot read %s: permission denied. Change its permissions" % os.path.abspath(path))
+
+
+def _paths_below(folder, errors):
+    """The paths in FOLDER at any depth, without what is behind a link. `rglob` enters a junction of Windows, as every
+    Python up to 3.14 takes one for a folder. What can't be listed is left out, and ERRORS says why."""
+    folders = [folder]
+    for at in folders:  # it grows
+        try:
+            for path in at.iterdir():
+                yield path
+                if not (is_link(path) or os.path.isfile(path)):
+                    folders.append(path)
+        except OSError as error:
+            errors[at] = error
 
 
 def _packed_bytes(path):
@@ -774,22 +825,53 @@ def pack_folder(folder, strict=False):
     # `publish --submit` pack again and find the same file, and anyone can pack the
     # commit and compare. A source archive is small, and the cap below is on the
     # stored size, which is what a user downloads.
-    members = []
+    members, aside = [], set()
     whole = folder.resolve()
-    for path in folder.rglob("*"):
+    errors = {}
+    paths = list(_paths_below(folder, errors))  # it grows
+    _refuse_unreadable(folder, errors.get(folder))
+    own = len(paths)
+    where = functools.cache(_resolved)  # each folder above a link is asked for again and again
+    for path in paths:
         rel = path.relative_to(folder)
+        if not aside.isdisjoint(rel.parents):
+            continue
+        if _VENDOR_BESIDE.fullmatch(path.name) and path.is_dir() and not is_link(path):
+            if rel.parts[0] != "target" and not holds_git(rel):
+                aside.add(rel)
+            continue  # an old package that `vendor` set aside, maybe since it can't be read
         if rel.parts[0] != "target" and not holds_git(rel) and not is_link(path):
-            _refuse_unreadable(path)
+            _refuse_unreadable(path, errors.get(path))
         if _skip(path, folder):
             continue
         # Checked before anything is read: what a link leads to would be published with the package.
         real = _resolved(path) if is_link(path) else path
+        if real in [where(folder / above) for above in rel.parents]:  # only a link can be
+            die("%s leads to %s, a folder that it is in itself, so its files have no end. Remove the link"
+                % (path, real))
         if is_link(path) and whole not in real.parents:
             die("%s is a link that leads out of the package, to %s, and what is there would go into the "
                 "archive. Put the file itself there, or remove the link" % (path, real))
         if is_link(path) and holds_git(real.relative_to(whole)):
             die("%s leads into .git, which can hold a password for the remote, and what is there would go "
                 "into the archive. Remove the link" % path)
+        if is_link(path) and any(_VENDOR_BESIDE.fullmatch(at.name) and os.path.isdir(at) for at in (real, *real.parents) if whole in at.parents):
+            print("cargo rattle: note: %s leads into a copy that is `cargo rattle vendor`'s own, and nothing in there goes into the "
+                  "archive" % q(str(path), 1000), file=sys.stderr)
+            continue
+        if is_link(path) and path.is_dir():  # the compiler reads what is behind it
+            first = whole / real.relative_to(whole).parts[0]
+            # A Mac's disk and Windows find `target` by `TARGET` too, and a link can be written that way.
+            if first.name.lower() == "target" and (whole / "target").exists() and first.samefile(whole / "target"):
+                print("cargo rattle: note: %s leads into target, and nothing in there goes into the archive"
+                      % q(str(path), 1000), file=sys.stderr)
+            else:
+                # A few folders that link to each other have no end of paths: take one more than there may be.
+                paths += itertools.islice(_paths_below(path, errors), own + MOST_ENTRIES + 1 - len(paths))
+                _refuse_unreadable(path, errors.get(path))
+                if len(paths) - own > MOST_ENTRIES:
+                    die("the links to folders in %s make more than %d paths (the last one is %s), and an archive has at "
+                        "most that many files. Remove some of them" % (folder.absolute(), MOST_ENTRIES, path))
         if path.is_dir() or path == folder / MANIFEST:
             continue  # the manifest is written first, from what we just read
         # The archive being written, and an earlier one of this package beside it,
@@ -804,8 +886,19 @@ def pack_folder(folder, strict=False):
         refuse_proof_file("the package", path.relative_to(folder).as_posix())
         members.append((path.relative_to(folder).as_posix(), path))
     members.sort()
+    if aside:
+        print("cargo rattle: note: not in this archive, because `cargo rattle vendor` gives such names to its own copies: %s%s"
+              % (", ".join(q(rel, 100) for rel in sorted(at.as_posix() for at in aside)[:5]), ", ..." if len(aside) > 5 else ""), file=sys.stderr)
     hidden = _ignored_by_git(folder)
-    hidden = [rel for rel, _ in members if rel in hidden]
+    if hidden:  # Git names a file by its own path, and a link, but not a file at a path that goes through a link
+        own_files = set()  # the link can spell that path in another way, on a disk that sees no difference
+        for rel in hidden:
+            with contextlib.suppress(OSError):
+                found = os.lstat(folder / rel)
+                own_files.add((found.st_dev, found.st_ino))
+        hidden = [rel for rel, path in members if rel in hidden
+                  or _resolved(path) != whole / rel and (path.stat().st_dev, path.stat().st_ino) in own_files
+                  or not hidden.isdisjoint(above.as_posix() for above in Path(rel).parents)]
     if hidden:  # a file with a password is often one of these
         print("cargo rattle: note: Git ignores %d file%s of this archive: %s%s. Whoever gets the package gets %s: "
               "move what does not belong in it out of the folder" % (
@@ -1581,7 +1674,7 @@ def _read_root_manifest(folder):
     path = folder / MANIFEST
     if path.exists():
         try:
-            data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
+            data = _manifest_json(_manifest_text(manifest_bytes(path)))
         except (OSError, ValueError) as e:
             die("%s is not valid JSON: %s" % (path, e))
         if type(data) is not dict:
@@ -1681,7 +1774,7 @@ def _load_dependency(name, entry, base, archives, problems, builders=()):
         folder = base / str(entry["path"])
         try:
             folder = folder.resolve()
-            manifest = _manifest_json(manifest_bytes(folder / MANIFEST).decode("utf-8-sig"))
+            manifest = _manifest_json(_manifest_text(manifest_bytes(folder / MANIFEST)))
             if type(manifest) is not dict:
                 raise ValueError("not a JSON object")
             info.update(status="path", local_path=folder.as_posix(), manifest=manifest)
@@ -1783,7 +1876,7 @@ class Workspace:
 
 def _json_object(path):
     try:
-        data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
+        data = _manifest_json(_manifest_text(manifest_bytes(path)))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s" % (path, e))
     if type(data) is not dict:
@@ -1931,7 +2024,7 @@ def find_workspace_root(folder):
         if not path.is_file():
             continue
         try:
-            data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
+            data = _manifest_json(_manifest_text(manifest_bytes(path)))
         except (OSError, ValueError):
             continue
         if type(data) is dict and "workspace" in data:
@@ -2367,7 +2460,7 @@ def _read_lock(path):
     if not path.is_file():
         return None
     try:
-        lock = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
+        lock = _manifest_json(_manifest_text(manifest_bytes(path)))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s; run `cargo rattle lock` to write it again"
             % (path, e))
@@ -2509,7 +2602,7 @@ def cmd_lock(args):
     known = {p["name"]: p for p in old["packages"]} if old else None
     lock = _fresh_lock(folder, archives, args.offline, True, known)
     text = _lock_text(lock)
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
+    if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (path.name, len(lock["packages"])))
         return
     write_plain(path, text)
@@ -2603,23 +2696,224 @@ def _vendor_unpack(data, name, version, stage):
     return None
 
 
+def _files_below(folder):
+    """(its path from FOLDER with slashes, its Path) for all below FOLDER but folders; a link is not followed. A folder that
+    can't be listed is an OSError: `rglob` leaves it out without a word, and half a package would pass for a whole one."""
+    folders = [folder]
+    for here in folders:  # it grows
+        for path in [Path(entry) for entry in os.scandir(here)]:
+            if not is_link(path) and path.is_dir():
+                folders.append(path)
+            else:
+                yield path.relative_to(folder).as_posix(), path
+
+
+def _plain_sum(path):
+    """The sha256 of the plain file PATH, or None for a link, a pipe and the like."""
+    return sha256_file(path) if not is_link(path) and stat.S_ISREG(os.lstat(path).st_mode) else None
+
+
+def _checksum_text(files, package_sha256):
+    return json.dumps({"files": files, "package": package_sha256}, sort_keys=True, separators=(",", ":"))
+
+
 def _write_checksum(folder, package_sha256):
     """Write CHECKSUM_FILE into `folder`: the sha256 of every file in it, by its path
     from `folder` with slashes, and the archive's sha256, as `cargo vendor` does."""
-    files = {p.relative_to(folder).as_posix(): sha256_file(p)
-             for p in folder.rglob("*") if p.is_file()}
-    (folder / CHECKSUM_FILE).write_text(
-        json.dumps({"files": files, "package": package_sha256}, sort_keys=True,
-                   separators=(",", ":")), encoding="utf-8", newline="\n")
+    files = {rel: sha256_file(path) for rel, path in _files_below(folder)}
+    (folder / CHECKSUM_FILE).write_text(_checksum_text(files, package_sha256), encoding="utf-8", newline="\n")
 
 
-def _same_files(a, b):
-    """Whether folders `a` and `b` hold the same files with the same bytes."""
-    def files(root):
-        return {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file()}
-    left, right = files(a), files(b)
-    return left.keys() == right.keys() and all(
-        left[k].read_bytes() == right[k].read_bytes() for k in left)
+def _numbers(*paths):
+    """What the system calls the folders at PATHS, and not how they are written: on a Mac `Vendor` can be `vendor`, and a folder can
+    be mounted twice. One that is not there has none, nor has one on a disk that answers 0 for each: there the text decides.
+    A link at one of PATHS is not followed."""
+    found = set()
+    for path in paths:
+        try:
+            info = os.stat(path, follow_symlinks=False)
+        except OSError:
+            continue
+        if info.st_ino:
+            found.add((info.st_dev, info.st_ino))
+    return found
+
+
+def _same_files(stage, dest):
+    """Whether the folder DEST has the files of STAGE with the same bytes. A `target` that a build made there may stay."""
+    left = dict(_files_below(stage))
+    try:
+        right = {rel: path for rel, path in _files_below(dest) if rel in left or not rel.startswith("target/")}
+        return left.keys() == right.keys() and all(_plain_sum(right[rel]) == sha256_file(left[rel]) for rel in left)
+    except OSError:  # what can't be read is not the same, and is set aside
+        return False
+
+
+# The names beside a package's folder. NEW is a copy that is being made or removed, and may be half of one: what a stopped
+# run left there is used only if it is whole and the only copy. OLD is the package that was there, whole, until the new one
+# is in its place. KEPT-1, KEPT-2, ... have something of the person's: nothing here reads, moves or removes them.
+_VENDOR_BESIDE = re.compile(r"(?s)\.(.+)\.vendor-(?:new|old|kept-[0-9]+)")
+_VENDOR_TWICE = "another `cargo rattle vendor` writes to %s. Run the command again when it has ended"
+
+
+def _vendor_beside(dest, word):
+    return dest.with_name(".%s.vendor-%s" % (dest.name, word))
+
+
+def _vendor_wrote(folder):
+    """Whether FOLDER is one of `vendor`: it has CHECKSUM_FILE, or it is a name beside a package and empty. A marker that is
+    a link isn't ours."""
+    mark = folder / CHECKSUM_FILE
+    return not is_link(folder) and os.path.isdir(folder) and (
+        os.path.lexists(mark) and not is_link(mark) and os.path.isfile(mark) or _VENDOR_BESIDE.fullmatch(folder.name) and not os.listdir(folder))
+
+
+def _vendor_has(out, path):
+    """Whether PATH, below a package in the vendor folder OUT, is a file that came with the package."""
+    top, *rest = path.relative_to(out).parts
+    try:
+        return "/".join(rest) in json.loads(read_regular(out / top / CHECKSUM_FILE, MOST_BYTES))["files"]
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return False
+
+
+def _vendor_changed(folder, whole=False):
+    """The path from FOLDER of the first thing in it that is not as `vendor` wrote it, or can't be read; None if there
+    is none. A file that is missing is no loss, and counts only if FOLDER has to be WHOLE. Other line ends, which git
+    writes on Windows, one that a hook puts at the end of CHECKSUM_FILE, and what Finder and Explorer leave don't
+    count."""
+    rel = CHECKSUM_FILE
+    try:
+        text = (read_regular(folder / CHECKSUM_FILE, MOST_BYTES) or b"").rstrip(b"\r\n")
+        mark = json.loads(text)
+        files = dict(mark["files"])
+        if not files or text != _checksum_text(files, mark["package"]).encode("utf-8"):
+            return CHECKSUM_FILE
+        # what a build left is named last: next to an edit it says nothing to the person
+        there = sorted(_files_below(folder), key=lambda it: it[0].startswith("target/"))
+        for rel, path in there:
+            found = _plain_sum(path)
+            if rel == CHECKSUM_FILE or found is not None and found == files.get(rel):
+                continue
+            if rel not in files and found is not None and (path.name.lower() in (".ds_store", "thumbs.db", "desktop.ini") or (
+                    path.name.startswith("._") and os.path.lexists(path.with_name(path.name[2:])))):
+                continue  # `._NAME` has the tags of NAME, on an exFAT disk of a Mac
+            data = read_regular(path, MOST_BYTES) if rel in files else None
+            if data is None:
+                return rel
+            data = data.replace(b"\r\n", b"\n")
+            if files[rel] not in (hashlib.sha256(d).hexdigest() for d in (data, data.replace(b"\n", b"\r\n"))):
+                return rel
+        if whole and not files.keys() <= dict(there).keys():
+            return CHECKSUM_FILE
+    except OSError as error:
+        return os.path.relpath(error.filename, folder) if error.filename else rel
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return rel
+    return None
+
+
+def _vendor_drop(folder):
+    """Remove a folder that `vendor` wrote. CHECKSUM_FILE goes last: what a stopped removal leaves is still known by
+    it. A file that is gone by itself is fine: on an exFAT disk macOS removes `._NAME` with NAME."""
+    def unless_gone(_act, _path, failed):
+        if not isinstance(failed[1], FileNotFoundError):
+            raise failed[1]
+    if not os.path.lexists(folder):
+        return
+    for path in folder.iterdir():
+        if not is_link(path) and path.is_dir():
+            shutil.rmtree(path, onerror=unless_gone)  # by itself it passes over a missing file since Python 3.13
+        elif path.name != CHECKSUM_FILE:
+            path.unlink(missing_ok=True)
+    (folder / CHECKSUM_FILE).unlink(missing_ok=True)
+    folder.rmdir()
+
+
+def _vendor_move(folder, place, goes=False):
+    """Rename FOLDER to PLACE, or end the command. If FOLDER GOES anyway and only its image has it (overlayfs in a
+    container renames no such folder), it is removed where it is, unless something in it is the person's."""
+    try:
+        os.rename(folder, place)
+    except OSError as error:
+        if goes and error.errno == errno.EXDEV and _vendor_changed(folder) is None:
+            _vendor_drop(folder)
+            return
+        die("cannot rename %s to %s: %s. Change its permissions, close the program that uses it, or move the folder away "
+            "yourself, and run the command again" % (folder, place, error.strerror.lower()))
+
+
+def _vendor_settle(dest):
+    """Bring DEST and the names beside it to rest, wherever a run stopped: a whole package is at DEST, and the old one is
+    gone, or kept if it has something of the person's. Whether it was kept."""
+    new, old = _vendor_beside(dest, "new"), _vendor_beside(dest, "old")
+    if not os.path.lexists(dest) and not os.path.lexists(old) and _vendor_changed(new, whole=True) is None:
+        _vendor_move(new, dest)  # the only copy: the old one was removed where it was (see `_vendor_move`)
+    _vendor_drop(new)
+    if not os.path.lexists(old):
+        return False
+    if not os.path.lexists(dest):
+        _vendor_move(old, dest)
+        return False
+    return _vendor_retire(dest)
+
+
+def _vendor_retire(dest):
+    """Remove what is at OLD beside DEST, or keep it if something in it is not as `vendor` wrote it. Whether it was kept."""
+    old, changed = _vendor_beside(dest, "old"), _vendor_changed(_vendor_beside(dest, "old"))
+    if changed is None:
+        new = _vendor_beside(dest, "new")
+        _vendor_move(old, new, goes=True)  # a removal may stop half-way, and OLD is never half a package
+        _vendor_drop(new)
+        return False
+    number = 1
+    while os.path.lexists(_vendor_beside(dest, "kept-%d" % number)):
+        number += 1
+    kept = _vendor_beside(dest, "kept-%d" % number)
+    _vendor_move(old, kept)
+    print("cargo rattle: note: the old folder of %s is now %s, because %s in it was changed or added, or can't be read. "
+          "Take what is yours out of it, then remove it" % tuple(visible(str(what)) for what in (dest.name, kept, changed)), file=sys.stderr)
+    return True
+
+
+def _vendor_put(stage, dest):
+    """Put a copy of the package in STAGE at DEST. It is whole, beside DEST, before the old one moves."""
+    new, old = _vendor_beside(dest, "new"), _vendor_beside(dest, "old")
+    try:
+        new.mkdir()
+    except FileExistsError:  # made meanwhile (Windows has no lock): it is not ours to fill or to remove
+        die(_VENDOR_TWICE % dest.parent)
+    try:
+        # By the names in CHECKSUM_FILE and not by a listing. That file is first: `vendor` knows its folders by it.
+        for rel in (CHECKSUM_FILE, *_manifest_json((stage / CHECKSUM_FILE).read_bytes())["files"]):
+            (new / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(stage / rel, new / rel)
+        with _not_to_be_stopped(later=True):  # Ctrl+C or `kill` counts when a package is at DEST again
+            if os.path.lexists(dest):
+                _vendor_move(dest, old, goes=True)
+            _vendor_move(new, dest)
+    finally:
+        _vendor_settle(dest)
+
+
+def _vendor_leave(dest):
+    """Take away the package at DEST, which no entry names. Whether it was kept beside DEST."""
+    _vendor_move(dest, _vendor_beside(dest, "old"), goes=True)
+    return os.path.lexists(_vendor_beside(dest, "old")) and _vendor_retire(dest)
+
+
+def _vendor_resume(out):
+    """Finish what a run that was killed left in OUT. Where something that `vendor` didn't write is at one of the names,
+    nothing is touched."""
+    try:
+        there = os.listdir(out)
+    except OSError:  # it is not there yet, or can't be listed, which `--no-delete` doesn't need
+        return
+    # of dots (or blanks, on Windows) alone is no package's name: it would lead to OUT itself, or above it
+    for name in sorted({m[1] for m in map(_VENDOR_BESIDE.fullmatch, there) if m and m[1].strip(". ")}):
+        dest = out / name
+        if all(_vendor_wrote(p) or not os.path.lexists(p) for p in (dest, _vendor_beside(dest, "new"), _vendor_beside(dest, "old"))):
+            _vendor_settle(dest)
 
 
 def no_program_manifest(given, path):
@@ -2631,11 +2925,46 @@ def no_program_manifest(given, path):
     return "--manifest-path has to be a %s that exists, not %s" % (MANIFEST, path)
 
 
+def _vendor_alone(out, held):
+    """Lock the folder OUT until HELD closes, and wait if another `vendor` has it: two at once would use the same
+    names beside a package. The lock is of the folder itself, so it leaves no file. False if there is no such folder yet,
+    or the system opens none (Windows)."""
+    if not os.path.isdir(out):  # to open a pipe would wait
+        return False
+    try:
+        folder = os.open(out, os.O_RDONLY)
+    except OSError:
+        return False
+    held.callback(os.close, folder)
+    if not _lock_alone(folder):
+        print("cargo rattle: waiting for another `cargo rattle vendor` in %s" % visible(str(out)), file=sys.stderr)
+        while not _lock_alone(folder):
+            time.sleep(0.1)
+    return True
+
+
 def cmd_vendor(args):
+    with contextlib.ExitStack() as held:
+        _vendor(args, held)
+
+
+def _vendor(args, held):
     manifest_file = _program_manifest(args.manifest_path)
     if manifest_file.name != MANIFEST or not manifest_file.is_file():
         die(no_program_manifest(args.manifest_path, manifest_file))
     base = manifest_file.resolve().parent
+    # beside the Rattle.json that was found, and not in the src/ that the command was typed in
+    out = Path(os.path.abspath(args.path or (VENDOR_FOLDER if args.manifest_path else base / VENDOR_FOLDER)))
+    for inside in (base, Path.cwd()):  # below the project no link leads the copies somewhere else
+        if inside in out.parents:
+            refuse_links(inside, out, "give `vendor` the folder that you mean")
+    out = out.resolve()
+    if out in base.parents and _VENDOR_BESIDE.fullmatch(base.relative_to(out).parts[0]):
+        die("this program is in a folder whose name `vendor` uses for its own copies: %s. Move it" % base)
+    there = os.path.isdir(out)
+    locked = _vendor_alone(out, held)
+    if there:  # what another run makes meanwhile is not left over. Before the workspace is read, which can have a package as a member
+        _vendor_resume(out)
     found = locate(base)
     if found is not None:
         # All members, one folder: the paths are those from the root of the workspace.
@@ -2649,12 +2978,6 @@ def cmd_vendor(args):
             die("`packages` of %s has to be an object" % manifest_file)
         own = data.get("name")
         _refuse_one_crate_twice(packages, manifest_file, own if type(own) is str else None)
-    # beside the Rattle.json that was found, and not in the src/ that the command was typed in
-    out = Path(os.path.abspath(args.path or (VENDOR_FOLDER if args.manifest_path else base / VENDOR_FOLDER)))
-    for inside in (base, Path.cwd()):  # below the project no link leads the copies somewhere else
-        if inside in out.parents:
-            refuse_links(inside, out, "give `vendor` the folder that you mean")
-    out = out.resolve()
     archives = Path(args.archives) if args.archives else None
     offline = args.offline or args.frozen
     if args.locked or args.frozen:
@@ -2682,17 +3005,25 @@ def cmd_vendor(args):
             problems.append((name, "the entry has neither `path` nor `url` with a `sha256`"))
     if out.exists() and not out.is_dir():
         die("%s is not a folder" % out)
+    # Nor may it be or hold the program itself, or hold a member that did not come with the package: the next command would
+    # not find it. A member that is a vendored folder is updated like any other.
+    for folder in [base] + [m.folder for m in members or ()]:
+        if out in folder.parents and (folder == base or folder.parent != out and not _vendor_has(out, folder / MANIFEST)):
+            kept.append((visible(os.path.relpath(folder, root)), {}, folder))
+    above = {folder: _numbers(folder, *folder.parents) for _n, _e, folder in kept}
+    above_out, own = _numbers(out, *out.parents), {folder: _numbers(folder) for folder in above}
     # A vendored folder may not be, or hold, a package that is a `path` already.
     for name, _entry in todo:
         dest = out / name
-        if (dest.exists() or dest.is_symlink()) and (
-                dest.is_symlink() or not (dest / CHECKSUM_FILE).is_file()):
-            problems.append((name, "%s exists and was not written by `cargo rattle "
-                             "vendor`; move it away" % dest))
+        here = _numbers(dest)
+        for place in (dest, _vendor_beside(dest, "new"), _vendor_beside(dest, "old")):
+            if os.path.lexists(place) and not _vendor_wrote(place):
+                problems.append((name, "%s exists and was not written by `cargo rattle "
+                                 "vendor`, or can't be read; move it away" % place))
         for other, _e, folder in kept:
-            if dest == folder or dest in folder.parents or folder in dest.parents:
-                problems.append((name, "its folder %s and the `path` package %s are the "
-                                 "same folder or one holds the other" % (dest, other)))
+            if dest == folder or dest in folder.parents or folder in dest.parents or here & above[folder] or own[folder] & above_out:
+                problems.append((name, "its folder %s and %s are the same folder or one holds the other" % (
+                    dest, "this program" if folder == base else "the package %s of this program" % other)))
 
     done = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -2716,15 +3047,15 @@ def cmd_vendor(args):
                    "\n".join("  %s: %s" % p for p in problems)))
 
         out.mkdir(parents=True, exist_ok=True)
+        if not locked:
+            _vendor_alone(out, held)
         for name, stage in sorted(done.items()):
             dest = out / name
             if dest.is_dir() and _same_files(stage, dest):
                 state = "unchanged"
             else:
                 state = "updated" if dest.exists() else "vendored"
-                if dest.is_dir():
-                    shutil.rmtree(dest)  # it has CHECKSUM_FILE: `vendor` wrote it
-                shutil.copytree(stage, dest)
+                _vendor_put(stage, dest)
             print("cargo rattle: %s %s %s" % (state, name, visible(packages[name]["version"])),
                   file=sys.stderr)
 
@@ -2734,12 +3065,12 @@ def cmd_vendor(args):
     if not args.no_delete:
         keep = set(packages) | {f.relative_to(out).parts[0] for _n, _e, f in kept
                                 if f != out and out in f.parents}
+        stay = _numbers(*(out / name for name in packages)).union(*above.values())
         for child in sorted(out.iterdir()):
-            if child.name not in keep and child.is_dir() and not child.is_symlink() \
-                    and (child / CHECKSUM_FILE).is_file():
-                shutil.rmtree(child)
-                print("cargo rattle: removed %s (no entry names it)" % child.name,
-                      file=sys.stderr)
+            if child.name not in keep and not _numbers(child) & stay and not _VENDOR_BESIDE.fullmatch(child.name) \
+                    and _vendor_wrote(child):
+                print("cargo rattle: %s %s (no entry names it)" % ("set aside" if _vendor_leave(child) else "removed",
+                                                                   visible(child.name)), file=sys.stderr)
 
     # What to put in the build's Rattle.json in place of `packages`: the entries
     # that were archives now name their folder. Bazel then fetches nothing.
@@ -6016,6 +6347,10 @@ _FENCE_FLAGS = {"ignore", "no_run", "should_panic", "compile_fail", "test_harnes
                 "standalone_crate"}
 _FENCE_EDITION = re.compile(r"edition\d{4}")
 _FENCE_IGNORE_FOR = re.compile(r"ignore-[\w-]+")
+_FENCE = re.compile(r"(`{3,}(?!`)(?!.*`)|~{3,})(.*)$")
+_LIST_ITEM = re.compile(r"([-*+]|([0-9]{1,9})[.)])(?: +|$)")  # its mark, up to its text
+_RULE_LINE = re.compile(r"([-*_])(?: *\1){2,}$|#{1,6}(?: |$)|>")  # or a heading or a quote: no line goes on with it
+_UNDERLINE = re.compile(r"(?:-+|=+)$")  # below a text, it makes a heading of it
 
 _ITEM_HEAD = re.compile(
     r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:unsafe|async|const|extern(?:\s+\"[^\"]*\")?|default)\s+)*"
@@ -6030,40 +6365,10 @@ class DocBlock:
 
     def __init__(self, line, inner, lines):
         self.line, self.inner = line, inner
-        # rustdoc takes away the indent that every line shares
-        indent = min([len(t) - len(t.lstrip()) for t in lines if t.strip()] or [0])
-        self.lines = [t[indent:] if t.strip() else "" for t in lines]
+        # rustdoc takes away the indent that every line shares. Other blanks than these, as U+00A0, are text
+        indent = min([len(t) - len(t.lstrip(" \t")) for t in lines if t.strip()] or [0])
+        self.lines = [t[indent:] if t.strip() else t.strip(" \t\r") for t in lines]
         self.path = ()
-
-
-def _code_without_strings(line, in_block):
-    """`line` with its strings, chars and comments blanked, and whether a `/* */` goes on."""
-    out, i, n = [], 0, len(line)
-    while i < n:
-        if in_block:
-            end = line.find("*/", i)
-            if end < 0:
-                return "".join(out), True
-            i, in_block = end + 2, False
-            continue
-        c = line[i]
-        if line.startswith("//", i):
-            break
-        if line.startswith("/*", i):
-            in_block = True
-            i += 2
-        elif c == '"':
-            i += 1
-            while i < n and line[i] != '"':
-                i += 2 if line[i] == "\\" else 1
-            i += 1
-        elif c == "'":
-            found = re.match(r"'(?:\\.[^']*|[^\\'])'", line[i:])
-            i += len(found.group(0)) if found else 1
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out), in_block
 
 
 def _impl_name(head):
@@ -6078,37 +6383,37 @@ def _impl_name(head):
                 rest = rest[index + 1:].lstrip()
                 break
     cut = re.split(r"\s+for\s+", re.split(r"\bwhere\b|\{", rest)[0], maxsplit=1)
-    found = re.match(r"[&\s]*(?:mut\s+)?([A-Za-z_][\w:]*)", cut[-1])
+    found = re.match(r"[&\s]*(?:'\w+\s+)?(?:pin\s+)?(?:mut\s+)?([A-Za-z_][\w:]*)", cut[-1])
     return found.group(1).split("::")[-1] if found else None
 
 
-def scan_doc_comments(text):
+def scan_doc_comments(text, antt=True):
     """(blocks, modules): the doc comments of one source file, each with the path of the item
     that it is on (`("inner", "twice")`), and the `mod name;` lines, as (path of the
     enclosing inline modules, name). The names have no `r#`, as the files of modules have none.
 
-    This reads lines, not Rattle: braces in raw strings or in a macro can make a path wrong,
-    and a path is only the name that a test is shown with."""
+    Strings and comments are left out first, wherever they start and end. The rest is read by
+    lines, not as Rattle: braces in a macro can make a path wrong, and a path is only the name
+    that a test is shown with."""
+    text = text.removeprefix("\ufeff")  # a byte order mark is no part of the source
     blocks, modules = [], []
-    names, depth, pending, in_block = [], 0, None, False  # names: (depth it opened at, name)
+    names, depth, pending = [], 0, None  # names: (depth it opened at, name)
     current, waiting = None, []
-    for number, raw in enumerate(text.splitlines(), 1):
-        stripped = raw.strip()
-        if not in_block and stripped.startswith(("///", "//!")) and not stripped.startswith("////"):
+    for number, line in enumerate(_blank(text, antt, line_comments=True).split("\n"), 1):
+        stripped = line.lstrip()
+        if stripped.startswith(("///", "//!")) and not stripped.startswith("////"):
             inner = stripped.startswith("//!")
-            body = raw.lstrip()[3:]
-            body = body[1:] if body.startswith(" ") else body
             if current is not None and current[1] != inner:
                 _end_block(current, names, waiting, blocks)
                 current = None
             if current is None:
                 current = (number, inner, [])
-            current[2].append(body)
+            current[2].append(stripped[3:])
             continue
         if current is not None:
             _end_block(current, names, waiting, blocks)
             current = None
-        code, in_block = _code_without_strings(raw, in_block)
+        code = line.partition("//")[0]
         head = code.strip()
         if not head or head.startswith(("#[", "#![")):
             continue  # a blank line or an attribute: the docs wait for their item
@@ -6168,7 +6473,7 @@ class DocTest:
 def fence_flags(info):
     """None if the fence is not Rattle code (`text`, `console`, `antt`...), else the set of its
     words that matter (`ignore`, `no_run`, `should_panic`, `compile_fail`, ...)."""
-    words = [w.lstrip(".") for w in re.split(r"[\s,{}]+", info.strip()) if w]
+    words = [w.lstrip(".") for w in re.split(r"[ \t,{}]+", info) if w]
     flags = set()
     for word in words:
         if word in _FENCE_RUNS or _FENCE_EDITION.fullmatch(word):
@@ -6182,24 +6487,71 @@ def fence_flags(info):
     return flags
 
 
+def _without_indent(line, columns):
+    """LINE without its first COLUMNS columns, as far as they are blank. What is left of a tab is spaces."""
+    at = 0
+    for index, c in enumerate(line):
+        if at >= columns or c not in " \t":
+            return " " * (at - columns) + line[index:]
+        at += 4 - at % 4 if c == "\t" else 1
+    return ""
+
+
 def fenced_examples(block):
     """(line number, flags, code) of each Rattle example in a doc block. Lines that start with
-    `# ` are kept for the compiler (they are only hidden when docs are shown), and `##` is `#`."""
+    `# ` are kept for the compiler (they are only hidden when docs are shown), and `##` is `#`.
+
+    A fence may stand in a list item. As in Markdown, it is one if it is indented by less than
+    four columns from the text of the item (or from the margin): with four it is a line of an
+    indented code block."""
     found, lines, i = [], block.lines, 0
+    items = [0]  # the margin, then the column where the text of each open list item starts
+    in_text = False  # the line before is text, which a line with less indent may go on with
+    empty = False  # the line before is a list mark alone: with a blank line after it, its item ends
     while i < len(lines):
-        opening = re.match(r"(```+|~~~+)(.*)$", lines[i])
-        if not opening:
-            i += 1
+        line, start = lines[i].expandtabs(4).rstrip(" \r"), i
+        i += 1
+        if not line:
+            if empty:
+                items.pop()
+            in_text = empty = False
             continue
-        fence, flags = opening.group(1), fence_flags(opening.group(2))
-        start = i
-        i += 1
-        body = []
-        while i < len(lines) and not re.match(re.escape(fence[0]) + "{%d,}\\s*$" % len(fence),
-                                              lines[i]):
-            body.append(lines[i])
+        column = len(line) - len(line.lstrip(" "))
+        item, fence = _LIST_ITEM.match(line, column), _FENCE.match(line, column)
+        rule = _RULE_LINE.match(line, column)
+        if in_text and column >= items[-1]:  # not every list may begin in the middle of a text
+            if column - items[-1] < 4 and _UNDERLINE.match(line, column):
+                in_text = False
+                continue
+            if column - items[-1] >= 4 or item and (item.end(1) == len(line) or int(item[2] or 1) != 1):
+                item = fence = rule = None
+        if in_text and not item and not fence and not rule:
+            continue
+        empty = False
+        while items[-1] > column:
+            items.pop()
+        while item and not rule and column - items[-1] < 4:
+            empty = item.end(1) == len(line)
+            # with five blanks or more, the text starts after the first, and is an indented code block
+            wide = empty or item.end() - item.end(1) > 4
+            items.append(item.end(1) + 1 if wide else item.end())
+            column = item.end()
+            item, fence = _LIST_ITEM.match(line, column), _FENCE.match(line, column)
+            rule = _RULE_LINE.match(line, column)
+        in_text = not fence and not rule and not empty and column - items[-1] < 4
+        if not fence or column - items[-1] >= 4:
+            continue
+        mark, flags, body = fence.group(1), fence_flags(fence.group(2)), []
+        closing = re.compile(mark + "+$")  # as long as the first, or longer
+        while i < len(lines):
+            line = lines[i].expandtabs(4).rstrip(" \r")
+            indent = len(line) - len(line.lstrip(" "))
+            if line and indent < items[-1]:
+                break  # the list item ends, and the fence with it
             i += 1
-        i += 1
+            if indent - items[-1] < 4 and closing.match(line, indent):
+                break
+            body.append(_without_indent(lines[i - 1], column))
         if flags is not None:
             found.append((block.line + start, flags, "\n".join(_unhide(l) for l in body) + "\n"))
     return found
@@ -6244,7 +6596,7 @@ def module_files(root):
         out.append((file, prefix, text))
         # a module of lib.rt, main.rt or mod.rt has its children beside it, and one of foo.rt in foo/
         folder = file.parent if file.stem in ("lib", "main", "mod") else file.parent / file.stem
-        for inside, name in scan_doc_comments(text)[1]:
+        for inside, name in scan_doc_comments(text, file.suffix != ".rs")[1]:
             where = folder.joinpath(*inside)
             for candidate in (where / (name + ".rt"), where / (name + ".rs"),
                               where / name / "mod.rt", where / name / "mod.rs"):
@@ -6286,7 +6638,7 @@ def collect_doc_tests(package):
     for name, root, _ in doc_crates(package):
         found = []
         for file, prefix, text in module_files(root):
-            blocks, _ = scan_doc_comments(text)
+            blocks, _ = scan_doc_comments(text, file.suffix != ".rs")
             shown = file.relative_to(package).as_posix()
             for block in blocks:
                 for line, flags, code in fenced_examples(block):
@@ -7877,7 +8229,7 @@ def cmd_update(args):
         print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
     path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
+    if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (LOCK_FILE, len(lock["packages"])))
     else:
         write_plain(path, text)
@@ -10452,9 +10804,9 @@ class Build:
     def fail(self, crate):
         print("error: could not compile `%s`" % crate.name, file=sys.stderr)
         said = "\n".join(getattr(self, "seen_output", []))
-        if IS_WINDOWS and " isn't UTF-8" in said:  # the compiler names the file; this is how it got so
-            print("help: the `>` of Windows PowerShell 5.1 writes UTF-16: save that file as UTF-8",
-                  file=sys.stderr)
+        folders = [getattr(getattr(crate, "package", None), "folder", None), self.project.folder]
+        for line in not_utf8_help(said, folders):
+            print(line, file=sys.stderr)
         crates = [self.project.crates[name] for name in crate_order(self.project, [crate.name])]
         line = unlisted_crate_help(self, crates, said) or cargo_dependency_help(self.project.folder, said)
         if line:
@@ -10545,19 +10897,69 @@ _LEXEME = re.compile(r'r#[A-Za-z_]\w*|[A-Za-z_]\w*|\d[\w.]*|"[^"\n]*"|->|::|=>|\
 _RAW_OPEN = re.compile(r'[bc]?r(#*)"')
 
 
-def _blank(text):
+# Antt has comments that Rust doesn't have, `--` and `{- -}`, and its names in `« »` can hold anything. Outside macros,
+# formatted Rust has no blank and no quote right after `--` or `{-`: `a --b` and `{-1}` are code. So this needn't know where
+# Antt stands.
+_ANTT_COMMENT = re.compile(r'''(?<![^\s(){};,.@"»⦃⦄])--+(?![^\s"'])[^\n]*|«[^»\n]*»|\{-+(?=[\s"'])''')
+_ANTT_NESTED = re.compile(r"\{-|-\}")
+
+
+# The first line of a file, and not an attribute: as Rust has it, blanks and comments that are no docs can stand before the `[`.
+_HASHBANG = re.compile(r"\ufeff?#!(?!(?:\s|//(?![/!])[^\n]*|/\*\*/|/\*(?![*!])(?:[^*]|\*(?!/))*\*/)*\[)[^\n]*")
+
+
+def _blank(text, antt=False, line_comments=False):
     """TEXT with the insides of comments, strings and character literals replaced by spaces, so
-    that nothing in them is read as code. Newlines stay, so a position keeps its line."""
+    that nothing in them is read as code. Newlines stay, so a position keeps its line. With ANTT the comments
+    of Antt and its names in `« »` are replaced too. LINE_COMMENTS keeps the text of `//`
+    comments, for the docs in them."""
     out, i, n = [], 0, len(text)
+    comments = []  # where in OUT each `//` comment is, and its text
+    nameless = 0  # up to here, no `«` has its `»` on its line
+    unclosed = set()  # the quotes that nothing closes from here on: each later one is escaped, so nothing closes it either
 
     def gap(a, b):
         return "".join(c if c == "\n" else " " for c in text[a:b])
 
+    def closing(i):
+        """Where the quote that closes the one at I is, or the end of the text."""
+        j = n if text[i] in unclosed else i + 1
+        while j < n and text[j] != text[i]:
+            j += 2 if text[j] == "\\" else 1
+        if j >= n:
+            unclosed.add(text[i])
+        return j
+
+    def antt_comment(i):
+        """Where the comment or the name of Antt that starts at I ends, or None if there is none."""
+        nonlocal nameless
+        if text[i] == "{" and "{-" in unclosed or i < nameless and text[i] == "«":
+            return None
+        if not (found := _ANTT_COMMENT.match(text, i)):
+            if text[i] == "«":
+                end = text.find("\n", i)
+                nameless = n if end < 0 else end
+            return None
+        j, depth = found.end(), text[i] == "{"
+        while depth:
+            if not (found := _ANTT_NESTED.search(text, j)):
+                unclosed.add("{-")
+                return None
+            j, depth = found.end(), depth + (1 if found[0] == "{-" else -1)
+        return j
+
+    if first := _HASHBANG.match(text):  # a quote in it opens nothing
+        out.append(gap(0, first.end()))
+        i = first.end()
     while i < n:
         c = text[i]
-        if text.startswith("//", i):
+        if antt and c in "-{«" and (j := antt_comment(i)):
+            out.append(gap(i, j))
+            i = j
+        elif text.startswith("//", i):
             j = text.find("\n", i)
             j = n if j < 0 else j
+            comments.append((len(out), text[i:j]))
             out.append(gap(i, j))
             i = j
         elif text.startswith("/*", i):
@@ -10579,10 +10981,8 @@ def _blank(text):
             out.append(gap(i, j))
             i = j
         elif c == '"':
-            j = i + 1
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            j = min(j + 1, n)
+            j = closing(i)
+            j = j + 1 if j < n else i + 1  # one that nothing closes is only a mark, as in `-->"`
             if re.search(r"\bextern\s*$", "".join(out[-14:])):
                 out.append(text[i:j])  # the ABI of an extern block or function
             else:
@@ -10591,9 +10991,7 @@ def _blank(text):
         elif c == "'":
             j = 0  # a character; `'a` with no closing quote is a lifetime and stays
             if text[i + 1:i + 2] == "\\" or text[i + 2:i + 3] == "'":
-                j = i + 1
-                while j < n and text[j] != "'":
-                    j += 2 if text[j] == "\\" else 1
+                j = closing(i)
             if j and j < n:
                 out.append(gap(i, j + 1))
                 i = j + 1
@@ -10603,6 +11001,9 @@ def _blank(text):
         else:
             out.append(c)
             i += 1
+    if line_comments:  # only now, so that nothing in them is read as code above
+        for at, comment in comments:
+            out[at] = comment
     return "".join(out)
 
 
@@ -10692,20 +11093,45 @@ def _module_file(folder, name, windows):
     return (found[0] if found else None), None
 
 
+def _impl_parts(head):
+    """What an `impl` consists of, for its label and its spelling: (the words of its generics, its parts). A part is
+    (the word before it, its start and its end in HEAD): the trait, the type after `for`, and the name after `as`.
+    What stands in brackets divides nothing, and a clause after the last part is none."""
+    start, generics = 1, []
+    if head[1:2] == ["<"]:
+        depth = inside = 0
+        for k, w in enumerate(head[1:], 1):
+            inside += (w in "([{") - (w in ")]}")  # in `{ 1 < 2 }` and `[u8; 1 << 2]` a `<` opens nothing
+            depth += ((w == "<") - (w == ">")) * (inside == 0)
+            if depth == 0:
+                start, generics = k + 1, head[2:k]
+                break
+    parts, word, end = [], None, len(head)
+    depth = inside = 0
+    for k in range(start, len(head)):
+        w = head[k]
+        inside += (w in "([{") - (w in ")]}")
+        depth += ((w == "<") - (w == ">")) * (inside == 0)
+        if depth == inside == 0:
+            if w == "where" or (w == "logic" and k + 1 < len(head)
+                                and re.fullmatch(r"(?!(?:for|as|where)$)(?:r#)?[A-Za-z_]\w*", head[k + 1])):
+                end = k
+                break
+            if w == "as" or (w == "for" and not parts):  # a second one is of a type: `for for<'a> fn(&'a u8)`
+                parts.append((word, start, k))
+                word, start = w, k + 1
+    return generics, parts + [(word, start, end)]
+
+
 def _impl_label(head):
     """The name that a function of this `impl` or `trait` goes under: the type, or the trait."""
     words = head[1:]
     if head[0] == "impl":
-        if "for" in words:
-            words = words[words.index("for") + 1:]
-        elif words[:1] == ["<"]:  # `impl<T> Type<T>`: skip the generics
-            depth = 0
-            for k, w in enumerate(words):
-                depth += (w == "<") - (w == ">")
-                if depth == 0:
-                    words = words[k + 1:]
-                    break
-    names = [w for w in words if re.fullmatch(r"[A-Za-z_]\w*", w) and w not in ("dyn", "mut", "where")]
+        parts = _impl_parts(head)[1]
+        _, start, end = next((part for part in parts if part[0] == "for"), parts[0])
+        words = head[start:end]
+    names = [w for before, w in zip([""] + words, words) if re.fullmatch(r"(?:r#)?[A-Za-z_]\w*", w)
+             and before != "'" and w not in ("dyn", "mut", "for")]  # nor the lifetime of `&'a Foo`
     return names[0] if names else "?"
 
 
@@ -10718,54 +11144,15 @@ def _impl_spelling(head, source=None):
     of `'x'` is one, and a `/` hides the rest of its line."""
     if head[0] == "trait":
         return _impl_label(head)
-    words = head[1:]
-    levels = set()
-    if words[:1] == ["<"]:
-        depth = braces = 0
-        for k, w in enumerate(words):
-            braces += (w == "{") - (w == "}")  # in `{ 1 < 2 }` a `<` opens nothing
-            depth += ((w == "<") - (w == ">")) * (braces == 0)
-            if depth == 0:
-                gen = words[1:k]
-                gdepth = 0
-                gi = 0
-                while gi < len(gen):
-                    gw = gen[gi]
-                    if gw in ("<", "(", "["):
-                        gdepth += 1
-                    elif gw in (">", ")", "]"):
-                        gdepth = max(0, gdepth - 1)
-                    elif (gdepth == 0 and gw == "level" and gi + 1 < len(gen)
-                          and re.fullmatch(r"(?:r#)?[A-Za-z_]\w*", gen[gi + 1])):
-                        levels.add(gen[gi + 1])
-                        gi += 1
-                    gi += 1
-                words = words[k + 1:]
-                break
-    if words[:1] in (["!"], ["?"]):
-        words = words[1:]
+    generics, parts = _impl_parts(head)
+    levels, inside = set(), 0
+    for word, name in zip(generics, generics[1:]):
+        inside += (word in "([{") - (word in ")]}")
+        if word == "level" and inside == 0:  # not in what a macro is given in a bound
+            levels.add(name)
     source = source or (lambda a, b: " ".join(head[a:b]))
-    start, parts, since = len(head) - len(words), [], 0
-    depth = braces = 0
-    for k, w in enumerate(words):
-        braces += (w == "{") - (w == "}")
-        if braces:
-            continue
-        if w in ("<", "(", "["):
-            depth += 1
-        elif w in (">", ")", "]"):
-            depth = max(0, depth - 1)
-        elif depth == 0:
-            if w == "where":
-                words = words[:k]
-                break
-            if w == "logic" and k + 1 < len(words) and re.fullmatch(r"(?:r#)?[A-Za-z_]\w*", words[k + 1]):
-                words = words[:k]
-                break
-            if w in ("for", "as"):  # what stands between the trait, the type and the name isn't theirs
-                parts += [source(start + since, start + k), w]
-                since = k + 1
-    written = " ".join(parts + [source(start + since, start + len(words))])
+    # what stands between the trait, the type and the name isn't theirs
+    written = " ".join(text for word, a, b in parts for text in (word, source(a, b)) if text)
     if levels:
         kept, arg, is_arg = [], [], False
         for ch in written:
@@ -10976,6 +11363,9 @@ def _scan_crate(crate, root_folder, windows=False):
             end = text.find("\n")  # a `#!` line, which the compiler skips; `#![..]` is an attribute
             end = len(text) if end < 0 else end
             text = " " * end + text[end:]
+        if file.suffix == ".rs" and "r#gen" in text:  # the compiler reads it as `gen` there, but not in a string
+            for name in re.finditer(r"r#gen(?!\w)", _blank(text)):
+                text = text[:name.start()] + "gen  " + text[name.end():]
         files.add(file)
         scan.files = len(files)
         _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_test, trail, doubt)
@@ -11055,6 +11445,9 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                 fn.has_body = False
                 return j + 1
             if t == "{":
+                if lexemes[j - 1][0].startswith('"'):  # `for "x86-64-v3" {..}`, the machine code of an `asm fn`
+                    j = skip_balanced(j)  # a clause may follow it
+                    continue
                 near = lexemes[max(j - 4, 0):j]
                 words = [x[0] for x in near]
                 kw = None
@@ -11127,8 +11520,10 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
             here = tuple(d for d in (_doubt_of(b) for b in outer) if d)
             cfg_test = any(_cfg_is_test_only(b) for b in outer)
             marks = [m for m in _MARKS if m in names]
-            while i < n and lexemes[i][0] in ("pub", "unsafe", "async", "const", "default", "safe",
-                                             "extern", "("):
+            while i < n and lexemes[i][0] in ("pub", "unsafe", "async", "const", "default", "final",
+                                             "asm", "safe", "extern", "("):
+                if [w for w, _ in lexemes[i + 1:i + 2]] == ["!"]:  # a call of a macro with that name: `safe! {}`
+                    break
                 if lexemes[i][0] == "(":  # `pub(crate)`
                     i = skip_balanced(i)
                     continue
@@ -11169,7 +11564,8 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                         fn.notes.append("`#[%s]` is not a Rattle attribute and proves nothing"
                                         % " ".join(body))
                 i = header(i + 2, fn)
-                if fn.has_body:
+                # the compiler writes the body of `fn drop(&mut self);` in an `impl`; a trait only asks for a function
+                if fn.has_body or (name == "drop" and trail and trail[-1].startswith("impl-")):
                     scan.functions.append(fn)
                 continue
             if word == "mod" and i + 1 < n:
@@ -11548,17 +11944,29 @@ def _still_named(file, path):
 
 _BUILD_LOCKS = {}  # the real path of a target folder -> its build.lock, open and locked by this process
 BUILD_LOCK_WAIT = "cargo rattle: waiting for another cargo rattle in this target folder"
-# The real paths of the target folders whose build.lock a command above this one holds, joined with os.pathsep: what
-# `test` and `bench` start (a test may run `cargo rattle run` on its own package) must not wait for their lock.
+# The real paths of the target folders whose build.lock a command above this one holds: what `test` and
+# `bench` start (a test may run `cargo rattle run` on its own package) must not wait for their lock.
+# A JSON list: a folder can have the separator of PATH (`;` on Windows) or a line break in its name.
 LOCKED_ABOVE = "CARGO_RATTLE_LOCKED_TARGET"
-_LOCKED_BEFORE = [p for p in os.environ.get(LOCKED_ABOVE, "").split(os.pathsep) if p]
+
+
+def _locked_above():
+    """The folders that LOCKED_ABOVE names; none when it is not set or is not such a list."""
+    try:
+        held = json.loads(os.environ.get(LOCKED_ABOVE, "[]"))
+    except ValueError:
+        return []
+    return [p for p in held if isinstance(p, str)] if isinstance(held, list) else []
+
+
+_LOCKED_BEFORE = _locked_above()
 
 
 def _tell_children():
     """LOCKED_ABOVE for every program that this process starts: what was there when it began, and what it holds."""
     held = list(dict.fromkeys(_LOCKED_BEFORE + list(_BUILD_LOCKS)))
     if held:
-        os.environ[LOCKED_ABOVE] = os.pathsep.join(held)
+        os.environ[LOCKED_ABOVE] = json.dumps(held)
     else:
         os.environ.pop(LOCKED_ABOVE, None)
 
@@ -11570,7 +11978,7 @@ def hold_build_lock(target, make=True):
     until `release_build_lock` or the end of the command; a second call for the same folder does nothing. With MAKE off
     (`clean`), only a lock file that is there is waited for: a build that runs has one."""
     key = os.path.realpath(target)
-    if key in _BUILD_LOCKS or key in os.environ.get(LOCKED_ABOVE, "").split(os.pathsep):
+    if key in _BUILD_LOCKS or key in _locked_above():
         return  # held here, or by the command that started this one (`test`, `bench`), which waits for it
     if make:
         writable_target(target).mkdir(parents=True, exist_ok=True)
@@ -11614,8 +12022,8 @@ def build_lock_for(target):
 
 
 def _lock_alone(file):
-    """Takes the lock of FILE (an open one, or None) until it is closed. False if another command holds it. A file system
-    that has no locks counts as free."""
+    """Takes the lock of FILE (an open one, its number, or None) until it is closed. False if another command holds it. A
+    file system that has no locks counts as free."""
     if file is None:
         return True
     try:
@@ -12646,9 +13054,40 @@ def _contract_lines(text):
     """The objects of a list. A line ends at a newline only: a text in it may hold any other separator."""
     lines = [json.loads(line) for line in text.split("\n") if line]
     for line in lines:
+        if not isinstance(line, dict) or not isinstance(line.get("reason"), str):
+            raise ValueError("expected a contract record with a reason")
         if line.get("version") != CONTRACTS_VERSION:
             die("the compiler writes version %s of its list of contracts, and this knows only version %d: use the "
                 "cargo-rattle of the same package" % (line.get("version"), CONTRACTS_VERSION))
+    return lines
+
+
+def _crate_contracts(text, name):
+    """Only the compiler's single-crate stream, not the library catalog or the driver's own JSON."""
+    lines = _contract_lines(text)
+    if (not lines or lines[0]["reason"] != "crate" or lines[0].get("crate") != name
+            or lines[-1]["reason"] != "contracts-finished" or lines[-1].get("crate") != name):
+        raise ValueError("no complete list of contracts")
+    types = functions = clauses = 0
+    for i, row in enumerate(lines):
+        reason = row["reason"]
+        if reason == "type":
+            types += 1
+        elif reason == "function":
+            functions += 1
+            if not isinstance(row.get("clauses"), list):
+                raise ValueError("missing function clauses")
+            for clause in row["clauses"]:
+                if not isinstance(clause, dict) or type(clause.get("inherited")) is not bool:
+                    raise ValueError("invalid clause in a function")
+                if not clause["inherited"]:
+                    clauses += 1
+        elif reason == "error" or (0 < i < len(lines) - 1 and reason in ("crate", "contracts-finished")):
+            raise ValueError("unexpected %s in a crate's list of contracts" % reason)
+    for key, count in (("types", types), ("functions", functions), ("clauses", clauses)):
+        total = lines[-1].get(key)
+        if type(total) is not int or total != count:
+            raise ValueError("expected %s %s in the list of contracts, got %d" % (total, key, count))
     return lines
 
 
@@ -12676,7 +13115,10 @@ def _contract_list(job, name, tests):
         if status != 0:
             job.fail(crate)
             return None
-        return _contract_lines(out.read_text(encoding="utf-8"))
+        try:
+            return _crate_contracts(out.read_text(encoding="utf-8"), name)
+        except (OSError, ValueError) as exc:
+            die("cannot read the list of contracts of `%s`: %s" % (name, exc))
     finally:  # also after an error or a Ctrl+C: no later run writes to this name again
         out.unlink(missing_ok=True)
 
@@ -12688,11 +13130,15 @@ def _trait_methods(lines):
 
 def _library_traits(compiler):
     """The methods of the standard library's traits, by path, if the compiler package has their contracts."""
+    path = compiler.std / _LIBRARY_CONTRACTS
     try:
-        text = (compiler.std / _LIBRARY_CONTRACTS).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        text = path.read_text(encoding="utf-8")
+        methods = _trait_methods(_contract_lines(text))
+    except FileNotFoundError:
         return {}
-    methods = _trait_methods(_contract_lines(text))
+    except (OSError, ValueError) as exc:
+        print("warning: cannot read %s; inherited clauses may be missing: %s" % (path, exc), file=sys.stderr)
+        return {}
     for line in methods.values():
         for clause in line["clauses"]:
             clause["at"] = None  # it is in a file of the library's source, which the package does not have
@@ -14202,7 +14648,7 @@ def _copy_to_write(source, dest):
 
 
 class Prove:
-    walk_inputs = staticmethod(os.walk)
+    walk_inputs = staticmethod(_walk_all)
 
     def __init__(self, args):
         self.args = args
@@ -14546,6 +14992,8 @@ class Prove:
             print("help: `cargo-rattle run` and `cargo-rattle build` work; `prove` can't cover it yet",
                   file=sys.stderr)
         explain_missing_main(self.project, joined)
+        for line in not_utf8_help(joined, [crate and crate.package.folder, self.project.folder]):
+            print(line, file=sys.stderr)
         found = _NEEDS_CODEGEN.search(joined)
         if found:
             print("help: `prove` gives each crate what the crates in its `deps` describe, and `%s` is in none of "
@@ -14804,7 +15252,7 @@ class Prove:
             base = crate.folder / folder
             if base.is_symlink():
                 die("%s is a symbolic link, which a crate cannot have" % base)
-            if not base.exists():
+            if not _there(base):
                 continue
             if not base.is_dir():
                 die("%s is not a folder" % base)
@@ -14914,7 +15362,7 @@ class Prove:
                 found[folder] = []
                 continue
             files = []
-            for dirpath, dirnames, names in os.walk(base):
+            for dirpath, dirnames, names in _walk_all(base):
                 for name in dirnames + names:
                     if (Path(dirpath) / name).is_symlink():
                         die("%s is a symbolic link, which a crate cannot have" % (Path(dirpath) / name))
@@ -15139,9 +15587,9 @@ class Prove:
                     out.unlink()
                 status = _prove_exec([str(self.compiler.exe)] + [str(a) for a in argv], self.project.folder,
                                      self.env(), "list of the foreign functions of `%s`" % name)[0]
-                lines = _contract_lines(out.read_text(encoding="utf-8")) if status == 0 else []
-                if not lines or lines[-1]["reason"] != "contracts-finished":
-                    raise ValueError("no whole list")
+                if status != 0:
+                    raise ValueError("compiler refused the list")
+                lines = _crate_contracts(out.read_text(encoding="utf-8"), name)
                 read = self.files_read(lines, root) if self.takes_other_names() else []
                 more = [line["path"] for line in lines if line["reason"] == "function"
                         and line["implementation"] == "foreign"]
@@ -17867,16 +18315,25 @@ def _st_definitions(text, items=None, defs=None, models=None):
 
 
 def _st_enums(text, items=None, found=None):
-    """{name: [the variants without data]} of the enums that have one."""
+    """Map a plain enum name to unit names and tuples of (name, field types...)."""
     items = _st_read(text) if items is None else items
     found = {} if found is None else found
     for i, it in enumerate(items):
         if it.is_("enum") and i + 2 < len(items) and items[i + 1].kind == "word" and items[i + 2].group("{"):
             parts = [re.sub(r"^(?:#\[[^\]]*\]\s*|//[^\n]*\n\s*)+", "", p)
                      for p in _st_split(text, items[i + 2].items)]
-            plain = [p for p in parts if re.match(r"^\w+$", p)]
-            if plain:
-                found[items[i + 1].text] = plain
+            variants = []
+            for part in parts:
+                if re.fullmatch(r"\w+", part):
+                    variants.append(part)
+                    continue
+                m = re.fullmatch(r"(\w+)\s*\(\s*(\w+)\s*(?:,\s*(\w+)\s*)?,?\s*\)", part)
+                if m:
+                    fields = (m[2], m[3]) if m[3] else (m[2],)
+                    if all(t == "bool" or t in _ST_UINTS or t in _ST_SINTS for t in fields):
+                        variants.append((m[1], *fields))
+            if variants:
+                found[items[i + 1].text] = variants
         elif it.group("{"):
             _st_enums(text, it.items, found)
     return found
@@ -17970,15 +18427,60 @@ def _st_numbers(f, consts, turn=0):
     return numbers
 
 
+def _st_bounds(kind):
+    if kind in _ST_SINTS:
+        half = 2 ** (_ST_SINTS[kind] - 1)
+        return -half, half - 1
+    return 0, 2 ** _ST_UINTS[kind] - 1
+
+
 def _st_integers(kind, numbers):
-    signed = kind in _ST_SINTS
-    bits = (_ST_SINTS if signed else _ST_UINTS)[kind]
-    low, high = (-2 ** (bits - 1), 2 ** (bits - 1) - 1) if signed else (0, 2 ** bits - 1)
-    wanted = [0, 1] + ([-1] if signed else []) + [2] + numbers
+    low, high = _st_bounds(kind)
+    wanted = [0, 1] + ([-1] if low < 0 else []) + [2] + numbers
     for n in numbers:
         wanted += [n - 1, n + 1]
     wanted += [high, low]
     return list(dict.fromkeys(v for v in wanted if low <= v <= high))[:10]
+
+
+def _st_input_literal(kind, text):
+    """One ground value of this type, or None for a term we can't interpret."""
+    # Each constructor application can itself be the argument of another:
+    # Ok (Some (negsuc 4)). Still require a whole literal at every level.
+    if text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    if kind == "bool" and text in ("true", "false"):
+        return text == "true"
+    if kind == "()" and text == "tt":
+        return ()
+    if kind in _ST_UINTS or kind in _ST_SINTS:
+        if re.fullmatch(_ST_NUMBER, text):
+            n = _st_number(text)
+        elif kind in _ST_SINTS and (m := re.fullmatch(r"(pos|negsuc)\s+(%s)" % _ST_NUMBER, text)):
+            n = _st_number(m[2])
+            if m[1] == "negsuc":
+                n = -n - 1
+        else:
+            return None
+        low, high = _st_bounds(kind)
+        return n if low <= n <= high else _ST_OUTSIDE
+    option = re.fullmatch(r"Option\s*<(.+)>", kind)
+    result = re.fullmatch(r"Result\s*<(.+)>", kind)
+    if option and text == "None":
+        return ("None",)
+    if option or result:
+        tags = ["Some"] if option else ["Ok", "Err"]
+        arms = _st_type_args((option or result)[1])
+        parts = text.split(None, 1)
+        if len(arms) == len(tags) and len(parts) == 2 and parts[0] in tags:
+            value = _st_input_literal(arms[tags.index(parts[0])], parts[1])
+            if value is None or value is _ST_OUTSIDE:
+                return value
+            return (parts[0], value)
+    return None
+
+
+_ST_OUTSIDE = object()
 
 
 class _StTypes:
@@ -17987,7 +18489,7 @@ class _StTypes:
         self.closed = set(closed)  # structs with a field that is not `pub`
         self.defs, self.models = defs or {}, set(models)
         self.enums, self.ctors = enums or {}, ctors or {}
-        self.made = {}  # (type, depth): what `values` found, or why it found nothing
+        self.made = {}  # (type, depth, for_twins): what `values` found, or why it found nothing
         self.turn = 0
 
     def for_function(self, f, turn=0):
@@ -17999,14 +18501,47 @@ class _StTypes:
         local.numbers, local.turn, local.made = numbers, turn, {}
         return local
 
+    def inputs(self, f, kinds, *, for_twins=False):
+        """Use literal requirements before the bounded product, never on final values."""
+        guards = {}
+        for text in f.texts("requires"):
+            body = re.sub(r"--[^\n]*", "", text[text.index("{") + 1:text.rindex("}")]).strip()
+            sides = re.split(r"\s*([≡≢])\s*", body)
+            if len(sides) == 3:
+                left, op, right = sides
+                guards.setdefault(left, []).append((op, right))
+                guards.setdefault(right, []).append((op, left))
+        domains = []
+        for (name, _, how), kind in zip(f.params, kinds):
+            param = name + {"own": "", "ref": ".now", "mut": ".old"}[how]
+            required, excluded = [], []
+            for op, text in guards.get(param, ()):
+                literal = _st_input_literal(kind, text)
+                if literal is not None:
+                    (required if op == "≡" else excluded).append(literal)
+            # An exact requirement may lie outside the sample, but not outside
+            # the type. Intersect, rather than overwriting an earlier guard.
+            if required:
+                choices = [required[0]] if required[0] is not _ST_OUTSIDE and required[0] not in excluded and all(
+                    v == required[0] for v in required) else []
+            else:
+                choices = self.values(kind, excluded=excluded, for_twins=for_twins)
+            domains.append(choices)
+        return domains
+
     def turns(self, f, kinds):
         """These types for F, once for each value of a constant whose name has several, if it changes a value of KINDS. A
         turn of its own for each, so that no value takes the place of another."""
         seen = []
-        for turn in range(min(_ST_TURNS, max(map(len, self.consts.values()), default=1))):
+        rounds = min(_ST_TURNS, max(map(len, self.consts.values()), default=1))
+        for turn in range(rounds):
             local = self.for_function(f, turn)
             try:
                 values = [local.values(kind) for kind in kinds]
+                # Two rounds can have the same first three Ok payloads and
+                # differ only once the contract excludes those three.
+                if rounds > 1:
+                    values += local.inputs(f, kinds)
             except _StNoValues:
                 if not turn:
                     raise
@@ -18091,19 +18626,24 @@ class _StTypes:
         n = int(text) if text.isdigit() else _st_constant(self.consts, text, self.turn)
         return n if n is not None and n <= 64 else None
 
-    def values(self, kind, depth=0):
+    def values(self, kind, depth=0, excluded=(), *, for_twins=False):
         """A few values of a type, the plainest first."""
-        if (kind, depth) not in self.made:
+        # An exclusion belongs to one argument, never to the cached type.
+        # Push it through each tag before that arm spends its payload budget.
+        if excluded:
+            return [v for v in self._values(kind, depth, excluded, for_twins=for_twins) if v not in excluded]
+        key = kind, depth, for_twins
+        if key not in self.made:
             try:
-                self.made[kind, depth] = self._values(kind, depth)
+                self.made[key] = self._values(kind, depth, for_twins=for_twins)
             except _StNoValues as why:
-                self.made[kind, depth] = why
-        found = self.made[kind, depth]
+                self.made[key] = why
+        found = self.made[key]
         if isinstance(found, _StNoValues):
             raise _StNoValues(*found.args)
         return found
 
-    def _values(self, kind, depth):
+    def _values(self, kind, depth, excluded=(), *, for_twins=False):
         if depth > 3:
             raise _StNoValues(kind)
         if kind in _ST_UINTS or kind in _ST_SINTS:
@@ -18116,10 +18656,16 @@ class _StTypes:
         if ref:
             return self.values(ref.group(1), depth + 1)
         if kind.startswith("(") and kind.endswith(")"):
-            return self.product([self.values(t, depth + 1) for t in _st_type_args(kind[1:-1])])
+            return self.product([self.values(t, depth + 1, for_twins=for_twins)
+                                 for t in _st_type_args(kind[1:-1])])
+
+        def payloads(tag, payload):
+            omit = [v[1] for v in excluded if isinstance(v, tuple) and v[:1] == (tag,)]
+            return self.values(payload, depth + 1, omit)
+
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return [("None",)] + [("Some", v) for v in self.values(option.group(1), depth + 1)[:5]]
+            return [("None",)] + [("Some", v) for v in payloads("Some", option[1].strip())[:5]]
         bracket = _st_bracket(kind)
         if bracket and bracket[1] is not None:
             n = self.length(bracket[1])
@@ -18138,8 +18684,8 @@ class _StTypes:
             return [x for i, x in enumerate(out) if x not in out[:i]]
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result and len(_st_type_args(result.group(1))) == 2:
-            def payloads(tag, payload):
-                values = self.values(payload, depth + 1)
+            def arm(tag, payload):
+                values = payloads(tag, payload)
                 # The first three integers are always defaults. Give the numbers in the
                 # contract a turn, but only if they fit this arm's type.
                 if self.numbers and (payload in _ST_UINTS or payload in _ST_SINTS):
@@ -18147,20 +18693,31 @@ class _StTypes:
                 return [(tag, v) for v in values[:3]]
 
             ok, err = _st_type_args(result.group(1))
-            return payloads("Ok", ok) + payloads("Err", err)
-        if kind in self.enums:
-            return [("variant", kind, v) for v in self.enums[kind][:6]]
+            return arm("Ok", ok) + arm("Err", err)
+        # Twins need constructor facts for enum inputs, including fields that
+        # facts() visits in tuples and structs. Other callers can use unit variants.
+        if kind in self.enums and (kind not in self.ctors or
+                                   (not for_twins and any(isinstance(v, str) for v in self.enums[kind]))):
+            # The unit variants first, then each other variant gets a turn before any one tries a second payload.
+            limit = 6
+            arms = []
+            for variant in sorted(self.enums[kind], key=lambda v: not isinstance(v, str))[:limit]:
+                if isinstance(variant, str):
+                    arms.append([("variant", kind, variant)])
+                else:
+                    name, *fields = variant
+                    domains = []
+                    for field in fields:
+                        values = self.values(field)
+                        if field != "bool" and self.numbers:
+                            values = sorted(values, key=lambda n: n not in self.numbers)
+                        domains.append(values)
+                    # Vary both fields before spending all six places on one.
+                    arms.append([("variant", kind, name, *zip(fields, values, strict=True))
+                                 for values in self.product(domains, most=limit)])
+            return [arm[i] for i in range(limit) for arm in arms if i < len(arm)][:limit]
         if kind in self.ctors and (kind in self.closed or kind not in self.structs):
-            made = []
-            for f in self.ctors[kind][:3]:
-                try:
-                    args = self.product([self.values(k, depth + 1) for _, k, _ in f.params], most=3)
-                    for values in args:
-                        value = {"made": kind, "by": f, "args": values}
-                        self.facts("x", kind, value)  # a clause that can't be said of these arguments raises
-                        made.append(value)
-                except _StNoValues:
-                    continue
+            made = self._constructed(kind, depth)
             if made:
                 return made
         if kind in self.structs:
@@ -18168,8 +18725,21 @@ class _StTypes:
             if len(fields) > _ST_MOST_FIELDS:  # a value holds all of them, at each depth
                 raise _StNoValues(kind)
             return [{"struct": kind, "fields": list(zip([n for n, _ in fields], values))}
-                    for values in self.product([self.values(t, depth + 1) for _, t in fields])]
+                    for values in self.product([self.values(t, depth + 1, for_twins=for_twins) for _, t in fields])]
         raise _StNoValues(kind)
+
+    def _constructed(self, kind, depth):
+        made = []
+        for f in self.ctors[kind][:3]:
+            try:
+                args = self.product([self.values(k, depth + 1) for _, k, _ in f.params], most=3)
+                for values in args:
+                    value = {"made": kind, "by": f, "args": values}
+                    self.facts("x", kind, value)  # a clause that can't be said of these arguments raises
+                    made.append(value)
+            except _StNoValues:
+                continue
+        return made
 
     @staticmethod
     def product(lists, most=12):
@@ -18218,12 +18788,14 @@ class _StTypes:
             return "(%s)" % "".join(self.code(t, v) + "," for t, v in zip(_st_type_args(kind[1:-1]), value))
         option = re.match(r"^Option\s*<(.+)>$", kind)
         if option:
-            return "None" if value == ("None",) else "Some(%s)" % self.code(option.group(1), value[1])
+            return "None" if value == ("None",) else "Some(%s)" % self.code(option.group(1).strip(), value[1])
         result = re.match(r"^Result\s*<(.+)>$", kind)
         if result:
             return "%s(%s)" % (value[0], self.code(_st_type_args(result.group(1))[value[0] == "Err"], value[1]))
         if isinstance(value, tuple) and value[:1] == ("variant",):
-            return "%s::%s" % value[1:]
+            tag = "%s::%s" % value[1:3]
+            args = ", ".join(self.code(t, v) for t, v in value[3:])
+            return f"{tag}({args})" if args else tag
         if isinstance(value, dict) and "made" in value:
             return "%s::%s(%s)" % (value["made"], value["by"].name, ", ".join(
                 {"own": "", "ref": "&"}[how] + self.code(k, v)
@@ -18241,6 +18813,20 @@ class _StTypes:
             raise _StNoValues(kind)
         return "%s { %s }" % (kind, ", ".join("%s: %s" % (n, self.code(t, v))
                                              for (n, t), (_, v) in zip(self.structs[kind], value["fields"])))
+
+    def pinnable(self, kind, domain):
+        """Keep the inputs that both trial functions can describe in a clause."""
+        kept, missing = [], None
+        for value in domain:
+            try:
+                self.facts("x", kind, value)
+            except _StNoValues as why:
+                missing = why.args
+            else:
+                kept.append(value)
+        if not kept and missing is not None:
+            raise _StNoValues(*missing)
+        return kept
 
     def facts(self, path, kind, value):
         """[(a term of the logic, the value that it has)] for a term `path` of this type. For a value that a
@@ -18315,6 +18901,8 @@ def _st_has_call(value):
     """A constructor call, including one inside a tuple, struct, variant or sequence."""
     if isinstance(value, dict):
         return "made" in value or any(_st_has_call(v) for _, v in value["fields"])
+    if isinstance(value, tuple) and value[:1] == ("variant",):
+        return len(value) > 3
     return isinstance(value, (tuple, list)) and any(map(_st_has_call, value))
 
 
@@ -18325,7 +18913,9 @@ def _st_show(value):
     if isinstance(value, dict) and "made" in value:
         return "%s::%s(%s)" % (value["made"], value["by"].name, ", ".join(map(_st_show, value["args"])))
     if isinstance(value, tuple) and value[:1] == ("variant",):
-        return "%s::%s" % value[1:]
+        tag = "%s::%s" % value[1:3]
+        args = ", ".join(_st_show(v) for _, v in value[3:])
+        return f"{tag}({args})" if args else tag
     if isinstance(value, dict):
         return "%s { %s }" % (value["struct"], ", ".join("%s: %s" % (n, _st_show(v)) for n, v in value["fields"]))
     if isinstance(value, list):
@@ -18812,20 +19402,32 @@ def _st_one_crate(job, name, functions, types, examples=False):
 
     def candidates(f, counter):
         """[(inputs, [outcomes])] to try for one function, each input once: a later round adds its outcomes to it."""
-        out = []
+        out, missing = [], None
         for local in types.turns(f, [made[f].concrete(k) for k in [k for _, k, _ in f.params] + [f.returns]]):
-            for values, outcomes in round_of(f, counter, local):
+            try:
+                trials = round_of(f, counter, local)
+            except _StNoValues as why:
+                missing = why.args
+                continue
+            for values, outcomes in trials:
                 had = next((found for tried, found in out if tried == values), None)
                 if had is None:
                     out.append((values, outcomes))
                 else:
                     had += [outcome for outcome in outcomes if outcome not in had]
+        if not out and missing is not None:
+            raise _StNoValues(*missing)
         return out
 
     def round_of(f, counter, local):
         helpers = made[f]
         kinds = [helpers.concrete(k) for _, k, _ in f.params]
-        domains = [local.values(k) for k in kinds]
+        domains = local.inputs(f, kinds, for_twins=True)
+        if not all(domains):
+            return []
+        # If a Some cannot be written, still try None. Filter before the bounded
+        # product, keeping the original domains for mutable slice outcomes.
+        pinned = [local.pinnable(k, d) for k, d in zip(kinds, domains, strict=True)]
         result_kind = helpers.concrete(f.returns)
         mutable = [(i, _st_slice_elem(kinds[i])) for i, (_, _, how) in enumerate(f.params) if how == "mut"]
         shown = {}
@@ -18836,10 +19438,12 @@ def _st_one_crate(job, name, functions, types, examples=False):
                     number = value.strip("`") == "true"
                 if number is not None:
                     shown[term.strip()] = number
-        inputs = _StTypes.product(domains, most=60)
+        # The inputs of the plain search keep their turn, then come those that an unusable value kept out of it.
+        inputs = [vs for vs in _StTypes.product(domains, most=60) if all(v in p for v, p in zip(vs, pinned))]
+        inputs += _StTypes.product(pinned, most=60)
         hinted = tuple(shown.get("known.args.%s" % p, shown.get("known.args.%s.%s" % (p, "old" if how == "mut" else "now")))
                        for p, _, how in f.params)
-        if all(h is not None for h in hinted) and all(type(h) is type(d[0]) for h, d in zip(hinted, domains)):
+        if all(h is not None for h in hinted) and all(type(h) is type(d[0]) for h, d in zip(hinted, pinned)):
             inputs = [hinted] + inputs
         picked = []
         for values in inputs:
@@ -18854,7 +19458,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
                 returns += [v + d for v in own for d in (1, -1) if min(every) <= v + d <= max(every)]
             # Match each slice to its own input before the bounded product: a different
             # length is not an outcome and must not use up a place in the search.
-            finals = [[v for v in domains[i] if len(v) == len(values[i])] if slice_ else domains[i]
+            finals = [[v for v in domains[i] if len(v) == len(values[i])] if slice_ else local.values(kinds[i])
                       for i, slice_ in mutable]
             outcomes, seen = [], set()
             for both in _StTypes.product([returns] + finals, most=60) if finals else [(r,) for r in returns]:
@@ -18896,7 +19500,7 @@ def _st_one_crate(job, name, functions, types, examples=False):
             helpers = made[f]
             kinds, asked[f] = [helpers.concrete(k) for _, k, _ in f.params], []
             for local in types.turns(f, kinds):
-                domains = [local.values(k) for k in kinds]
+                domains = local.inputs(f, kinds)
                 asked[f] += [v for v in _StTypes.product(domains, most=200)
                              if v not in asked[f] and not _st_hopeless(f, "requires", _st_env(f, v))][:8]
             for n, values in enumerate(asked[f]):
@@ -19342,7 +19946,11 @@ def _editor_files(base):
         return (name.startswith(".#") or name.endswith("~") or (name.startswith("#") and name.endswith("#"))
                 or (name.startswith(".") and name.endswith((".swp", ".swo", ".swn"))))
 
-    for parent, dirs, files in os.walk(base):
+    def stop(error):  # not `die`: the server reports it and goes on
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    for parent, dirs, files in os.walk(base, onerror=stop):
         yield parent, dirs, [name for name in files if not temporary(name)]
 
 
@@ -20689,6 +21297,29 @@ def _fmt_run(formatter, texts):
                 else:
                     results[i] = ("ok", copies[i].read_bytes())
     return results
+
+
+_NOT_UTF8 = re.compile(r"^error: (\S[^\n]*?\.(?:rt|rs|antt)) isn't UTF-8\b", re.M)
+
+
+def not_utf8_help(said, folders):
+    """One `help:` line for each file that SAID, what the compiler printed, calls no UTF-8. The compiler names the
+    file from the folder of its package: FOLDERS are where it is looked for, to tell whether it is UTF-16."""
+    lines = []
+    for name in dict.fromkeys(_NOT_UTF8.findall(said)):
+        start = b""
+        for folder in folders:
+            file = Path(folder or ".") / name
+            if file.is_file():
+                with contextlib.suppress(OSError), open(file, "rb") as f:
+                    start = f.read(2)
+                break
+        if start in (b"\xff\xfe", b"\xfe\xff"):
+            lines.append("help: %s is UTF-16, which the `>` of Windows PowerShell 5.1 writes: save it as UTF-8, "
+                         "then run this again" % name)
+        else:
+            lines.append("help: save %s as UTF-8, then run this again" % name)
+    return lines
 
 
 _UTF16 = ("it is UTF-16, which the `>` of Windows PowerShell 5.1 writes: save it as UTF-8, then run this "

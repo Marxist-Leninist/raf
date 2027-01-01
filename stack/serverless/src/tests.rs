@@ -1,3 +1,6 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use crate::{invoke, serve, serve_json, BadEvent, Error, HandlerError};
 use http::response::Response;
 use http::router::Router;
@@ -102,6 +105,34 @@ fn a_binary_body_goes_both_ways_in_base64_with_its_real_length() {
     assert_eq!(field(&answer, "isBase64Encoded"), &Value::Bool(false));
     let broken = r#","body":"AP8","isBase64Encoded":true"#;
     assert_eq!(invoke(&event("POST", "/echo", broken), &router), Err(BadEvent::BadBody));
+}
+
+/// Lambda takes 6 MiB for the whole answer, so what base64, escapes and headers add counts too.
+#[test]
+fn an_answer_is_measured_as_the_json_that_lambda_gets() {
+    const LIMIT: usize = 6 * 1024 * 1024;
+    let answer = |byte: u8, length: usize, note: usize| {
+        let large = handler(move |_| {
+            let mut response = Response::new(200).header("X-Note", &"n".repeat(note)).unwrap();
+            response.body = vec![byte; length];
+            response
+        });
+        invoke(&event("GET", "/large", ""), &Router::new().route("GET", "/large", large)).map(|json| json.len())
+    };
+    // The JSON around a body: `isBase64Encoded` is one byte shorter as `true` than as `false`.
+    let text = answer(b'a', 0, 0).unwrap();
+    let binary = text - 1;
+    let fits = LIMIT - text;
+    assert_eq!(answer(b'a', fits, 0), Ok(LIMIT));
+    assert_eq!(answer(b'a', fits + 1, 0), Err(BadEvent::NoAnswer));
+    assert_eq!(answer(b'a', fits, 1), Err(BadEvent::NoAnswer), "a header counts");
+    // JSON writes a quote as two bytes.
+    assert_eq!(answer(b'"', fits / 2, 0), Ok(text + fits / 2 * 2));
+    assert_eq!(answer(b'"', fits / 2 + 1, 0), Err(BadEvent::NoAnswer));
+    // Base64 writes three bytes as four.
+    let bytes = (LIMIT - binary) / 4 * 3;
+    assert_eq!(answer(0xff, bytes, 0), Ok(binary + bytes / 3 * 4));
+    assert_eq!(answer(0xff, bytes + 1, 0), Err(BadEvent::NoAnswer));
 }
 
 #[test]

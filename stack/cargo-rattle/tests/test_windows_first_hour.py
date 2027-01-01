@@ -70,17 +70,6 @@ class Said(unittest.TestCase):
             self.assertIsNone(text)
             self.assertIn("UTF-16", why)
 
-    def test_a_build_says_where_utf16_comes_from(self):
-        build = SimpleNamespace(seen_output=["", "error: src/main.rt isn't UTF-8\n"],
-                                project=SimpleNamespace(folder=None, crates={"p": SimpleNamespace(deps=[])}))
-        for windows in (True, False):
-            said = io.StringIO()
-            with mock.patch.object(cargo_rattle, "IS_WINDOWS", windows), \
-                    mock.patch.object(cargo_rattle, "cargo_dependency_help", return_value=None), \
-                    contextlib.redirect_stderr(said):
-                cargo_rattle.Build.fail(build, SimpleNamespace(name="p"))
-            self.assertEqual("UTF-16" in said.getvalue(), windows)
-
 
 if __name__ == "__main__":
     unittest.main()

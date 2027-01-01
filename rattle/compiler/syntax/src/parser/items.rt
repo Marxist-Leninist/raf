@@ -298,6 +298,8 @@ fn attribute_name(parser: &mut Parser<'_>)
         parser.token(Identifier);
         parser.skip();
         parser.expect(Identifier);
+    } else if parser.at(Identifier) && parser.second_is(ColonColon) {
+        parser.keep_bytes(parser.tokens.attr_path_len());
     } else {
         parser.token(Identifier);
     }

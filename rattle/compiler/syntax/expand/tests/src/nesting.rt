@@ -249,3 +249,12 @@ fn a_rt_file_passes_a_clause_word_that_starts_no_clause() {
         Err(Error::WritesContract)
     );
 }
+
+// A macro's output skips the parser that names a malformed attribute in a source file.
+#[test]
+fn nothing_may_follow_a_skip_that_is_kept() {
+    let rules = "{ () => { #[serde::skip, total] fn f() {} } }";
+    for is_rs in [false, true] {
+        assert_eq!(expand_in(is_rs, rules, ""), Err(Error::MalformedAttribute));
+    }
+}

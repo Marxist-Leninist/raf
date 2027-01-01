@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Functions that lock, change a value and let the guard go say `#[never_panics]`, and the proof of the build accepts it.

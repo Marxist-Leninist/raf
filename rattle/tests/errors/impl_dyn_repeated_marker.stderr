@@ -1,0 +1,19 @@
+error: not supported yet: an `impl dyn` that names a marker which its trait already requires, as in `impl dyn A + Send` where `A: Send` (leave the marker out)
+  --> impl_dyn_repeated_marker.rs:13:6
+   |
+13 | impl dyn Named + Send {
+   |      ^^^^^^^^^^^^^^^^
+
+error: not supported yet: an `impl dyn` that names a marker which its trait already requires, as in `impl dyn A + Send` where `A: Send` (leave the marker out)
+  --> impl_dyn_repeated_marker.rs:26:6
+   |
+26 | impl dyn Far + Sync {}
+   |      ^^^^^^^^^^^^^^
+
+error: not supported yet: an `impl dyn` that names a marker which its trait already requires, as in `impl dyn A + Send` where `A: Send` (leave the marker out)
+  --> impl_dyn_repeated_marker.rs:28:6
+   |
+28 | impl dyn Far + Unpin {}
+   |      ^^^^^^^^^^^^^^^
+
+found 3 errors

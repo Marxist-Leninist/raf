@@ -191,7 +191,10 @@ def install(url, sha256, out, get=fetch):
 # ---------------------------------------------------------------- the fuzz shard
 
 # Only these labels from run.py may reach the public result, never the text of a diagnostic.
-LINE = re.compile(r"^  (default|--baseline|-O3(?: --whole-program)?|interp|rustc) +(same|differs|crashed|refused|slow|generator) +(\d+) *$", re.M)
+LEVEL = r"(default|--baseline|-O3(?: --whole-program)?|interp|rustc)"
+KIND = r"(same|differs|crashed|refused|slow|generator)"
+LINE = re.compile(rf"^  {LEVEL} +{KIND} +(\d+) *$", re.M)
+COUNT = re.compile(rf"{LEVEL} {KIND}")
 
 
 def parse_run(stdout):
@@ -338,9 +341,52 @@ def interpreted(counts):
     return counts.get("interp same", 0) + counts.get("interp differs", 0)
 
 
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate field in shard result")
+    return fields
+
+
+def read_result(path):
+    """Validate one shard before another shard can mask a bad count."""
+    row = json.loads(path.read_text("utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(row, dict) or any(type(row.get(k)) is not int for k in ("shard", "first_seed", "seeds", "seconds")):
+        raise ValueError("invalid shard fields")
+    date = datetime.date.fromisoformat(row["date"])
+    if date < EPOCH or row["seconds"] < 0 or not isinstance(row["stopped"], str) or "os" not in row:
+        raise ValueError("invalid shard metadata")
+    # A checkpoint written between chunks has no final status. Keep it red.
+    if "status" in row and (type(row["status"]) is not int or row["status"] not in (0, 1, 2)):
+        raise ValueError("invalid shard status")
+    if not isinstance(row["counts"], dict):
+        raise ValueError("invalid shard counts")
+    levels = collections.Counter()
+    for key, n in row["counts"].items():
+        match = COUNT.fullmatch(key)
+        if not match or type(n) is not int or n < 0:
+            raise ValueError("invalid count")
+        level, kind = match[1], match[2]
+        if (level == "rustc" and kind not in ("generator", "slow")) or (level != "rustc" and kind == "generator"):
+            raise ValueError("invalid outcome")
+        levels[level] += n
+    # Every seed either stopped at rustc or got exactly one default build.
+    # No other level could have run on more seeds than the default build.
+    if levels["default"] + levels["rustc"] != row["seeds"] or any(
+            n > levels["default"] for level, n in levels.items() if level != "rustc"):
+        raise ValueError("inconsistent shard totals")
+    samples = row.get("generator_seeds", [])
+    if not isinstance(samples, list) or any(not isinstance(seed, str) or not seed.isdecimal() for seed in samples):
+        raise ValueError("invalid generator seeds")
+    return row
+
+
 def fuzz_sum(folder, release="", results="", expected=SHARDS):
     """(markdown, red) for the run: from every result.json below `folder`, and the job results that GitHub names."""
-    rows = [json.loads(p.read_text("utf-8")) for p in sorted(Path(folder).rglob("result.json"))]
+    try:
+        rows = [read_result(p) for p in sorted(Path(folder).rglob("result.json"))]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "## Nightly fuzz\n\nMissing, malformed or inconsistent shard data. No totals reported.\n", True
     # Don't add a retry twice or silently combine ranges from two nights.
     # An invalid batch has no meaningful total. Never quote the artifact text.
     seen = set()

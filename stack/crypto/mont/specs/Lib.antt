@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Numbers of 256 bits in four limbs of 64 bits, least significant first, as `[u64; 4]` reads in a clause (a list).

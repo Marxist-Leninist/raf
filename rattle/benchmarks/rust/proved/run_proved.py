@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Does a proof make a Rattle program faster? Builds the eight programs as plain Rattle (proved), as the Rust-dialect file
 that bench.py measures, and as Rust (with checks, without overflow checks, and written by an expert), and times them.

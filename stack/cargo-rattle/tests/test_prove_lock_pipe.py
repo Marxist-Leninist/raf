@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """`target/prove.lock` can be a pipe that came with a cloned project. Opening it waits for a reader, for ever: `prove`

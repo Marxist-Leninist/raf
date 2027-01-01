@@ -1,0 +1,87 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.closes.crate.given use copy_all-given, count_small-given, count_up-given,
+    gcd-given, halve_down-given, match_length-given, pairs_of-given, parse_small-given, same_bytes-given, search-given,
+    sum_bounded-given, turned_loop-given, walk-given
+from RattleGenerated.Prelude use length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+
+abbrev pub count_up {𝓁} : count_up-given {𝓁, _}
+count_up = record {
+  loop-i = λ now. now.i ≤ now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub count_small {𝓁} : count_small-given {𝓁, _}
+count_small = record {
+  loop-i = λ now. (now.found ≤ now.i) × (now.i ≤ length now.items.now);
+  loop-i-measure = λ now. length now.items - now.i;
+}
+
+abbrev pub halve_down {𝓁} : halve_down-given {𝓁, _}
+halve_down = record {
+  loop-n = λ now. now.steps ≤ 100;
+  loop-n-measure = λ now. now.n;
+}
+
+abbrev pub gcd {𝓁} : gcd-given {𝓁, _}
+gcd = record {
+  loop-y = λ now. 0 ≤ now.x;
+  loop-y-measure = λ now. now.y;
+}
+
+abbrev pub walk {𝓁} : walk-given {𝓁, _}
+walk = record {
+  loop-steps = λ now. now.steps ≤ length now.nodes.now;
+  loop-steps-measure = λ now. length now.nodes - now.steps;
+}
+
+abbrev pub same_bytes {𝓁} : same_bytes-given {𝓁, _}
+same_bytes = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (length now.a.now ≡ length now.b.now);
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub turned_loop {𝓁} : turned_loop-given {𝓁, _}
+turned_loop = record {
+  loop-j = λ now. now.j ≤ 16;
+  loop-j-measure = λ now. 16 - now.j;
+}
+
+abbrev pub sum_bounded {𝓁} : sum_bounded-given {𝓁, _}
+sum_bounded = record {
+  loop-i = λ now. (now.i ≤ length now.items.now) × (now.total ≤ 255 * now.i);
+  loop-i-measure = λ now. length now.items - now.i;
+}
+
+abbrev pub copy_all {𝓁} : copy_all-given {𝓁, _}
+copy_all = record {
+  loop-i = λ now. (now.i ≤ length now.items.now) × (length now.out ≡ now.i);
+  loop-i-measure = λ now. length now.items - now.i;
+}
+
+abbrev pub pairs_of {𝓁} : pairs_of-given {𝓁, _}
+pairs_of = record {
+  loop-i = λ now. (now.i ≤ length now.items.now) × (length now.out ≡ 2 * now.i);
+  loop-i-measure = λ now. length now.items - now.i;
+}
+
+abbrev pub parse_small {𝓁} : parse_small-given {𝓁, _}
+parse_small = record {
+  loop-i = λ now. 0 ≤ now.acc;
+}
+
+abbrev pub match_length {𝓁} : match_length-given {𝓁, _}
+match_length = record {
+  loop-i = λ now. now.start + now.i + 5 ≤ length now.input.now;
+  loop-i-measure = λ now. length now.input - now.i;
+}
+
+abbrev pub search {𝓁} : search-given {𝓁, _}
+search = record {
+  loop-at = λ now. now.steps ≤ length now.nodes.now;
+  loop-at-measure = λ now. length now.nodes - now.steps;
+}

@@ -39,10 +39,14 @@ pub struct CrateItems<'a> {
     types: HashMap<(ItemId, &'a str), usize>,
     /// The names of all of the crate's own, wherever they are.
     pub names: HashSet<&'a str>,
+    /// The crate's own modules and named items.
+    own: HashSet<ItemId>,
     /// Those of the traits and the named impls, which work without being named.
     pub works_unnamed: HashSet<&'a str>,
     /// Whether it has a `Result` that is no alias.
     has_own_result: bool,
+    /// Whether a macro's call among its items may make more of them.
+    pub has_unseen: bool,
     /// Each `macro_rules!`, with its page's index.
     pub rules: Vec<(usize, Item<'a>)>,
     macros: HashMap<&'a str, Vec<Known<'a>>>,
@@ -123,8 +127,10 @@ impl<'a> CrateItems<'a> {
             methods: HashMap::new(),
             types: HashMap::new(),
             names: HashSet::new(),
+            own: HashSet::new(),
             works_unnamed: HashSet::new(),
             has_own_result: false,
+            has_unseen: may_write_items(pages),
             rules: Vec::new(),
             macros: HashMap::new(),
             deprecations: Vec::new(),
@@ -135,12 +141,14 @@ impl<'a> CrateItems<'a> {
         };
         for (position, page) in pages.iter().enumerate() {
             all.add_page(page);
-            for &Entry { item, .. } in &page.items {
+            all.own.insert(page.module.id());
+            for &Entry { item, module, .. } in &page.items {
                 let Some(name) = name_of(item) else {
                     continue;
                 };
                 let name = name.bare();
                 all.names.insert(name);
+                all.own.insert(module.child(name));
                 if matches!(item.kind(), ItemKind::Trait(_) | ItemKind::Impl(_)) {
                     all.works_unnamed.insert(name);
                 }
@@ -467,6 +475,31 @@ impl<'a> CrateItems<'a> {
         }
     }
 
+    /// Whether a name may mean something in `module`, for all that is known here. It may unless the module, and each
+    /// that `*` imports lead to from it, is the crate's own and lacks it.
+    #[never_panics]
+    pub fn may_have(&self, module: ItemId, name: &'a str) -> bool {
+        // Modules may import each other.
+        let (mut pending, mut seen) = (vec![module], HashSet::new());
+        while let Some(here) = pending.pop() {
+            if !seen.insert(here) {
+                continue;
+            }
+            let inner = here.child(name);
+            // In another crate a macro may have written the name.
+            if !self.own.contains(&here) || self.has(inner, Want::Any) || self.imports.contains_key(&inner) {
+                return true;
+            }
+            for path in self.globs.get(&here).into_iter().flatten() {
+                match self.find(here, path, Want::Holder) {
+                    Found::Here(holder) => pending.push(holder),
+                    _ => return true,
+                }
+            }
+        }
+        false
+    }
+
     /// The functions that a call of a path in `module` may mean. The path may end in a type's function.
     #[never_panics]
     pub fn functions_at(&self, module: ItemId, path: &[&'a str]) -> &[Known<'a>] {
@@ -650,6 +683,46 @@ pub fn name_of(item: Item<'_>) -> Option<Ident<'_>> {
         | ItemKind::MacroRules { name, .. } => Some(name),
         _ => None,
     }
+}
+
+/// Whether a macro's call among a crate's items may make more of them. `std`'s `thread_local!` makes only what it is
+/// given, but the name may be another macro's.
+#[never_panics]
+fn may_write_items(pages: &[Page<'_>]) -> bool {
+    let (mut has_locals, mut is_hidden) = (false, false);
+    for page in pages {
+        for &Entry { item, .. } in &page.items {
+            match item.kind() {
+                ItemKind::Macro { path, .. } => {
+                    let names = names_in_path(path).unwrap_or_default();
+                    if names != ["thread_local"] && names != ["std", "thread_local"] {
+                        return true;
+                    }
+                    has_locals = true;
+                }
+                ItemKind::Use(import) => {
+                    for (path, name, _, _) in names_in(import) {
+                        is_hidden |= is_for_locals(name) && path.first() != Some(&"std");
+                    }
+                }
+                // With `#[macro_use]` it may bring in any.
+                ItemKind::ExternCrate { .. } => {
+                    let attributes = item.attributes();
+                    for index in 0..attributes.len() {
+                        is_hidden |= attributes.get(index).is_some_and(|it| it.name().as_str() == "macro_use");
+                    }
+                }
+                _ => is_hidden |= name_of(item).is_some_and(|it| is_for_locals(it.bare())),
+            }
+        }
+    }
+    has_locals && is_hidden
+}
+
+/// Whether the name is in the path of `std`'s `thread_local!`.
+#[never_panics]
+fn is_for_locals(name: &str) -> bool {
+    matches!(name, "std" | "thread_local")
 }
 
 /// The last name of a type's path.

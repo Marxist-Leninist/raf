@@ -31,6 +31,15 @@ fn binary_search(v: &[u32], target: u32) -> Option<usize>
 
 Its loop needs an invariant and a measure in `proofs/Invariants.antt`, which [your first proof](FIRST-PROOF.md#5-a-loop-and-its-invariant) shows for another loop.
 
+## Errors and goals as you work
+
+In a package with a `Rattle.json`, two tools check again each time that you save. Neither needs Bazel.
+
+- **VS Code**: the extension [Rattle and AnTT](https://marketplace.visualstudio.com/items?itemName=RattleFoundation.rattle) marks errors at their lines when you save a `.rt` file. Its command **Rattle: Prove the package** marks the open goals too.
+- **Any editor**: `cargo-rattle watch` in a terminal shows the first errors after each save. With `--prove` it also proves the package, and says how many goals are open.
+
+[Your first proof](FIRST-PROOF.md#errors-and-goals-in-your-editor) shows both.
+
 ## Setting up a crate
 
 `cargo-rattle new NAME` writes a package with a `Rattle.json`, a `src/` and a `proofs/`. This section describes the other way, a crate in a Bazel module, which the rest of this guide and the test programs use. A crate keeps its code, specifications and proofs in separate folders. To learn what a crate promises, you only need to read its contracts, its `specs/`, the definitions that they import, and its Bazel file, since AnTT checks the proofs for you.

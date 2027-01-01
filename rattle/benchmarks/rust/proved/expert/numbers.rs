@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same work as ../../programs/numbers.rs, with the numbers parsed from the bytes and no allocation per line.
 use std::fmt::Write;

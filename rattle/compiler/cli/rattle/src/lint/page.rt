@@ -12,7 +12,7 @@ use super::span_of;
 use base::{ItemId, Span};
 use driver::Module;
 use std::collections::HashMap;
-use syntax::{Item, ItemKind, Walk, Words};
+use syntax::{Item, ItemKind, List, Walk, Words};
 
 #[derive(Drop)]
 pub struct Page<'a> {
@@ -45,8 +45,11 @@ pub enum Place {
     Module,
     /// An `impl` of no trait.
     Impl,
-    /// A trait, an `impl` of one, or an `extern` block. Something else decides which names it has.
-    Fixed,
+    Trait,
+    /// An `impl` of a trait, which decides on the names.
+    TraitImpl,
+    /// An `extern` block.
+    Extern,
 }
 
 /// What a `#[deprecated]` is about, and what it says.
@@ -80,35 +83,8 @@ impl<'a> Page<'a> {
             outside: inherited.remove(&module.id()).unwrap_or_default(),
         };
 
-        let (mut walk, mut files) = (Walk::new(
-            module.file().file().items(),
-            (module.id(), Place::Module, None),
-        ), Vec::new());
-        while let Some(item) = walk.next() {
-            let &(id, place, owner) = walk.context();
-            page.items.push(Entry {
-                item,
-                place,
-                module: id,
-                owner,
-            });
-            match item.kind() {
-                ItemKind::Module { name, items } => {
-                    let inner = id.child(name.as_str());
-                    match items {
-                        Some(items) => walk.enter(items, (inner, Place::Module, None)),
-                        None => files.push((inner, start_of(name.span()))),
-                    }
-                }
-                ItemKind::Impl(it) => {
-                    let place = if it.trait_path().is_none() { Place::Impl } else { Place::Fixed };
-                    walk.enter(it.members(), (id, place, type_name(it.self_type())));
-                }
-                ItemKind::Trait(it) => walk.enter(it.members(), (id, Place::Fixed, None)),
-                ItemKind::Extern { items, .. } => walk.enter(items, (id, Place::Fixed, None)),
-                _ => {}
-            }
-        }
+        let mut files = Vec::new();
+        page.items = entries_in(module.file().file().items(), module.id(), &mut files);
 
         page.add_regions(text);
         for (id, declared_at) in files {
@@ -245,6 +221,43 @@ impl<'a> Page<'a> {
     pub fn has_at(&self, word: &str, position: usize) -> bool {
         self.words.get(word).is_some_and(|all| all.binary_search(&position).is_ok())
     }
+}
+
+/// Each item of a module's list, and of the lists in those, in the text's order. `files` gets each module that is in a
+/// file of its own, with the place of its name.
+#[never_panics]
+pub fn entries_in<'a>(
+    items: List<'a, Item<'a>>,
+    module: ItemId,
+    files: &mut Vec<(ItemId, usize)>,
+) -> Vec<Entry<'a>> {
+    let (mut entries, mut walk) = (Vec::new(), Walk::new(items, (module, Place::Module, None)));
+    while let Some(item) = walk.next() {
+        let &(id, place, owner) = walk.context();
+        entries.push(Entry {
+            item,
+            place,
+            module: id,
+            owner,
+        });
+        match item.kind() {
+            ItemKind::Module { name, items } => {
+                let inner = id.child(name.as_str());
+                match items {
+                    Some(items) => walk.enter(items, (inner, Place::Module, None)),
+                    None => files.push((inner, start_of(name.span()))),
+                }
+            }
+            ItemKind::Impl(it) => {
+                let place = if it.trait_path().is_none() { Place::Impl } else { Place::TraitImpl };
+                walk.enter(it.members(), (id, place, type_name(it.self_type())));
+            }
+            ItemKind::Trait(it) => walk.enter(it.members(), (id, Place::Trait, None)),
+            ItemKind::Extern { items, .. } => walk.enter(items, (id, Place::Extern, None)),
+            _ => {}
+        }
+    }
+    entries
 }
 
 #[never_panics]

@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // The program calls out, to the DLL and to Windows, from functions with frames of every shape, and the import table is hooked, so

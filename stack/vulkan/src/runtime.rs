@@ -1,3 +1,4 @@
+// Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dynamic Vulkan 1.0 compute runtime (`vulkan-1.dll` / `libvulkan.so.1`).
@@ -23,6 +24,7 @@ const VK_ERROR_INCOMPATIBLE_DRIVER: i32 = -9;
 const VK_API_VERSION_1_0: u32 = 1 << 22;
 const VK_API_VERSION_1_2: u32 = (1 << 22) | (2 << 12);
 const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: u32 = 51;
+const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: u32 = 1_000_059_000;
 /// The places of `shaderFloat64` and `shaderInt64` in `VkPhysicalDeviceFeatures`, of 55 flags, and of
 /// `bufferDeviceAddress` among the 47 of `VkPhysicalDeviceVulkan12Features`.
 const FEATURE_FLOAT64: usize = 39;
@@ -146,6 +148,10 @@ impl RawPhysDevProps {
         Self { data: [0u8; 4096] }
     }
 
+    fn api_version(&self) -> u32 {
+        u32::from_ne_bytes([self.data[0], self.data[1], self.data[2], self.data[3]])
+    }
+
     fn device_type(&self) -> u32 {
         u32::from_ne_bytes([self.data[16], self.data[17], self.data[18], self.data[19]])
     }
@@ -221,6 +227,33 @@ struct Vulkan12Features {
     s_type: u32,
     p_next: *const c_void,
     flags: [u32; 47],
+}
+
+/// Vulkan's `VkPhysicalDeviceFeatures2`, with its switches as a list.
+#[repr(C)]
+struct VkPhysicalDeviceFeatures2 {
+    s_type: u32,
+    p_next: *mut c_void,
+    features: [u32; 55],
+}
+
+/// What `open_for_kernels` asks for and a device of this version with these features lacks.
+pub(crate) fn missing_kernel_requirements(
+    api_version: u32,
+    features: &[u32; 55],
+    features_1_2: &[u32; 47],
+) -> Vec<&'static str> {
+    if api_version < VK_API_VERSION_1_2 {
+        return vec!["Vulkan 1.2"];
+    }
+    [
+        (features[FEATURE_FLOAT64], "shaderFloat64"),
+        (features[FEATURE_INT64], "shaderInt64"),
+        (features_1_2[FEATURE_BUFFER_DEVICE_ADDRESS], "bufferDeviceAddress"),
+    ]
+    .into_iter()
+    .filter_map(|(flag, name)| (flag == 0).then_some(name))
+    .collect()
 }
 
 #[repr(C)]
@@ -545,6 +578,8 @@ type FnEnumeratePhysicalDevices =
     unsafe extern "system" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> i32;
 type FnGetPhysicalDeviceProperties =
     unsafe extern "system" fn(VkPhysicalDevice, *mut RawPhysDevProps);
+type FnGetPhysicalDeviceFeatures2 =
+    unsafe extern "system" fn(VkPhysicalDevice, *mut VkPhysicalDeviceFeatures2);
 type FnGetPhysicalDeviceMemoryProperties =
     unsafe extern "system" fn(VkPhysicalDevice, *mut VkPhysicalDeviceMemoryProperties);
 type FnGetPhysicalDeviceQueueFamilyProperties =
@@ -882,6 +917,12 @@ impl VulkanDevice {
             let p = load_inst_fn(get_inst, instance, c"vkGetPhysicalDeviceProperties")?;
             unsafe { transmute::<*mut c_void, FnGetPhysicalDeviceProperties>(p) }
         };
+        let get_features2: Option<FnGetPhysicalDeviceFeatures2> = if kernels {
+            let p = load_inst_fn(get_inst, instance, c"vkGetPhysicalDeviceFeatures2")?;
+            Some(unsafe { transmute::<*mut c_void, FnGetPhysicalDeviceFeatures2>(p) })
+        } else {
+            None
+        };
         let get_mem_props: FnGetPhysicalDeviceMemoryProperties = {
             let p = load_inst_fn(get_inst, instance, c"vkGetPhysicalDeviceMemoryProperties")?;
             unsafe { transmute::<*mut c_void, FnGetPhysicalDeviceMemoryProperties>(p) }
@@ -916,6 +957,7 @@ impl VulkanDevice {
         })?;
 
         let mut chosen: Option<(VkPhysicalDevice, u32, String, bool, u32, u32)> = None;
+        let mut lacking: Vec<String> = Vec::new();
         for &pd in &devs[..dev_count as usize] {
             let mut qcount: u32 = 0;
             unsafe { get_qprops(pd, &mut qcount, ptr::null_mut()) };
@@ -942,8 +984,30 @@ impl VulkanDevice {
 
             let mut props = RawPhysDevProps::zeroed();
             unsafe { get_props(pd, &mut props) };
-            let is_discrete = props.device_type() == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
             let dev_name = props.device_name();
+            if let Some(get_features2) = get_features2 {
+                let mut queried_1_2 = Vulkan12Features {
+                    s_type: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+                    p_next: ptr::null(),
+                    flags: [0; 47],
+                };
+                let mut queried = VkPhysicalDeviceFeatures2 {
+                    s_type: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                    p_next: (&raw mut queried_1_2).cast(),
+                    features: [0; 55],
+                };
+                // A device before 1.2 does not know these structures, so it is not asked.
+                if props.api_version() >= VK_API_VERSION_1_2 {
+                    // SAFETY: `pd` belongs to this instance, and both structures have Vulkan's layout.
+                    unsafe { get_features2(pd, &mut queried) };
+                }
+                let missing = missing_kernel_requirements(props.api_version(), &queried.features, &queried_1_2.flags);
+                if !missing.is_empty() {
+                    lacking.push(format!("{dev_name} lacks {}", missing.join(", ")));
+                    continue;
+                }
+            }
+            let is_discrete = props.device_type() == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
             let max_storage_buffer_range = props.max_storage_buffer_range();
             let max_compute_work_group_count_x = props.max_compute_work_group_count_x();
             if chosen.is_none() || (is_discrete && !chosen.as_ref().unwrap().3) {
@@ -967,9 +1031,11 @@ impl VulkanDevice {
             max_compute_work_group_count_x,
         )) = chosen
         else {
-            return Err(Error::Unavailable(
-                "no Vulkan device with a compute queue family".to_string(),
-            ));
+            return Err(Error::Unavailable(if lacking.is_empty() {
+                "no Vulkan device with a compute queue family".to_string()
+            } else {
+                format!("no Vulkan device for kernels: {}", lacking.join("; "))
+            }));
         };
 
         let mut mem_props = VkPhysicalDeviceMemoryProperties {

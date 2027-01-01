@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! The constants of `matched_constants` that hold raw pointers, or other crates' hidden types, or a `const fn`'s value:

@@ -501,7 +501,7 @@ class Real(unittest.TestCase):
     def prove(self, folder, *extra, status=0):
         env = dict(os.environ, CARGO_RATTLE_HOME=str(self.root / "home"), CARGO_RATTLE_PROVE_CACHE="0")
         done = subprocess.run([sys.executable, str(SCRIPT), "rattle", "prove", *extra], cwd=str(folder), env=env,
-                              capture_output=True, text=True, timeout=1500)
+                              capture_output=True, text=True, encoding="utf-8", timeout=1500)
         self.assertEqual(done.returncode, status, done.stderr[-3000:])
         return done.stderr
 

@@ -1,0 +1,13 @@
+-- expect: reject [BoundaryMismatch] claim
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+-- The tube is compared with the cap at the dimension that the composition starts from, here 1. It
+-- is known at 0 alone, so a kernel that compares there passes this. Found by saadfikri.
+-- twin: accept/cubical/ACompositionThatStartsAtTheFarEndTwin.core.antt; broken: the known end
+
+data Bool : Type 0 where
+  tt : Bool
+  ff : Bool
+
+claim : (i : 𝕀) → (p : (j : 𝕀) → Sub Bool [j = 0 ↦ tt]) → Bool
+claim = λ (i : 𝕀) p. hcom 1 0 Bool [i = 0 ↦ j. out_s (p j)] tt

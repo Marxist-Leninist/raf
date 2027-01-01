@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 # Copies the hooks of this folder into .git/hooks. Run it on main, and again when a hook says that it is old.
 #

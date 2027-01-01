@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // `nth` on a `dyn` steps through `next`, so a type's own `nth` is skipped; rustc calls the own one and prints

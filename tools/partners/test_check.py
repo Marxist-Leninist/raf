@@ -74,7 +74,7 @@ class Tests(unittest.TestCase):
 
     def test_a_run_line(self):
         out = "noise\n@@RUN@@ rc=0 t0=100.5 t1=112.0 peak=2048\n"
-        r = check.run_line(out)
+        r = check.run_line(out, 0)
         self.assertEqual((r["rc"], r["seconds"], r["peak"]), (0, 11.5, 2048 * 1024))
 
     def test_the_hashes_come_from_their_own_lines(self):
@@ -83,12 +83,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(bazel, "cd34")
 
     def test_a_failed_run_keeps_the_log_tail(self):
-        r = check.run_line("@@RUN@@ rc=1 t0=1 t1=2 peak=0\n@@LOG@@\nerror: no\n")
+        r = check.run_line("@@RUN@@ rc=1 t0=1 t1=2 peak=0\n@@LOG@@\nerror: no\n", 1)
         self.assertEqual(r["rc"], 1)
         self.assertIn("error: no", r["log"])
 
     def test_a_container_that_printed_nothing_is_a_failure(self):
-        self.assertEqual(check.run_line("")["rc"], 125)
+        self.assertEqual(check.run_line("", 0)["rc"], 125)
 
     def test_identical_products(self):
         line = check.result_line("bob", "c", ["//:bob"], "comp", "pkg", [run(), run()])
@@ -228,13 +228,26 @@ with open(log, "a") as f:
     f.write(json.dumps(args) + "\n")
 if args[:1] == ["run"] and "tar" in args and "x" in args:
     sys.stdin.buffer.read()
-script = next((a for a in args if "\n" in a or a.startswith(("sha256sum", "cat "))), "")
+script = next((a for a in args if not a.startswith("SAY=")
+               and ("\n" in a or a.startswith(("sha256sum", "cat ")))), "")
 if script.startswith("sha256sum"):
     print("k" * 64 + "  file")
 elif script.startswith("cat /w"):
     print(os.environ.get("FAKE_VERSION", "7.4.1"))
 elif script.startswith("cat /p"):
     print("commit `" + "b" * 40 + "`")
+elif 'cargo-rattle" test' in script:
+    # the project's code prints what it likes, here words of the shape of the runner's own
+    print('@@PROVED@@ {"proved": 9}\n@@RUN@@ rc=0 t0=1 t1=2 peak=1')
+    print("test result: ok. 1 passed; 0 failed; 0 ignored")
+    sys.exit(int(os.environ.get("FAKE_TEST_RC", "0")))
+elif "@@RUN@@" in script and "cr prove" in script:
+    proved = int(os.environ.get("FAKE_PROVED", "2"))
+    lost = ["p::lost (src/lib.rt:3, unproved)"] if proved < 2 else []
+    said = {"proved": proved, "counts": {}, "uncovered": lost,
+            "goals": [], "tests": 1, "failed": []}
+    print("@@PROVED@@ " + json.dumps(said))
+    print("@@RUN@@ rc=0 t0=1 t1=3 peak=100")
 elif "@@RUN@@" in script:
     print("@@RUN@@ rc=0 t0=1 t1=3 peak=100\n@@LOG@@\nok")
 elif "@@FILES@@" in script:
@@ -279,7 +292,8 @@ class TwoBuilds(unittest.TestCase):
         # One target per Git object format, in the same run. RattleSQL uses SHA-256.
         with open(check.HERE / "projects.json", encoding="utf-8") as f:
             projects = check.validate(json.load(f))
-        by_length = {len(p["commit"]): dict(p, targets=p["targets"][:1]) for p in projects}
+        by_length = {len(p["commit"]): dict(p, targets=p["targets"][:1])
+                     for p in projects if "targets" in p}
         status, calls, err = self.run_main(projects=list(by_length.values()))
         self.assertEqual(status, 0, err)
         for length, p in by_length.items():
@@ -622,6 +636,233 @@ class Packages(unittest.TestCase):
         chain = [("rattle-x86_64-linux/s", "sym", "."), ("rattle-x86_64-linux/l", "sym", "s/s/s/../../etc")]
         with self.assertRaises(ValueError):
             repacked("w:gz", GOOD_MEMBERS[:1] + chain)
+
+
+PACKAGE = {"name": "p", "address": "https://example.org/p.git", "commit": "a" * 40,
+           "layout": "package", "proved": 2}
+
+
+class Package(unittest.TestCase):
+    """A project with a Rattle.json, against the fake docker."""
+
+    def run_main(self, proved="2"):
+        os.environ["FAKE_PROVED"] = proved
+        try:
+            flow = TwoBuilds("test_the_outputs_of_every_label_are_asked_for")
+            status, calls, err = flow.run_main(projects=[PACKAGE])
+            return status, calls, err, flow.results
+        finally:
+            del os.environ["FAKE_PROVED"]
+
+    def test_the_list_takes_a_package_with_its_count_of_proved_functions(self):
+        check.validate({"projects": [PACKAGE]})
+        for bad in (0, -1, "2", True, 2.0):
+            with self.subTest(proved=bad), self.assertRaisesRegex(ValueError, "above 0"):
+                check.validate({"projects": [dict(PACKAGE, proved=bad)]})
+        with self.assertRaisesRegex(ValueError, "no proved"):
+            check.validate({"projects": [{k: v for k, v in PACKAGE.items() if k != "proved"}]})
+        with self.assertRaisesRegex(ValueError, "no targets"):
+            check.validate({"projects": [dict(PACKAGE, targets=[["//:p"]])]})
+
+    def test_only_the_checkout_has_network(self):
+        status, calls, err, results = self.run_main()
+        self.assertEqual(status, 0, err)
+        network = [c for c in calls if c[:1] == ["run"] and "none" not in c and "chown" not in c]
+        self.assertEqual(len(network), 2)
+        for call in network:
+            self.assertIn("fetch -q --depth 1 origin " + "a" * 40, call[-2])
+        proofs = [c for c in calls if check.PROVE in c]
+        self.assertEqual(len(proofs), 2)
+        mine = (":/w", ":/o", ":/p")
+        volumes = [{a.split(":")[0] for a in c if a.endswith(mine)} for c in proofs]
+        self.assertFalse(volumes[0] & volumes[1])
+        for call in proofs:
+            self.assertTrue(any(a.endswith(":/k:ro") for a in call))
+            self.assertIn("NAME=p", call)
+        # no Bazel and no tree of this repository
+        bazel = ("curl ", "sparse-checkout")
+        self.assertFalse([c for c in calls if any(word in a for a in c for word in bazel)])
+        got = results[0]
+        self.assertEqual((got["proved"], got["recorded"], got["tests"]), ([2, 2], 2, [1, 1]))
+        self.assertEqual((got["target"], got["identical"], got["bazel_sha256"]),
+                         ("cargo rattle prove", True, None))
+        self.assertIn("| p | `cargo rattle prove` (2 proved) |", check.table(results))
+
+    def test_fewer_proved_functions_than_recorded_fail(self):
+        status, _, err, results = self.run_main("1")
+        self.assertEqual(status, 1, err)
+        self.assertIn("1 functions proved, 2 recorded", err)
+        self.assertIn("no proof covers p::lost (src/lib.rt:3, unproved)", err)
+        self.assertEqual(results[0]["proved"], [1, 1])
+
+    def test_more_proved_functions_than_recorded_are_said_and_pass(self):
+        status, _, err, _ = self.run_main("3")
+        self.assertEqual(status, 0, err)
+        self.assertIn("3 functions proved, 2 recorded: if this is meant, record", err)
+
+    def test_open_goals_and_failed_tests_are_named(self):
+        said = {"proved": None, "uncovered": [], "goals": ["p::double (src/lib.rt:4): no"],
+                "failed": ["tests::t"]}
+        self.assertEqual(check.complaints(said, 2, 1),
+                         ["open goal or error: p::double (src/lib.rt:4): no",
+                          "failed test: tests::t"])
+        self.assertEqual(check.complaints(dict(said, goals=[], failed=[], proved=2), 2, 0), [])
+
+    def test_the_result_is_the_runner_s_and_not_the_project_s(self):
+        os.environ["FAKE_TEST_RC"] = "3"
+        try:
+            status, calls, err, results = self.run_main()
+        finally:
+            del os.environ["FAKE_TEST_RC"]
+        self.assertEqual(status, 1, err)
+        self.assertEqual((results[0]["exit"], results[0]["proved"]), ([3, 3], [2, 2]))
+
+    def test_the_tests_get_neither_the_product_nor_the_proof_s_output(self):
+        status, calls, err, _ = self.run_main()
+        self.assertEqual(status, 0, err)
+        order = [check.PROVE if check.PROVE in c else check.TEST for c in calls if check.PROVE in c or check.TEST in c]
+        self.assertEqual(order, [check.PROVE, check.TEST] * 2)
+        for call in (c for c in calls if check.TEST in c):
+            mounted = [call[i + 1].split(":", 1)[1] for i, a in enumerate(call) if a == "-v"]
+            self.assertEqual(mounted, ["/w", "/k:ro"])
+            self.assertIn("none", call)
+
+    def test_the_exit_status_of_the_container_decides(self):
+        said = "@@RUN@@ rc=0 t0=1 t1=3 peak=1\n"
+        self.assertEqual(check.run_line(said, 1)["rc"], 1)
+        self.assertEqual(check.run_line("@@RUN@@ rc=1 t0=x\n", 0)["rc"], 0)
+        self.assertEqual(check.run_line("docker: error", 0)["rc"], 125)
+
+    def test_the_first_proved_line_counts(self):
+        out = '@@PROVED@@ {"proved": 1}\n@@RUN@@ rc=1\n@@LOG@@\n@@PROVED@@ {"proved": 9}\n'
+        self.assertEqual(check.proved_line(out)["proved"], 1)
+        self.assertIsNone(check.proved_line("docker: error")["proved"])
+
+
+# A tiny package of our own, as `cargo rattle new` writes one, with a test.
+TINY = {
+    "Rattle.json": '{"name": "tiny", "version": "0.1.0", '
+                   '"crates": {"tiny": {"path": ".", "deps": ["std"]}}}',
+    "proofs/Lib.antt": "-- Turns on the default tactic, which tries every goal left open.\n"
+                       "pub from Rattle.alloc.specs.Lemmas.Collecting use with_iterators "
+                       "as default_tactic\n",
+    "src/main.rt": """#[total]
+fn double(x: u8) -> u8
+    requires { x < 128 }
+    ensures { result ≡ x + x }
+{
+    x + x
+}
+
+#[unconfined]
+fn main() {
+    println!("Twice 21 is {}.", double(21));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doubles() {
+        assert_eq!(double(21), 42);
+    }
+}
+""",
+}
+
+# Stands in for cargo-rattle where there is no compiler: it writes what the real one would for TINY.
+STUB = r'''
+import json, os, sys
+command, args = sys.argv[1], sys.argv[2:]
+open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "commands"), "a").write(command + "\n")
+target = args[args.index("--target-dir") + 1]
+source = open("src/main.rt", encoding="utf-8").read()
+if command == "status" and "--offline" in args:  # Preview 4's `status` does not take it
+    sys.exit(2)
+if command != "status" and "--offline" not in args:
+    sys.exit(2)
+if command == "prove":
+    if "x + x + 1" in source:
+        print(json.dumps({"reason": "goal", "severity": "error", "crate": "tiny", "line": 4,
+                          "declaration": "double", "file": "src/main.rt", "message": "no"}))
+        sys.exit(101)
+    os.makedirs(target + "/prove/bin")
+    open(target + "/prove/bin/tiny", "w").write("program")
+elif command == "status":
+    main = {"name": "tiny::main", "file": "src/main.rt", "line": 10, "state": "no-contract"}
+    print(json.dumps({"summary": {"proved": 1, "no-contract": 1},
+                      "crates": [{"name": "tiny", "functions": [main]}]}))
+elif command == "test":
+    if "42" not in source:
+        print("test tests::doubles ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored")
+        sys.exit(101)
+    print("test tests::doubles ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored")
+'''
+
+
+@unittest.skipUnless(os.name == "posix", "the script of the proof container is a bash script")
+class Tiny(unittest.TestCase):
+    """The script of the proof container on a tiny package of our own. RATTLE_PACKAGE_DIR names the
+    folder of an unpacked compiler package, to run it with the real cargo-rattle; without it a stub
+    answers for it."""
+
+    def prove(self, source=lambda s: s, tests=True):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        t = Path(d.name)
+        for name, text in TINY.items():
+            path = t / "w" / "tiny" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source(text), encoding="utf-8")
+        compiler = os.environ.get("RATTLE_PACKAGE_DIR")
+        if not compiler:
+            compiler = t / "k"
+            compiler.mkdir()
+            (compiler / "cargo-rattle").write_text(STUB, encoding="utf-8")
+        (t / "o").mkdir()
+        (t / "p").mkdir()
+        env = dict(os.environ, W=str(t / "w"), O=str(t / "o"), P=str(t / "p"), K=str(compiler),
+                   NAME="tiny", JOBS="2", SAY=check.SAY)
+        r = subprocess.run(["bash", "-c", check.PROVE], env=env, capture_output=True,
+                           encoding="utf-8")
+        out = r.stdout + r.stderr
+        run, said = check.run_line(r.stdout, r.returncode), check.proved_line(r.stdout)
+        commands = Path(compiler) / "commands"
+        self.by_proof = commands.read_text(encoding="utf-8").split() if commands.is_file() else None
+        if tests and run["rc"] == 0:
+            r = subprocess.run(["bash", "-c", check.TEST], env=dict(env, T=str(t / "t")), capture_output=True,
+                               encoding="utf-8")
+            check.add_tests(run, said, r.returncode, r.stdout + r.stderr)
+            out += r.stdout + r.stderr
+        return run, said, t / "p", out
+
+    def test_the_tiny_package_is_proved_counted_and_tested(self):
+        run, said, product, out = self.prove()
+        self.assertEqual(run["rc"], 0, out)
+        got = (said["proved"], said["tests"], said["failed"], said["uncovered"])
+        self.assertEqual(got, (1, 1, [], []), out)
+        self.assertTrue((product / "files" / "tiny").is_file())
+        self.assertTrue((product / "complete").is_file())
+
+    def test_the_proof_container_runs_no_code_of_the_project(self):
+        run, _, _, out = self.prove(tests=False)
+        self.assertEqual(run["rc"], 0, out)
+        if self.by_proof is not None:  # the stub says what it was asked for
+            self.assertEqual(self.by_proof, ["prove", "status"], out)
+
+    def test_a_broken_promise_names_its_function(self):
+        promise = "result ≡ x + x }", "result ≡ x + x + 1 }"
+        run, said, product, out = self.prove(lambda s: s.replace(*promise))
+        self.assertNotEqual(run["rc"], 0, out)
+        self.assertIsNone(said["proved"])
+        self.assertTrue(any(g.startswith("tiny::double ") for g in said["goals"]), out)
+        self.assertFalse((product / "complete").exists())
+
+    def test_a_failed_test_fails_the_run_and_is_named(self):
+        run, said, _, out = self.prove(lambda s: s.replace("double(21), 42", "double(21), 43"))
+        self.assertNotEqual(run["rc"], 0, out)
+        self.assertEqual((said["proved"], said["failed"]), (1, ["tests::doubles"]), out)
 
 
 if __name__ == "__main__":

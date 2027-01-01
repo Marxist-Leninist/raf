@@ -8,6 +8,7 @@ pub mod Skip
 pub mod Scan
 pub mod Raw
 pub mod Pending
+pub mod Lexer
 pub mod Literal
 pub mod Input
 pub mod Glance
@@ -23,6 +24,7 @@ pub from Rattle.syntax.crate.invariants.Input {𝓁} use
     input-impl-Input-index_at, input-impl-Input-next_from
 pub from Rattle.syntax.crate.invariants.Input.Listing {𝓁} use
     input-listing-add_tokens, input-listing-impl-Input-tokens
+pub from Rattle.syntax.crate.invariants.Lexer {𝓁} use lexer-impl-Lexer-src-attr_path_len
 pub from Rattle.syntax.crate.invariants.Literal {𝓁} use
     literal-digits_end, literal-digits_value, literal-underscores_end
 pub from Rattle.syntax.crate.invariants.Parser.Fields {𝓁} use

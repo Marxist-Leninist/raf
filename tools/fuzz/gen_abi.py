@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The group `abi` of generate.py: functions with many parameters of many shapes (integers up to 128 bits, floats, arrays, tuples,
 structs, `Option`, `Result`, `&mut`) that return values of those shapes, called directly, through a function pointer, and by

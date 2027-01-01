@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Each planted bug of controls.py still finds its place. The rows themselves take a job of their own;
 this says in a second which row a change left behind."""

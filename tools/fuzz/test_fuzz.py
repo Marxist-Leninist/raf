@@ -118,6 +118,8 @@ class Generate(unittest.TestCase):
               "macros": ("macro_rules! weighted_sum", "$($term:expr),+", "weighted_sum!(base; base "),
               "cleanup": ("struct Parcel", "let moved = parts.", "parcel(n + 7, stop != 2)?"),
               "async": ("async fn advance", "std::future::poll_fn", ".as_mut().poll(&mut cx)"),
+              "ends": ("let center = ends.next_back()", "ends.nth_back(", "short.nth_back("),
+              "guards": ("fn try_arm(", "if try_arm(&mut log", "(3, s)"),
               "places": ("struct Slots", "std::ops::IndexMut<usize>", "add_at<T: std::ops::AddAssign<T>>")}
 
     def test_every_group_is_tested_and_a_group_alone_makes_its_constructs(self):
@@ -196,6 +198,21 @@ class Generate(unittest.TestCase):
         expected = [0] * 4
         expected[start], expected[end] = amount, 2 * amount
         self.assertIn(f"slots {expected}", lines)
+
+    @unittest.skipUnless(shutil.which("rustc"), "rustc is needed")
+    def test_alternating_ends_and_guarded_moves_leave_observable_state(self):
+        groups = {"ends", "guards"}
+        seed = next(s for s in range(100) if groups <= generate.Generator(s).features)
+        with tempfile.TemporaryDirectory() as work:
+            lines = plant.rustc_run(work, generate.generate(seed, groups), "rustc").out.decode().splitlines()
+        self.assertEqual(lines.count("drained true true"), 3)
+        self.assertEqual(lines.count("past true true"), 3)
+        self.assertIn(f"meeting {0xd7ff} {0xe001} {0xe000}", lines)
+        first, second = next(line.split()[1:] for line in lines if line.startswith("arms "))
+        one, two, three = [line.split(" ", 3)[1:] for line in lines if line.startswith("guard ")]
+        self.assertEqual(one[:2], ["1", first])
+        self.assertEqual(two, ["2", first + second, one[2]])
+        self.assertEqual(three, ["3", first + second, one[2]])
 
     def test_the_arguments_of_a_call_hide_no_name_of_the_state(self):
         # Seed 1760 passed a struct as `a4`, which hid the array `a4` that the next statement indexed (rustc: E0608).
@@ -318,6 +335,13 @@ class Reduce(unittest.TestCase):
         self.assertIn("\n\n", small)  # the blank line is part of what shows the fault: it stays
         small = reduce.reduce(program, lambda text: "println!" in text)
         self.assertNotIn("\n\n", small)
+
+    def test_normalizing_a_program_cannot_create_or_destroy_the_initial_failure(self):
+        for source in ("fn main() {}", "fn main() {}\n\n"):
+            with self.subTest(source=source):
+                self.assertEqual(reduce.reduce(source, lambda text: text == source), source)
+                with self.assertRaises(reduce.NotInteresting):
+                    reduce.reduce(source, lambda text: text != source)
 
     def test_the_text_that_does_not_show_the_fault_is_refused(self):
         with self.assertRaises(ValueError):
@@ -706,6 +730,22 @@ class RealProcesses(unittest.TestCase):
     """The commands that night.py and the documentation give, really started, with the stand-in for the compiler. A fake runner
     had hidden that `--level -O3` ends with "expected one argument", and that a relative `--rattle` is not found from the
     temporary folder that the builds run in."""
+
+    def test_reduction_starts_with_the_same_program_from_either_saved_file(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            build = stand_in_compiler(folder)
+            body = '\nfn main() {\r\n    println!("{}", r#"header:\n#![dialect(Rust)]\n"#);\r}\r\n\n'
+            run.keep(Path(folder), 9, body, [])
+            original = Path(folder, "seed-9")
+            for name in ("p.rt", "p.rs"):
+                with self.subTest(name=name):
+                    out = Path(folder, "from-" + name)
+                    command = [sys.executable, "-B", str(HERE / "reduce.py"), "--rattle", str(build),
+                               "--file", str(original / name), "--level=-O3", "--out", str(out), "--max-builds", "1"]
+                    done = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+                    self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                    for output in ("p.rt", "p.rs"):
+                        self.assertEqual((out / output).read_bytes(), (original / output).read_bytes())
 
     def test_reduce_py_takes_level_with_equals_and_a_relative_rattle(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

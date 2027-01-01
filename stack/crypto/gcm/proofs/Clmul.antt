@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What the carry-less product of src/ghash.rt needs: a count of the pairs of set bits that meet at one place, which is

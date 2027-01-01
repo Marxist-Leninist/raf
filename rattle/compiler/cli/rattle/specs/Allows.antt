@@ -87,6 +87,8 @@ allowances = [
   ("build::lend_together", unrestricted),
   ("build::link", unrestricted),
   ("build::link_optimized", unrestricted),
+  ("build::mains::explained", unrestricted),
+  ("build::mains::look_at", unrestricted),
   ("build::note_unproved", calls_named [ "write" ]),
   ("build::round::findings",
       calls_named [ "clock_gettime", "close", "fstat", "newfstatat", "openat", "read", "statx" ]),

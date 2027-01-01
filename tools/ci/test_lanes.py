@@ -2,7 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """lanes.py: a lane runs when something changed, and a red lane has exactly one issue."""
 import json
+import os
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import textwrap
 import types
 import unittest
 from pathlib import Path
@@ -263,6 +269,56 @@ class Workflows(unittest.TestCase):
                 self.assertIn("cancelled", head, name)
                 self.assertIn('"$EVENT" != schedule', job, name)
 
+
+
+class NoCompiler(unittest.TestCase):
+    """The real report step of each lane that needs a pinned compiler, run with bash and a stand-in for `python3`."""
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def report(self, workflow, ours, pinned, results):
+        """-> (exit status, the state that lanes.py was told or None, what was printed)."""
+        if os.name == "nt" or not shutil.which("bash"):
+            self.skipTest("bash is not installed")
+        path = self.ROOT / ".github/workflows" / workflow
+        if not path.is_file():
+            self.skipTest(f"this tree has no {workflow}")
+        text = path.read_text(encoding="utf-8")
+        job = text[text.index("\n  report:\n"):]
+        self.assertIn("OURS: ${{ github.repository == 'rattle-foundation/rattle' }}\n", job)
+        script = textwrap.dedent(re.search(r"        run: \|\n((?:          .*\n|\n)+)", job).group(1))
+        with tempfile.TemporaryDirectory() as tmp:
+            told = Path(tmp, "told")
+            stub = Path(tmp, "python3")
+            stub.write_text('#!/usr/bin/env bash\necho "$*" > "$TOLD"\n', encoding="utf-8")
+            stub.chmod(0o755)
+            env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "TOLD": str(told), "OURS": ours, "PINNED": pinned,
+                   "RESULTS": results, "EVENT": "schedule", "REPO": "o/r", "SHA": "0" * 40, "URL": "u"}
+            done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True, timeout=60)
+            state = re.search(r"--state (\w+)", told.read_text(encoding="utf-8")).group(1) if told.exists() else None
+            return done.returncode, state, done.stdout + done.stderr
+
+    # A green run is what lanes.py reads as "this commit is checked".
+    def test_in_our_repository_a_night_without_a_compiler_is_red(self):
+        for workflow in ("nightly.yml", "nightly-bench.yml"):
+            for pinned in ("false", ""):
+                with self.subTest(workflow=workflow, pinned=pinned):
+                    status, state, said = self.report(workflow, "true", pinned, "success skipped")
+                    self.assertEqual((status, state), (1, "red"), said)
+                    self.assertIn("::error::not run: ", said)
+
+    def test_a_fork_without_a_compiler_stays_quiet(self):
+        for workflow, told in (("nightly.yml", "green"), ("nightly-bench.yml", None)):
+            with self.subTest(workflow=workflow):
+                status, state, said = self.report(workflow, "false", "false", "success skipped")
+                self.assertEqual((status, state), (0, told), said)
+                self.assertNotIn("::error::", said)
+
+    def test_a_night_with_a_compiler_is_green_as_before(self):
+        for workflow in ("nightly.yml", "nightly-bench.yml"):
+            with self.subTest(workflow=workflow):
+                status, state, said = self.report(workflow, "true", "true", "success success")
+                self.assertEqual((status, state), (0, "green"), said)
+                self.assertNotIn("not run:", said)
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 #
 # test-tls.sh: runs stack/guide/test.py against a real PostgreSQL that speaks TLS. It makes two roots and a server

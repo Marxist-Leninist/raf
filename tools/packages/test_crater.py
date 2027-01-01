@@ -2,6 +2,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tests of crater.py: python3 -m unittest test_crater (no Docker, no network beyond localhost)."""
+import contextlib
 import hashlib
 import http.server
 import io
@@ -13,6 +14,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 import crater
@@ -256,6 +258,16 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(self.judge(prove_rc=124)["verdict"], "timeout")
         self.assertEqual(self.judge(prove_rc=137, oom=1)["verdict"], "memory")
 
+    def test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package(self):
+        cut = self.text().split(self.M + " STEP build")[0]
+        row = crater.judge({"name": "x", "vers": "0.1.0"}, crater.parse_output(cut, self.M), "a" * 64)
+        self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of build"))
+        cut = self.text().split(self.M + " STEP prove")[0]
+        row = crater.judge({"name": "x", "vers": "0.1.0"}, crater.parse_output(cut, self.M), "a" * 64)
+        self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of prove"))
+        row = crater.judge({"name": "x", "vers": "0.1.0"}, {"sha256": "a" * 64, "steps": {"check": {"rc": 1, "log": "error: no"}}}, "a" * 64)
+        self.assertEqual((row["verdict"], row.get("cause")), ("error", "container: no result of build"))
+
     def test_wrong_hash(self):
         out = crater.parse_output(self.text(), self.M)
         self.assertEqual(crater.judge({"name": "x", "vers": "0.1.0"}, out, "b" * 64)["verdict"], "sha256")
@@ -323,6 +335,153 @@ class CompareTests(unittest.TestCase):
         for bad in ("@", "<", "[", "**", "# title", "\n#"):
             self.assertNotIn(bad, text)
         self.assertEqual([line.count("`") for line in text.splitlines() if "someone" in line], [2, 2])
+
+
+class FirstGoalTests(unittest.TestCase):
+    def first_goal(self, log):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "log")
+            path.write_text(log, "utf-8")
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", crater.FIRST_GOAL, str(path)], capture_output=True,
+                                  encoding="utf-8", check=True)
+        return done.stdout.strip()
+
+    def test_the_first_goal_with_its_item_however_far_down(self):
+        log = ("error: `codec` has goals that its tactic doesn't prove\n" + "  |\n" * 200
+               + "    goal returns, line 21 : \u27e6x\u27e7\nerror: `other` has goals\n    goal later : y\n")
+        self.assertEqual(self.first_goal(log), "codec: returns, line 21 : \u27e6x\u27e7")
+
+    def test_a_log_with_no_goal(self):
+        self.assertEqual(self.first_goal("error: cannot find crate\n"), "")
+
+    def test_the_line_of_the_container_reaches_the_row(self):
+        out = crater.parse_output("@@ STEP prove 101 1.0\n@@ LOG prove\nx\n@@ END\n@@ GOAL prove codec: returns\n", "@@")
+        self.assertEqual(out["steps"]["prove"]["goal"], "codec: returns")
+
+
+class BetweenTests(unittest.TestCase):
+    """`between`: two compiler packages over the same packages, and only what changed is said."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        names = ["kept", "lost", "found"]
+        (self.dir / "m.jsonl").write_text("".join(json.dumps(
+            {"name": n, "vers": "1.0.0", "file": n + ".zip", "sha256": "0" * 64}) + "\n" for n in names), "utf-8")
+        self.asked = []
+        self.broken = set()
+        self.sums = {"old": "a" * 64, "new": "b" * 64}
+
+    def answer(self, docker, args, entry, by_key):
+        self.asked.append((args.package_volume, entry["name"]))
+        ok = (args.package_volume, entry["name"]) not in {("new", "lost"), ("old", "found")}
+        steps = {n: {"rc": 0, "seconds": 1.0} for n in crater.STEPS}
+        if not ok:
+            steps["prove"] = {"rc": 101, "seconds": 1.0, "log": "error: no", "goal": "codec: returns, line 21 : \u27e6x \u2261 @y\u27e7"}
+        out = {"sha256": "0" * 64, "steps": steps}
+        if (args.package_volume, entry["name"]) in self.broken:
+            return crater.judge(entry, {"steps": {}}, entry["sha256"], "container: gone")
+        return crater.judge(entry, out, entry["sha256"])
+
+    def between(self, *more):
+        out = io.StringIO()
+        with mock.patch.object(crater, "run_one", self.answer), mock.patch.object(crater, "fill_volume"), \
+                mock.patch.object(crater, "compiler_sum", lambda docker, image, volume, top: self.sums.get(volume, "c" * 64)), \
+                mock.patch.object(crater.subprocess, "run"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            status = crater.main(["between", "--old", "old", "--new", "new", "--manifest", str(self.dir / "m.jsonl"),
+                                  "--archives", str(self.dir), "--out", str(self.dir / "cmp"), "--min-free-gb", "0", *more])
+        return status, out.getvalue()
+
+    def test_only_what_changed_with_the_first_open_goal(self):
+        status, text = self.between()
+        self.assertEqual(status, 1)
+        self.assertIn("No longer passes (1):\n- lost 1.0.0: prove refused:", text)
+        self.assertIn("first open goal: `codec: returns, line 21 : \u27e6x \u2261 @y\u27e7`", text)
+        self.assertIn("Passes now (1):\n- found 1.0.0", text)
+        self.assertNotIn("kept", text)
+        self.assertIn("3 packages compared: 1 no longer pass, 1 pass now, 0 fail differently.", text)
+
+    def test_the_same_compiler_twice_changes_nothing(self):
+        status, text = self.between("--only", "kept")
+        self.assertEqual(status, 0)
+        self.assertEqual(text, "1 packages compared: 0 no longer pass, 0 pass now, 0 fail differently.\n")
+
+    def test_a_second_run_asks_only_what_is_open(self):
+        self.broken = {("new", "kept")}
+        status, text = self.between()
+        self.assertEqual(status, 2)
+        self.assertIn("NOT RUN (1)", text)
+        self.broken, self.asked = set(), []
+        self.assertEqual(self.between()[0], 1)
+        self.assertEqual(self.asked, [("new", "kept")])
+
+    def test_a_folder_of_another_comparison_is_refused(self):
+        self.between()
+        with self.assertRaisesRegex(SystemExit, "another comparison"):
+            self.between("--new", "newer")
+        for more in (("--limit", "9000"), ("--memory", "1g"), ("--image", "other"), ("--top", "other"), ("--cpus", "4")):  # its timeouts would be told as the answer
+            with self.subTest(more), self.assertRaisesRegex(SystemExit, "another comparison"):
+                self.between(*more)
+
+    def test_a_volume_that_holds_another_compiler_than_before_is_refused(self):
+        self.between()
+        for side in ("old", "new"):
+            before, self.sums[side] = self.sums[side], "d" * 64
+            with self.subTest(side), self.assertRaisesRegex(SystemExit, "another compiler"):
+                self.between()
+            self.sums[side] = before
+        self.assertEqual(self.between()[0], 1)
+
+    def test_a_name_that_is_not_in_the_manifest_is_no_pass(self):
+        status, text = self.between("--only", "kept", "kpet")
+        self.assertEqual(status, 2)
+        self.assertIn("NOT RUN (1), so this is not a whole answer: kpet\n", text)
+        self.assertIn("1 packages compared", text)
+
+    def test_no_package_at_all_is_no_pass(self):
+        (self.dir / "m.jsonl").write_text("", "utf-8")
+        self.assertEqual(self.between()[0], 2)
+
+    def test_a_goal_stays_a_code_span(self):
+        self.assertEqual(crater.quoted("a `b`\n@c \u202e d"), "`a 'b' @c d`")
+
+    def test_a_package_that_fails_in_another_step_is_told(self):
+        row = lambda step: {"name": "x", "version": "1.0.0", "verdict": "refused", "summary": step,
+                            "steps": {step: {"verdict": "refused", "error": ["error: no", ""]}}}
+        text, lost, missing = crater.changes([row("check")], [row("prove")], ["x"])
+        self.assertEqual((lost, missing), (0, 0))
+        self.assertIn("Fails differently (1):\n- x 1.0.0: before check refused: error: no\n  now prove refused: error: no\n", text)
+
+    def test_a_package_that_fails_in_the_same_step_for_another_reason_is_told(self):
+        row = lambda cause: {"name": "x", "version": "1.0.0", "verdict": "refused", "summary": "ok/ok/refused", "cause": cause,
+                             "steps": {"prove": {"verdict": "refused", "error": ["", cause]}}}
+        text, lost, missing = crater.changes([row("prove: unproved-goal")], [row("prove: moved-value")], ["x"])
+        self.assertEqual((lost, missing), (0, 0))
+        self.assertIn("0 no longer pass, 0 pass now, 1 fail differently.", text)
+
+    def test_a_package_with_another_first_open_goal_is_told(self):
+        row = lambda goal: {"name": "x", "version": "1.0.0", "verdict": "refused", "summary": "ok/ok/refused", "cause": "prove: `_` has goals",
+                            "steps": {"prove": {"verdict": "refused", "error": ["", "`f` has goals"], "goal": goal}}}
+        text, _, _ = crater.changes([row("f-ends : x")], [row("g-overflow : y")], ["x"])
+        self.assertIn("0 no longer pass, 0 pass now, 1 fail differently.", text)
+
+    def test_the_files_are_written_as_python_3_9_can(self):
+        def write_text(path, data, encoding=None, errors=None):  # the signature before 3.10: no newline=
+            with open(path, "w", encoding=encoding, errors=errors) as f:
+                return f.write(data)
+
+        with mock.patch.object(crater.Path, "write_text", write_text):
+            try:
+                self.between()
+                self.assertEqual(self.between()[0], 1)  # the second run rewrites the kept rows
+            except TypeError as e:
+                self.fail("not in Python 3.9: %s" % e)
+
+    def test_no_package_starts_on_a_full_disk(self):
+        status, text = self.between("--min-free-gb", "1e12")
+        self.assertEqual((status, self.asked), (2, []))
+        self.assertIn("NOT RUN (3)", text)
 
 
 class SelectTests(unittest.TestCase):
@@ -415,6 +574,18 @@ class VolumeTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError) as caught:
                     crater.fill_volume(self.docker(program), "img", "vol:/p", self.folder, ["top"])
                 self.assertEqual(caught.exception.returncode, 3)
+
+    def test_the_sum_of_the_compiler_is_read_in_the_volume(self):
+        docker = self.docker("print('%s  /p/top/rattle')" % ("e" * 64))
+        self.assertEqual(crater.compiler_sum(docker, "img", "vol", "top"), "e" * 64)
+        words = crater.load_jsonl(self.folder / "calls")[0]
+        self.assertEqual(words[words.index("-v") + 1], "vol:/p:ro")
+        self.assertEqual(words[-2:], ["img", "/p/top/rattle"])
+
+    def test_a_volume_with_no_compiler_is_told(self):
+        for program in ("sys.exit(1)", "print('no such file')"):
+            with self.subTest(program), self.assertRaisesRegex(SystemExit, "the volume vol: top/rattle"):
+                crater.compiler_sum(self.docker(program), "img", "vol", "top")
 
     def test_a_file_that_is_missing_is_told(self):
         with self.assertRaises(FileNotFoundError):

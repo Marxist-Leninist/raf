@@ -268,6 +268,16 @@ class Planted(unittest.TestCase):
 
 
 class Reading(unittest.TestCase):
+    def test_array_impls_cannot_swap_promises_by_changing_order(self):
+        one = "impl Tag for [u8; 1] { ghost tag = { 1 }; }\n"
+        two = "impl Tag for [[u8; 2]; 3] { ghost tag = { 2 }; }\n"
+        before = {LIBP: one + two}
+        self.assertEqual(run({LIBP: two + one}, before), [])
+        swapped = two.replace("{ 2 }", "{ 1 }") + one.replace("{ 1 }", "{ 2 }")
+        rows = run({LIBP: swapped}, before)
+        self.assertEqual([(r.kind, r.line, r.before, r.after) for r in rows],
+                         [("ghost changed", 1, "2", "1"), ("ghost changed", 2, "1", "2")])
+
     def test_a_new_ensures_is_the_last_and_does_not_fail(self):
         head = edit((LIBP, "    ensures { result ≡ at v.now i }\n", "    ensures { result ≡ at v.now i }\n    ensures extra { result ≤ 255 }\n"))
         rows = run(head)

@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tests of reach.py with made-up trees: python3 -m unittest discover -s tools/proofs"""
 import re
@@ -33,6 +33,16 @@ class Selection(unittest.TestCase):
         self.assertEqual(p.packages["stack/crypto"], set())
         self.assertEqual(p.packages["rattle"], set())
         self.assertFalse(p.full)
+
+    def test_a_change_of_the_compiler_runs_what_the_default_tactic_closes(self):
+        # No edge of the build graph leads there: the tests are built by the compiler as a prebuilt file.
+        tree = TREE + ["rattle/tests/programs/closes/BUILD.bazel"]
+        dirs = {p.rsplit("/", 1)[0] for p in tree if p.endswith("BUILD.bazel")}
+        p = reach.make_plan(["rattle/compiler/lemmas/x.antt"], tree, lambda d: d in dirs)
+        self.assertEqual(p.packages["rattle"], {"compiler/lemmas", "tests/programs/closes"})
+        self.assertIn("//tests/programs/closes:*", reach.selection_queries(p, "rattle")[0])
+        p = reach.make_plan(["rattle/library/std/src/lib.rt"], tree, lambda d: d in dirs)
+        self.assertEqual(p.packages["rattle"], {"library/std"})
 
     def test_nested_package_is_the_nearest_build_file(self):
         p = plan("stack/crypto/tls/src/lib.rt")

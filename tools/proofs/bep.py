@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Turns what a Bazel run left behind (its build event stream, its log, the failed actions' stderr) into one status per
 selected target. It never says `pass` for a target without evidence: a target with no event is `not-run`.

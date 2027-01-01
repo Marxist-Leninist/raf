@@ -3,18 +3,23 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod Lexer {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌-◌
+from Prim.Native.Nat use ◌+◌, ◌-◌
 use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
 use Rattle.syntax.crate.needs {𝓁} as goal
-from Rattle.syntax.specs.Input use close_pieces, drop_bytes, group_len, joined
+from Rattle.syntax.crate.proofs.Tags {𝓁} use same_kinds
+from Rattle.syntax.specs.Input use close_pieces, drop_bytes, group_len, joined, size
 from Rattle.syntax.specs.Internal.Cursor use input_of
-from Rattle.syntax.specs.Lemmas.Edges use braced_edge, can_read, ends_are_edges
+from Rattle.syntax.specs.Lemmas.Edges use attr_path_can_cut, braced_edge, can_read, ends_are_edges
 from Rattle.syntax.specs.Lemmas.Entries use joined-lay, laid_facts
 from Rattle.syntax.specs.Lemmas.Lists use slice_index-drop
-from Rattle.syntax.specs.Lemmas.Pieces use drop_bytes-twice, joined-drop
+from Rattle.syntax.specs.Lemmas.Loops use attr_path_step
+from Rattle.syntax.specs.Lemmas.Pieces use drop_bytes-twice, joined-drop, size-joined
 from Rattle.syntax.specs.Lemmas.Progress use token_is_nonempty
 from Rattle.syntax.specs.Lemmas.Spelling use closed_facts, drop_spelled, first_byte
+from Rattle.syntax.specs.Lookahead use attr_path_len, attr_path_up_to, same_kind, second_is, token_len
 from RattleLemmas.Proofs.Rules use common_steps, elements
 from native.List use drop, drop-take, take-take
 from std.Path use refl, ◌≡◌
@@ -86,6 +91,101 @@ pub lexer-impl-Lexer-src-group_len-returns : goal.lexer-impl-Lexer-src-group_len
 unfolding group_len
 lexer-impl-Lexer-src-group_len-returns known =
     grind_qf (ends_are_edges (joined known.args.self.now.rest))
+
+pub lexer-is_at-returns : goal.lexer-is_at-returns-goal
+unfolding same_kind
+lexer-is_at-returns known = grind_qf (same_kinds known.peek.result known.args.kind)
+
+pub lexer-impl-Lexer-src-attr_path_len-loop-prev-init :
+    goal.lexer-impl-Lexer-src-attr_path_len-loop-prev-init-goal
+unfolding attr_path_len
+lexer-impl-Lexer-src-attr_path_len-loop-prev-init known = grind_qf
+
+pub lexer-impl-Lexer-src-attr_path_len-advance-requires :
+    goal.lexer-impl-Lexer-src-attr_path_len-advance-requires-goal
+lexer-impl-Lexer-src-attr_path_len-advance-requires known = grind_qf
+
+pub lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at :
+    goal.lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-goal
+unfolding attr_path_len
+lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at known = grind_qf (
+    attr_path_step (MAX_FILE_BYTES - known.loop-prev.for-counter) known.loop-prev.prev.rest
+      (size known.args.self.now.rest - size known.loop-prev.prev.rest
+          + token_len known.loop-prev.prev.rest))
+
+pub lexer-impl-Lexer-src-attr_path_len-advance-2-requires :
+    goal.lexer-impl-Lexer-src-attr_path_len-advance-2-requires-goal
+lexer-impl-Lexer-src-attr_path_len-advance-2-requires known = grind_qf
+
+pub lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-2 :
+    goal.lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-2-goal
+unfolding attr_path_len Rattle.syntax.specs.Lookahead.second_is RattleSpecs.ThisTarget.usize_bits
+lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-2 known = grind_qf (
+    attr_path_step (MAX_FILE_BYTES - known.loop-prev.for-counter) known.loop-prev.prev.rest
+      (size known.args.self.now.rest - size known.loop-prev.prev.rest
+          + token_len known.loop-prev.prev.rest)) steps 12800000
+
+pub lexer-impl-Lexer-src-attr_path_len-loop-prev-preserved :
+    goal.lexer-impl-Lexer-src-attr_path_len-loop-prev-preserved-goal
+unfolding attr_path_len Rattle.syntax.specs.Lookahead.second_is RattleSpecs.ThisTarget.usize_bits
+lexer-impl-Lexer-src-attr_path_len-loop-prev-preserved known =
+    loops.ranged_at (known.loop-prev.for-counter + 1) grind_qf (record {
+      starts = omega;
+      stays = grind_qf;
+      holds = grind_qf (
+          attr_path_step (MAX_FILE_BYTES - known.loop-prev.for-counter) known.loop-prev.prev.rest
+            (size known.args.self.now.rest - size known.loop-prev.prev.rest
+                + token_len known.loop-prev.prev.rest)) steps 12800000;
+    })
+
+pub lexer-impl-Lexer-src-attr_path_len-loop-prev-smaller :
+    goal.lexer-impl-Lexer-src-attr_path_len-loop-prev-smaller-goal
+lexer-impl-Lexer-src-attr_path_len-loop-prev-smaller known = omega
+
+pub lexer-impl-Lexer-src-attr_path_len-returns :
+    goal.lexer-impl-Lexer-src-attr_path_len-returns-goal
+unfolding attr_path_len
+lexer-impl-Lexer-src-attr_path_len-returns known = grind_qf (
+    attr_path_step (MAX_FILE_BYTES - known.loop-prev.for-counter) known.loop-prev.prev.rest
+      (size known.args.self.now.rest - size known.loop-prev.prev.rest
+          + token_len known.loop-prev.prev.rest)) steps 12800000
+
+-- The cut of the path's bytes ends after a name, so it is an edge of the rest.
+pub lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-clause-can_read :
+    goal.lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-clause-can_read-goal
+unfolding drop_bytes
+lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-clause-can_read known =
+    let it = known.fields_of-self in
+    let sound = known.ranges-fields_of-self.self-input-invariant.is_sound in
+    let spelled =
+        drop_spelled it.next.start (input_of it.input)
+          ((laid_facts it.input.all.now it.input.offset it.input.text.now sound).1)
+      in
+    grind (attr_path_can_cut, spelled, size-joined)
+
+pub lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-2-clause-can_read :
+    goal.lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-2-clause-can_read-goal
+unfolding drop_bytes
+lexer-impl-Lexer-src-attr_path_len-returns-then-not-is_at-2-clause-can_read known =
+    let it = known.fields_of-self in
+    let sound = known.ranges-fields_of-self.self-input-invariant.is_sound in
+    let spelled =
+        drop_spelled it.next.start (input_of it.input)
+          ((laid_facts it.input.all.now it.input.offset it.input.text.now sound).1)
+      in
+    grind (attr_path_can_cut, spelled, size-joined)
+
+pub lexer-impl-Lexer-src-attr_path_len-returns-clause-can_read :
+    goal.lexer-impl-Lexer-src-attr_path_len-returns-clause-can_read-goal
+unfolding drop_bytes
+lexer-impl-Lexer-src-attr_path_len-returns-clause-can_read known =
+    let it = known.fields_of-self in
+    let sound = known.ranges-fields_of-self.self-input-invariant.is_sound in
+    let spelled =
+        drop_spelled it.next.start (input_of it.input)
+          ((laid_facts it.input.all.now it.input.offset it.input.text.now sound).1)
+      in
+    grind (attr_path_can_cut, spelled, size-joined)
 
 pub lexer-impl-Lexer-src-new-invariant_of-result :
     goal.lexer-impl-Lexer-src-new-invariant_of-result-goal

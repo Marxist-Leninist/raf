@@ -1,5 +1,5 @@
 #![dialect(Rust)]
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! `pread64` and `pwrite64` of `std::os::windows::files` while another thread uses the same descriptor with a plain

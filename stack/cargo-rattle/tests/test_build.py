@@ -79,14 +79,17 @@ class Fake:
         step, so it is kept apart from `calls`; `main_lists` has its crates; `no_main`, `main_parameters`, `main_async` and `main_header` change what it says."""
         self.main_commands = getattr(self, "main_commands", []) + [list(command)]
         self.main_lists = getattr(self, "main_lists", []) + [command[command.index("--crate-name") + 1]]
-        name = command[command.index("--crate-name") + 1].replace("-", "_")
-        main = {"version": 1, "reason": "function", "path": name + "::main",
+        crate = command[command.index("--crate-name") + 1]
+        main = {"version": 1, "reason": "function", "path": crate.replace("-", "_") + "::main",
                 "parameters": getattr(self, "main_parameters", []), "header": getattr(self, "main_header", "fn main()"),
-                "async": getattr(self, "main_async", False)}
-        lines = [] if getattr(self, "no_main", False) else [main]
+                "async": getattr(self, "main_async", False), "clauses": []}
+        lines = [{"version": 1, "reason": "crate", "crate": crate}]
+        if not getattr(self, "no_main", False):
+            lines.append(main)
+        lines.append({"version": 1, "reason": "contracts-finished", "crate": crate,
+                      "functions": len(lines) - 1, "clauses": 0, "types": 0})
         out = Path(cwd) / command[command.index("--output") + 1]
-        out.write_text("".join(json.dumps(line) + "\n" for line in lines + [
-            {"version": 1, "reason": "contracts-finished"}]), encoding="utf-8")
+        out.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
         return 0, "", ""
 
     def steps(self):

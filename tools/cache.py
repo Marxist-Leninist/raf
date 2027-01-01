@@ -23,6 +23,7 @@ switched on in the two rc files it reads when the kit is packed; a cache in `~/.
 its sight, and the clean build without a cache is the real condition for a release.
 """
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -64,9 +65,29 @@ def turned_on(text, limit):
     return rest + ("\n" if rest and not rest.endswith("\n") else "") + block(limit)
 
 
+def whole_records(listed):
+    """Without -z a path with a line break runs over several lines. True if each record still
+    is `worktree PATH`, then `bare` or `HEAD ...`, and neither of the two comes again."""
+    for record in listed.removesuffix("\n\n").split("\n\n"):
+        lines = record.split("\n")
+        heads = [n for n, line in enumerate(lines) if line == "bare" or line.startswith("HEAD ")]
+        if not lines[0].startswith("worktree ") or heads != [1]:
+            return False
+    return True
+
+
 def worktrees(root):
-    listed = subprocess.run(["git", "worktree", "list", "--porcelain", "-z"], cwd=root, check=True, capture_output=True).stdout.decode()
-    paths = [Path(line.removeprefix("worktree ")) for line in listed.split("\0") if line.startswith("worktree ")]
+    command, between = ["git", "worktree", "list", "--porcelain", "-z"], "\0"  # NUL: a path may hold any character
+    run = subprocess.run(command, cwd=root, capture_output=True)
+    if run.returncode == 129:  # git's usage error: before 2.36 (Ubuntu 22.04 has 2.34) it has no -z; one line for each field
+        run, between = subprocess.run(command[:-1], cwd=root, check=True, capture_output=True), "\n"
+    run.check_returncode()  # any other failure stops, as before
+    listed = os.fsdecode(run.stdout)  # a path need not be UTF-8
+    if between == "\n" and not whole_records(listed):
+        raise SystemExit("cache.py: a worktree path holds a line break, and git before 2.36 "
+                         "cannot list it; nothing was changed")
+    paths = [Path(line.removeprefix("worktree "))
+             for line in listed.split(between) if line.startswith("worktree ")]
     return [path for path in paths if (path / "rattle/MODULE.bazel").is_file()]
 
 

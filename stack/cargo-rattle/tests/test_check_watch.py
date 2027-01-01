@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -236,10 +237,22 @@ class CheckTests(Case):
             return instead(Path(cwd) / command[command.index("--output") + 1], status)
         self.fake.listed_main = listed_main
 
+    def test_a_main_from_a_truncated_list_is_not_a_successful_check(self):
+        def truncate(out, status):
+            header, main, end = out.read_text(encoding="utf-8").splitlines()
+            out.write_text(header + "\n" + main + "\n", encoding="utf-8")
+            return status, "", ""
+        self.answer(truncate)
+        code, err = self.check()
+        self.assertEqual(code, 1, err)
+        self.assertIn("no complete list", err)
+
     def test_neither_another_function_nor_a_main_in_a_module_is_the_main_of_the_program(self):
         def other(out, status):
-            good, end = out.read_text(encoding="utf-8").splitlines()
-            out.write_text("\n".join([good.replace("::main", "::other"), good.replace("::main", "::inner::main"), end]), encoding="utf-8")
+            header, good, end = out.read_text(encoding="utf-8").splitlines()
+            out.write_text("\n".join([header, good.replace("::main", "::other"),
+                                      good.replace("::main", "::inner::main"),
+                                      json.dumps(dict(json.loads(end), functions=2))]), encoding="utf-8")
             return status, "", ""
         self.answer(other)
         code, err = self.check()
@@ -903,7 +916,11 @@ class BuildLockTests(Case):
 
     def test_bench_takes_the_lock_of_the_folder_that_it_builds_into(self):
         taken = []
-        with mock.patch.object(cargo_rattle, "hold_build_lock", side_effect=lambda target, make=True: taken.append(target)):
+        def hold(target, make=True):
+            taken.append(target)
+            raise SystemExit(0)  # no further: not every system can start the stand-in's program
+
+        with mock.patch.object(cargo_rattle, "hold_build_lock", side_effect=hold):
             write(self.folder / "benches/b.rt", "fn main() {}\n")
             self.run_in(self.folder, "bench", "--compiler", str(self.compiler))
         self.assertIn(self.folder / "target", [Path(t) for t in taken])
@@ -911,14 +928,14 @@ class BuildLockTests(Case):
     def test_a_command_that_a_test_starts_does_not_wait_for_the_lock_that_the_test_holds(self):
         self.hold()  # as `cargo rattle test` holds it while its programs run
         above = os.path.realpath(self.folder / "target")
-        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: above}):
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: json.dumps([above])}):
             status, _, err = self.check()  # what a test of a command line program may run on its own package
         self.assertEqual(status, 0, err)
         self.assertNotIn("waiting", err)
 
     def test_a_lock_held_above_for_another_folder_is_waited_for_as_usual(self):
         self.hold()
-        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: str(self.tmp / "another")}):
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: json.dumps([str(self.tmp / "another")])}):
             status, _, err = self.check()
         self.assertEqual(status, 0, err)
         self.assertIn(cargo_rattle.BUILD_LOCK_WAIT, err)
@@ -929,9 +946,50 @@ class BuildLockTests(Case):
             os.environ.pop(cargo_rattle.LOCKED_ABOVE, None)
             cargo_rattle.hold_build_lock(target)
             self.addCleanup(cargo_rattle.release_build_lock)
-            self.assertEqual(os.environ.get(cargo_rattle.LOCKED_ABOVE), os.path.realpath(target))
+            self.assertEqual(json.loads(os.environ[cargo_rattle.LOCKED_ABOVE]), [os.path.realpath(target)])
             cargo_rattle.release_build_lock()  # as `run` does before its program starts
             self.assertNotIn(cargo_rattle.LOCKED_ABOVE, os.environ)
+
+    def test_a_folder_with_the_separator_of_PATH_in_its_name_is_told_to_the_programs_whole(self):
+        target = self.tmp / ("a%sb" % os.pathsep) / "target"
+        with mock.patch.dict(os.environ):
+            os.environ.pop(cargo_rattle.LOCKED_ABOVE, None)
+            cargo_rattle.hold_build_lock(target)
+            above = os.environ[cargo_rattle.LOCKED_ABOVE]
+            cargo_rattle.release_build_lock()
+        other = open(target / "build.lock", "a+b")  # the parent's, as its program sees it
+        self.addCleanup(other.close)
+        cargo_rattle._lock_now(other)
+        waits = AssertionError("waits for its parent")
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: above}), \
+                mock.patch.object(cargo_rattle, "_lock_waiting", side_effect=waits):
+            cargo_rattle.hold_build_lock(target)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such names")
+    def test_a_folder_with_a_line_break_in_its_name_is_told_to_the_programs_whole(self):
+        target = self.tmp / "a\nb" / "target"
+        with mock.patch.dict(os.environ):
+            os.environ.pop(cargo_rattle.LOCKED_ABOVE, None)
+            cargo_rattle.hold_build_lock(target)
+            above = os.environ[cargo_rattle.LOCKED_ABOVE]
+            cargo_rattle.release_build_lock()
+        other = open(target / "build.lock", "a+b")  # the parent's, as its program sees it
+        self.addCleanup(other.close)
+        cargo_rattle._lock_now(other)
+        waits = AssertionError("waits for its parent")
+        with mock.patch.dict(os.environ, {cargo_rattle.LOCKED_ABOVE: above}), \
+                mock.patch.object(cargo_rattle, "_lock_waiting", side_effect=waits):
+            cargo_rattle.hold_build_lock(target)
+
+    def test_every_locked_folder_is_told_and_told_on_whole(self):
+        targets = [self.tmp / name / "target" for name in ("a%sb" % os.pathsep, "two")]
+        with mock.patch.dict(os.environ):
+            os.environ.pop(cargo_rattle.LOCKED_ABOVE, None)
+            for target in targets:
+                cargo_rattle.hold_build_lock(target)
+            again = runpy.run_path(str(SCRIPT), run_name="started_by_a_test")
+            cargo_rattle.release_build_lock()
+        self.assertEqual(again["_LOCKED_BEFORE"], [os.path.realpath(t) for t in targets])
 
     def test_build_lock_is_one_of_the_files_of_a_target_folder_that_a_person_named(self):
         mine = self.tmp / "mine"

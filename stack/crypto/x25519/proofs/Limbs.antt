@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Arithmetic of five limbs of 51 bits modulo p = 2^255 - 19. Nothing here speaks of the program.

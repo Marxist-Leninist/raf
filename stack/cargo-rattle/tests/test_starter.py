@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """A package has the program as `cargo_rattle.py`, and `starter.py` as `cargo-rattle` beside it. The starter keeps the

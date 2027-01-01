@@ -5,8 +5,8 @@
 # A red night opens, or updates, ONE issue (tools/ci/lanes.py); the run that is green again closes it. The summary
 # of each run says which proofs did not run and why: a run that checked nothing is never reported as a success.
 #
-# Needs a pinned compiler (tools/ci/compiler.json). Until one is pinned the Rattle jobs are skipped, the summary says so
-# on its first line, and the rest runs.
+# Needs a pinned compiler (tools/ci/compiler.json). Without one the Rattle jobs are skipped, the summary says so on its first
+# line, and the rest runs. In rattle-foundation/rattle such a night is red; a fork's stays green.
 name: nightly
 
 on:
@@ -580,15 +580,22 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           EVENT: ${{ github.event_name }}
           PINNED: ${{ needs.changed.outputs.pinned }}
+          OURS: ${{ github.repository == 'rattle-foundation/rattle' }}
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # red if any job failed or was cancelled, or was skipped while a compiler is pinned: a night that tested nothing is not green.
-          # With nothing pinned the Rattle jobs are skipped on purpose and the summary says so.
+          # With nothing pinned the Rattle jobs are skipped and the summary says so.
           state=green
           case " $RESULTS " in *" failure "*) state=red;; esac
           if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi
           # a job that ran into its time limit is cancelled, and that is red at night; a run that a person cancelled by hand is not
           case " $RESULTS " in *" cancelled "*) if [ "$EVENT" = schedule ]; then state=red; else echo "cancelled by hand: nothing to report"; exit 0; fi;; esac
+          # Here a compiler is always pinned, so a night that found none skipped what needs it: red, so that the commit does not count as
+          # checked. A fork without a pinned compiler stays as quiet as before.
+          if [ "$OURS" = true ] && [ "$PINNED" != true ]; then
+            state=red
+            echo "::error::not run: Rattle's tests and proofs. tools/ci/compiler.json pins no usable compiler."
+          fi
           python3 -B tools/ci/lanes.py report --repo "$REPO" --title "CI lane red: nightly" --state "$state" --url "$URL" --sha "$SHA"
           # the run itself is red too: tools/ci/lanes.py changed reads the runs, and a red night is not "checked"
           if [ "$state" = red ]; then exit 1; fi

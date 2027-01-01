@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The test vectors of RFC 7748, sections 5.2 and 6.1, computed from the specification: AnTT checks each by running

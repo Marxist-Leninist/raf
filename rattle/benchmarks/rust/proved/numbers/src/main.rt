@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same algorithm as ../programs/numbers.rs, as plain Rattle: no run-time checks, and prove shows that none is needed.
 // The input file has one decimal number per line. Parse them, add them up, and print each running total of every

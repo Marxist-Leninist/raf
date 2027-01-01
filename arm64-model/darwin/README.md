@@ -12,6 +12,8 @@ A separate Lean 4 library (`Darwin`) inside `arm64-model/` specifying macOS Appl
   Imports `A64` (`A64.run`, `A64.loaded`, `A64.Returns`), never `A64Test`.
 - `Darwin/Checks.lean` — named satisfiability witnesses and counter-witness refutations.
 - `Darwin/Startup.lean` — the first six instructions at two image offsets, under the supplied entry states.
+- `Darwin/StackArguments.lean` — the stack guard, frame record and loads of the seventh and
+  eighth arguments of an internal call. We assume the caller placed those words at SP and SP + 8.
 - [Entry to main](ENTRY-PATH.md) — a checked startup trace with two scripted library replies.
 - [File sum](FILE-SUM.md) — a two-byte replay from image entry to the exit request.
 - [Exit](EXIT.md) — transfer to the C exit service, conditional status and native probe.

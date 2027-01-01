@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same as wordcount.rs, with SipHash-1-3 written in this file (fixed keys), so that Rust and Rattle compile the
 // same hashing code instead of each calling its own library's.

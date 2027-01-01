@@ -9,12 +9,12 @@
 Checks what the unit tests can't: that the program reads and writes a
 terminal, follows its size, and leaves its settings as they were.
 """
+import atexit
 import fcntl
 import os
 import pty
 import re
 import select
-import signal
 import struct
 import subprocess
 import sys
@@ -37,8 +37,9 @@ class Program:
         self.before = settings(self.theirs)
         self.sent = b""
         env = dict(os.environ, TERM="xterm-256color", NO_COLOR="1")
-        self.child = subprocess.Popen(
-            [path], stdin=self.theirs, stdout=self.theirs, stderr=self.theirs, env=env, start_new_session=True)
+        # In the process group of this test, so that what ends the test (`stack/test.sh` on a signal) ends it too.
+        self.child = subprocess.Popen([path], stdin=self.theirs, stdout=self.theirs, stderr=self.theirs, env=env)
+        atexit.register(self.child.kill)
 
     def resize(self, lines, columns):
         fcntl.ioctl(self.theirs, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, 0, 0))
@@ -95,11 +96,7 @@ def main(path):
     gone.until(rb"0 left")
     os.close(gone.ours)
     os.close(gone.theirs)
-    try:
-        gone.child.wait(20)
-    except subprocess.TimeoutExpired:
-        gone.child.send_signal(signal.SIGKILL)
-        raise
+    gone.child.wait(20)
     print("ui-terminal: ok")
 
 

@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The groups `strings` and `fmt` of generate.py: String, &str and char, and the formatting of values."""
 

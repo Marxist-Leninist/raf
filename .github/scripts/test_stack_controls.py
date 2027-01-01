@@ -136,6 +136,12 @@ class WhatTestShBuilds(unittest.TestCase):
         self.root = root
         self.log = root / "built"
 
+    @staticmethod
+    def heed_signals():
+        """A script can't trap what it was started to ignore, as SIGINT in the background and SIGHUP under nohup."""
+        for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            signal.signal(number, signal.SIG_DFL)
+
     def run_test_sh(self, *args, out="out", **env):
         # One at a time, so that what is built comes in the order of the list.
         env = {"STACK_JOBS": "1", "FAIL": "", "SLOW": "", "LEFT_OUT": "", "HANG": "", **env}
@@ -144,7 +150,9 @@ class WhatTestShBuilds(unittest.TestCase):
         result = subprocess.run(
             ["bash", str(self.root / "stack" / "test.sh"), *args], capture_output=True, text=True,
             env=dict(os.environ, PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
-                     BUILT=str(self.log), STEPS=str(self.root / "steps"), STACK_OUT=str(self.root / out), **env))
+                     BUILT=str(self.log), STEPS=str(self.root / "steps"), STACK_OUT=str(self.root / out),
+                     LC_ALL="C", **env),  # Bash's messages are read, and it translates them
+            preexec_fn=self.heed_signals)
         built = [tuple(line.split()) for line in self.log.read_text().splitlines()]
         return result, built
 
@@ -193,6 +201,65 @@ class WhatTestShBuilds(unittest.TestCase):
             before = folders[:folders.index(shown) + 1] if shown else []
             self.assertEqual(self.shown(result), before, fail)
 
+    def test_a_program_that_does_not_build_fails_the_run(self):
+        for folder, name in (("load", "load"), ("ui-terminal", "ui_terminal")):
+            (self.root / "stack" / folder / "src/main.rs").touch()
+            for only in ("", "1"):
+                result, built = self.run_test_sh(folder, STACK_BUILD_ONLY=only, FAIL=f"bin {name}")
+                self.assertIn(("bin", name), built)
+                self.assertEqual((result.returncode, result.stderr), (1, f"error: bin {name}\n"), (folder, only))
+
+    def test_the_program_of_ui_terminal_is_tested_in_a_terminal(self):
+        folder = self.root / "stack/ui-terminal"
+        (folder / "src/main.rs").touch()
+        (folder / "test.py").write_text("import sys; print('tried', sys.argv[1]); sys.exit(3)")
+        # A python3 that says that it can make a pseudo-terminal: the machine of this test may have none.
+        python = self.root / "bin/python3"
+        python.write_text(f'#!/bin/sh\n[ "$1" = -c ] || exec "{sys.executable}" "$@"\n')
+        python.chmod(0o755)
+        result, _ = self.run_test_sh("ui-terminal")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn(f"tried {self.root / 'out/ui_terminal'}\n", result.stdout)
+        result, _ = self.run_test_sh("ui-terminal", STACK_BUILD_ONLY="1")
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        # Without python3 or a pseudo-terminal it is skipped with a line, but never in CI.
+        python.write_text("#!/bin/sh\nexit 1\n")
+        for ci, status in (("", 0), ("true", 1)):
+            result, _ = self.run_test_sh("ui-terminal", CI=ci)
+            self.assertEqual(result.returncode, status, result.stderr)
+            self.assertIn("test.py", result.stderr if ci else result.stdout)
+        # The program of another crate is only built.
+        (self.root / "stack/load/src/main.rs").touch()
+        result, built = self.run_test_sh("load", CI="true")
+        self.assertIn(("bin", "load"), built)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_the_terminal_test_of_ui_terminal_leaves_no_program_running(self):
+        import pty  # Windows has none, and this file is loaded there too
+        try:
+            for end in pty.openpty():
+                os.close(end)
+        except OSError:
+            self.skipTest("no pseudo-terminal here")
+        program, pid = self.root / "program", self.root / "pid"
+        for first in ("", "echo '0 left'\n"):  # one that test.py waits for, and one that fails it at once: the echo is on
+            pid.unlink(missing_ok=True)
+            program.write_text(f"#!/bin/sh\ntrap '' HUP\necho $$ > '{pid}.new'\nmv '{pid}.new' '{pid}'\n{first}exec sleep 60\n")
+            program.chmod(0o755)
+            test = subprocess.Popen([sys.executable, "-B", STACK / "ui-terminal/test.py", program], stderr=subprocess.DEVNULL,
+                                    start_new_session=True)
+            deadline = time.monotonic() + 20
+            while not pid.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            if not first:
+                os.killpg(test.pid, signal.SIGKILL)  # as test.sh ends a step
+            self.assertNotEqual(test.wait(20), 0)
+            left = int(pid.read_text())
+            while self.alive(left) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.addCleanup(subprocess.run, ["kill", "-KILL", str(left)], stderr=subprocess.DEVNULL)
+            self.assertFalse(self.alive(left), first)
+
     def test_tests_wait_for_the_library_of_their_own_crate(self):
         # some of ui's tests read libui.rlib
         result, _ = self.run_test_sh("ui", STACK_JOBS="8", SLOW="rlib ui")
@@ -232,7 +299,7 @@ class WhatTestShBuilds(unittest.TestCase):
             out = said if read else subprocess.PIPE
             script = subprocess.Popen(
                 ["bash", str(self.root / "stack" / "test.sh"), "ui"], env=env, stdout=out, stderr=out,
-                start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+                start_new_session=True, preexec_fn=self.heed_signals)
             if not read:
                 script.stdout.close()
                 script.stderr.close()
@@ -270,6 +337,41 @@ class WhatTestShBuilds(unittest.TestCase):
         # `test.sh | tee log`: Ctrl+C ends tee too, and the report then goes to a closed pipe.
         status, _ = self.stop_a_hung_run(os.kill, signal.SIGTERM, read=False)
         self.assertEqual(status, 143)
+
+    def test_a_signal_while_a_step_starts_is_reported_after_it(self):
+        # The signal comes before or after the step is a process, and the step that just started is ended and named too.
+        for name, status, old in (("TERM", 143, "      {\n        status=0"), ("TERM", 143, "    pids[n]=$!\n"),
+                                  ("HUP", 129, "    pids[n]=$!\n"), ("INT", 130, "    pids[n]=$!\n")):
+            with self.subTest(signal=name, before=old):
+                self.setUp()
+                self.plant(old, f"    kill -{name} $$\n{old}")
+                result, _ = self.run_test_sh("ui", SLOW="rlib ui")
+                self.assertEqual(result.returncode, status)
+                self.assertIn("test.sh: unfinished: lib ui,", result.stderr)
+                time.sleep(1.5)  # it would have ended by itself
+                self.assertNotIn("end rlib ui", (self.root / "steps").read_text())
+
+    def test_a_step_that_cannot_be_started_is_named(self):
+        # Stands for a system that allows no more processes, which a test can't ask for as root.
+        self.plant("0>&2 2>/dev/null", "0>&2 2>/no/such/folder/file")
+        result, built = self.run_test_sh("ui")
+        self.assertEqual((result.returncode, built), (1, []))
+        self.assertIn("test.sh: could not start lib ui\n", result.stderr)
+
+    def test_a_log_that_cannot_be_opened_is_named(self):
+        # The step's own shell says it, on the stderr that the launch hands back to it.
+        mktemp = self.root / "bin" / "mktemp"
+        mktemp.write_text(f"#!/bin/sh\nmkdir -p '{self.root}/logs/0.err' && echo '{self.root}/logs'\n")
+        mktemp.chmod(0o755)
+        result, _ = self.run_test_sh("ui")
+        self.assertNotEqual(result.returncode, 0)
+        log = re.escape(f"{self.root}/logs/0.err")
+        self.assertRegex(result.stderr, rf"test\.sh: line \d+: {log}: ")  # `cat` names it too, later
+
+    def test_what_bash_says_while_it_starts_a_step_is_not_shown(self):
+        self.plant("      {\n        status=0", "      echo 'child setpgid (1 to 1): Operation not permitted' >&2\n      {\n        status=0")
+        result, _ = self.run_test_sh("ui")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
 
     def test_a_run_that_fails_by_itself_reports_no_unfinished_step(self):
         # ui's tests end a second after they start and are one short, while http's still hang

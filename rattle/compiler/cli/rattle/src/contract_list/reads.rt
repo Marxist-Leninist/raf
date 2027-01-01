@@ -6,59 +6,84 @@
 
 use super::json::Object;
 use super::places::Texts;
-use base::Span;
 use base::checked::to_u32;
-use std::collections::HashSet;
-use syntax::{Item, ItemKind, List, Walk};
+use base::{ItemId, Name, Span};
+use resolve::Definitions;
+use syntax::{Item, ItemKind, List, Origin, TokenKind, Walk};
 
-/// The rules of a `macro_rules!`.
+/// An inline module or a macro definition inside it.
 #[derive(Clone, Copy)]
-struct Rules<'a> {
-    name: &'a str,
+struct Scope<'a> {
+    module: ItemId,
+    rules: Option<&'a str>,
     span: Span,
 }
 
 /// Those in the crate's own files. One in the rules of a macro is listed once, however often the macro is called. What
 /// another crate's macro writes isn't here.
 #[never_panics]
-pub fn list(texts: &Texts<'_>) -> Vec<String> {
-    let mut own = HashSet::new();
-    for text in texts.all() {
-        if text.file().is_some() {
-            for rules in &rules_in(text.items()) {
-                own.insert(rules.name);
-            }
-        }
-    }
-
+pub fn list(texts: &Texts<'_>, definitions: &Definitions) -> Vec<String> {
     let mut calls = Vec::new();
     for (index, text) in texts.all().iter().enumerate() {
-        if text.file().is_none() {
-            continue;
-        }
-        let (code, rules) = (text.code(), rules_in(text.items()));
+        let Some(file) = text.source_index else { continue };
+        let (code, scopes) = (text.code(), scopes_in(text.id, text.items()));
         let (mut position, mut called) = (0usize, None);
+        let (mut path, mut previous) = (0usize, TokenKind::End);
         while position < code.len() {
             let (start, found) = syntax::token_after(code, position);
-            let token = found.map_or("", |it| it.1);
+            let (kind, token) = found.unwrap_or((TokenKind::End, ""));
             if token == "!"
                 && let Some((name, first)) = called
                 && let Some(end) = end_of_call(code, start.saturating_add(1))
             {
                 let span = Span::new(to_u32(first), to_u32(end.saturating_sub(first)));
-                let within = rules.iter().find(|it| contains(it.span, first)).map(|it| it.name);
-                let object = Object::new()
-                    .text("macro", name)
-                    .text("text", code.get(first..end).unwrap_or(""))
-                    .text_or_null("in_rules_of", within)
-                    .json_or_null("at", texts.json(index, span));
-                calls.push(object.end());
+                let scope = scopes.iter().rev().find(|it| contains(it.span, first));
+                let module = scope.map_or(text.id, |it| it.module);
+                let rules = scope.and_then(|it| it.rules);
+                // A bare name in the rules can resolve at a different call site. The definition's
+                // neighbours can't rule out a built-in there, even if they shadow it here.
+                if (rules.is_some() && path == first)
+                    || !definitions.names_own_macro(module, (file, text.id), span, &names(code, path, first))
+                {
+                    let object = Object::new()
+                        .text("macro", name)
+                        .text("text", code.get(first..end).unwrap_or(""))
+                        .text_or_null("in_rules_of", rules)
+                        .json_or_null("at", texts.json(index, span));
+                    calls.push(object.end());
+                }
             }
-            called = if reads_more(token) && !own.contains(token) { Some((token, start)) } else { None };
+            if kind == TokenKind::ColonColon {
+                // `return ::me::file!()` starts with the global root, not `return`.
+                if !matches!(
+                    previous,
+                    TokenKind::Identifier | TokenKind::SelfValue | TokenKind::SelfType | TokenKind::Crate | TokenKind::Super
+                ) {
+                    path = start;
+                }
+            } else if previous != TokenKind::ColonColon {
+                path = start;
+            }
+            previous = kind;
+            called = if reads_more(token) { Some((token, start)) } else { None };
             position = start.saturating_add(token.len().max(1));
         }
     }
     calls
+}
+
+/// Resolve the whole path, so a local `file!` does not hide `core::file!`.
+#[never_panics]
+fn names(code: &str, mut position: usize, last: usize) -> Vec<(Name, Origin)> {
+    let mut parts = Vec::new();
+    while position <= last {
+        let (start, Some((_, token))) = syntax::token_after(code, position) else { break };
+        if token != "::" || parts.is_empty() {
+            parts.push((Name::new(token), Origin::Source));
+        }
+        position = start.saturating_add(token.len().max(1));
+    }
+    parts
 }
 
 #[never_panics]
@@ -70,12 +95,17 @@ fn reads_more(name: &str) -> bool {
 }
 
 #[never_panics]
-fn rules_in<'a>(items: List<'a, Item<'a>>) -> Vec<Rules<'a>> {
-    let (mut found, mut walk) = (Vec::new(), Walk::new(items, ()));
+fn scopes_in<'a>(root: ItemId, items: List<'a, Item<'a>>) -> Vec<Scope<'a>> {
+    let (mut found, mut walk) = (Vec::new(), Walk::new(items, root));
     while let Some(item) = walk.next() {
+        let (module, span) = (*walk.context(), item.span());
         match item.kind() {
-            ItemKind::MacroRules { name, .. } => found.push(Rules { name: name.bare(), span: item.span() }),
-            ItemKind::Module { items: Some(inner), .. } => walk.enter(inner, ()),
+            ItemKind::MacroRules { name, .. } => found.push(Scope { module, rules: Some(name.bare()), span }),
+            ItemKind::Module { name, items: Some(inner) } => {
+                let child = module.child(name.as_str());
+                found.push(Scope { module: child, rules: None, span });
+                walk.enter(inner, child);
+            }
             _ => {}
         }
     }

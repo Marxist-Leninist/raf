@@ -14,15 +14,17 @@ ghost {
     CanRead, Cursor, HasEdges, IsNext, input_of, is_piece, position
 };
 ghost { from Rattle.syntax.specs.Internal.Entries use part_of };
-ghost { from Rattle.syntax.specs.Lookahead use after_token, next_token, token_len };
+ghost { from Rattle.syntax.specs.Lookahead use after_token, at, attr_path_len, next_token, token_len };
 ghost { from Rattle.syntax.specs.Positions use is_edge };
+ghost { from Rattle.syntax.types use Identifier };
 ghost { from RattleLemmas.Lists use get_or_zero as slice_index };
 ghost { from std.Option use get_or as unwrap_or };
 
 use crate::input::{Input, Next};
 use crate::scan;
-use crate::token::TokenKind;
+use crate::token::TokenKind::{self, ColonColon, Identifier};
 use base::Span;
+use limits::MAX_FILE_BYTES;
 use std::marker::Model;
 
 #[derive(Drop)]
@@ -126,6 +128,34 @@ impl<'src> Lexer<'src> {
             .closed_len(self.next.start, self.next.index, only_braces)
     }
 
+    /// The bytes of an attribute name that is a path, `a::b`, from its first byte to the end of its
+    /// last name, with the space between them. It stops before a `::` that no name follows.
+    pub(crate) fn attr_path_len(&self) -> usize
+        ensures { result ≡ attr_path_len self.now.rest }
+        ensures can_read {
+            at Identifier self.now.rest ≡ true → CanRead self.now (attr_path_len self.now.rest)
+        }
+    {
+        let mut prev = Lexer {
+            input: self.input,
+            next: self.next,
+            previous_end: self.previous_end,
+        };
+        for _ in 0..MAX_FILE_BYTES {
+            let mut after = prev.checkpoint();
+            after.advance(after.token_len());
+            if !is_at(&after, ColonColon) {
+                return self.unread().saturating_sub(prev.unread().saturating_sub(prev.token_len()));
+            }
+            after.advance(after.token_len());
+            if !is_at(&after, Identifier) {
+                return self.unread().saturating_sub(prev.unread().saturating_sub(prev.token_len()));
+            }
+            prev = after;
+        }
+        self.unread().saturating_sub(prev.unread().saturating_sub(prev.token_len()))
+    }
+
     /// The text up to the end of the last token that was read.
     pub(crate) fn before(&self) -> &'src [u8] {
         &self.input.as_str().as_bytes()[..self.previous_end as usize]
@@ -225,4 +255,11 @@ impl<'src> Lexer<'src> {
         let Next { start, end, .. } = self.next;
         Span::new(start as u32, (end - start) as u32)
     }
+}
+
+/// Whether the next token is of this kind.
+pub(crate) fn is_at(tokens: &Lexer<'_>, kind: TokenKind) -> bool
+    ensures { result ≡ at kind tokens.now.rest }
+{
+    tokens.peek() == kind
 }

@@ -122,8 +122,8 @@
   "program": "024",
   "documented": "If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.",
   "rustc": "status 2",
-  "today": "differs",
-  "ours": "status 1"
+  "today": "refused",
+  "ours": "error: not supported yet: an `impl dyn` that names a marker which its trait already requires, as in `impl dyn A + Send` where `A: Send` (leave the marker out)"
  },
  {
   "program": "025",
@@ -300,5 +300,75 @@
   "rustc": "status 9",
   "today": "differs",
   "ours": "panics"
+ },
+ {
+  "program": "101",
+  "documented": "A `Display` impl's `fmt` is gathered whole before a writer sees it. So a writer that caps its output can't stop that impl from filling memory, and one that acts on each write, as an indenter does, gives other output. A writer that would fail on the impl's second write gets only one, and doesn't fail.",
+  "rustc": "status 0, output e1d67a31f8a86c43",
+  "today": "differs",
+  "ours": "status 0, output cf4e3416c5835adb"
+ },
+ {
+  "program": "102",
+  "documented": "What is left of an array after a pattern is dropped in an order that goes by the elements which that pattern moved. In rustc, those count too that another pattern of the function moves, even one that never runs. A derived `==` compares fields in their written order.",
+  "rustc": "status 0, output 2ed27c1421e6928d",
+  "today": "differs",
+  "ours": "status 0, output c189b9222ada404c"
+ },
+ {
+  "program": "103",
+  "documented": "What is left of an array after a pattern is dropped in an order that goes by the elements which that pattern moved. In rustc, those count too that another pattern of the function moves, even one that never runs. A derived `==` compares fields in their written order.",
+  "rustc": "status 0, output 80230330b79a703c",
+  "today": "differs",
+  "ours": "status 0, output 658e09c00dedc378"
+ },
+ {
+  "program": "104",
+  "documented": "A function's name takes a pointer's space behind a `dyn`, and if the function is `async` or `unsafe`. So do two mentions of one constructor, or of one generic function, that share an array or a branch's type, as in `[Some, Some]`. A `#[track_caller]` function that is called through a variable, a field or a macro's argument can be given the line that named it.",
+  "rustc": "status 0, output 10159baf262b43a9",
+  "today": "differs",
+  "ours": "status 0, output e6c21e8d260fe718"
+ },
+ {
+  "program": "105",
+  "documented": "`nth` on a `dyn` skips the hidden type's own where the compiler can't see the type: in a generic function that is given the type as a bound, as in `fn boxed<I: Iterator<Item = u32> + 'static>(it: I) -> Box<dyn Iterator<Item = u32>>`. The compiler refuses the step only where the impl is known.",
+  "rustc": "status 0, output 83b26e36cad20540",
+  "today": "differs",
+  "ours": "status 0, output d6e36ebf7a67e41c"
+ },
+ {
+  "program": "106",
+  "documented": "A `where` clause can decide a number differently: one about a type with no parameter, as `P: Into<u64>`, is taken as a hint, and one about `<W<T> as A>::Out` isn't, if an impl gave a callee's result that type. Write the number's type.",
+  "rustc": "refused",
+  "today": "differs",
+  "ours": "status 0, output aa67a169b0bba217"
+ },
+ {
+  "program": "107",
+  "documented": "The library has a few more. Some collections drop in an unusual order, as does a `collect` that stops at an `Err`, forgetting a `drain` also loses the items before its range, and `zip` may take an extra item. An impossible atomic ordering from a variable doesn't panic. An exit can lose an unfinished line that another thread is slow to write out.",
+  "rustc": "status 0, output 1fb3ffcf3df89e31",
+  "today": "differs",
+  "ours": "status 0, output 37517e5f3dc66819"
+ },
+ {
+  "program": "108",
+  "documented": "The library has a few more. Some collections drop in an unusual order, as does a `collect` that stops at an `Err`, forgetting a `drain` also loses the items before its range, and `zip` may take an extra item. An impossible atomic ordering from a variable doesn't panic. An exit can lose an unfinished line that another thread is slow to write out.",
+  "rustc": "status 0, output 469ee2dc9c5550c8",
+  "today": "differs",
+  "ours": "status 0, output 439c616a3beb0faf"
+ },
+ {
+  "program": "109",
+  "documented": "The library has a few more. Some collections drop in an unusual order, as does a `collect` that stops at an `Err`, forgetting a `drain` also loses the items before its range, and `zip` may take an extra item. An impossible atomic ordering from a variable doesn't panic. An exit can lose an unfinished line that another thread is slow to write out.",
+  "rustc": "panics",
+  "today": "differs",
+  "ours": "status 0, output 4355a46b19d348dc"
+ },
+ {
+  "program": "110",
+  "documented": "The library has a few more. Some collections drop in an unusual order, as does a `collect` that stops at an `Err`, forgetting a `drain` also loses the items before its range, and `zip` may take an extra item. An impossible atomic ordering from a variable doesn't panic. An exit can lose an unfinished line that another thread is slow to write out.",
+  "rustc": "status 0, output 7f8951928a3eeac7",
+  "today": "differs",
+  "ours": "status 0, output e15ecdf346e9d274"
  }
 ]

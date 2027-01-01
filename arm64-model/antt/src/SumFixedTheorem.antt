@@ -55,8 +55,19 @@ pub record Frame (s r : State) : Type 0 where
   pub code : r.code ≡ s.code
   pub mem : (x : ℕ) → (x < s.sp - 240 ⊎ s.sp ≤ x) → r.mem x ≡ s.mem x
 
--- What the loop head holds after k passes (s is the state at the start of `sum`).
-pub record LInv (b : ℕ) (s t : State) (k : ℕ) : Type 0 where
+-- What a pass of the loop needs of the state `s` that the call started from: `Start` without the premises about the registers that only the
+-- prologue reads. SumFramed.antt gives it the state after the stack check.
+pub record LoopOk (b : ℕ) (s : State) : Type 0 where
+  pub fits : b + 200 < 18446744073709551616
+  pub mapped : (i : ℕ) → i < 50 → s.code (b + 4 * i) ≡ some (nth sumFixedCodeWords i)
+  pub w0 : s.regs 0 < 18446744073709551616
+  pub user : s.sp < 9223372036854775808
+  pub room : s.regs 28 + 416 ≤ s.sp
+  pub align : s.sp % 16 ≡ 0
+
+-- What the loop head holds after k passes (s is the state at the start of `sum`, m any state whose memory the loop leaves alone outside the
+-- callee's frame).
+pub record LInv (b : ℕ) (s m t : State) (k : ℕ) : Type 0 where
   pub pc : t.pc ≡ b + 56
   pub code : t.code ≡ s.code
   pub r19 : t.regs 19 ≡ s.regs 0
@@ -66,11 +77,11 @@ pub record LInv (b : ℕ) (s t : State) (k : ℕ) : Type 0 where
   pub r29 : t.regs 29 ≡ s.sp - 16
   pub sp : t.sp ≡ s.sp - 224
   pub kept : (i : ℕ) → i ≢ 0 → i ≢ 1 → i ≢ 8 → i ≢ 9 → i ≢ 17 → i ≢ 19 → i ≢ 20 → i ≢ 21 → i ≢ 29 → i ≢ 30 → t.regs i ≡ s.regs i
-  pub mem : (x : ℕ) → (x < s.sp - 240 ⊎ s.sp - 224 ≤ x) → t.mem x ≡ (fixedPro0S13 s).mem x
+  pub mem : (x : ℕ) → (x < s.sp - 240 ⊎ s.sp - 224 ≤ x) → t.mem x ≡ m.mem x
 
-pub passStep : (b : ℕ) (s : State) → Start b s → (k : ℕ) (t : State) → LInv b s t k → k < s.regs 0
-  → (runN 39 t ≡ some (fixedPass0S39 t)) × LInv b s (fixedPass0S39 t) (suc k)
-passStep b s st k t inv lt = (run.0, record { pc = run.1; code = run.2 ∙ inv.code
+pub passStep : (b : ℕ) (s m : State) → LoopOk b s → (k : ℕ) (t : State) → LInv b s m t k → k < s.regs 0
+  → (runN 39 t ≡ some (fixedPass0S39 t)) × LInv b s m (fixedPass0S39 t) (suc k)
+passStep b s m st k t inv lt = (run.0, record { pc = run.1; code = run.2 ∙ inv.code
   ; r19 = fixedPass0Kept t h 19 omega omega omega omega omega omega omega omega ∙ inv.r19
   ; r20 = fixedPass0R20 t h ∙ omega (inv.r20, lt, st.w0)
   ; r21 = fixedPass0R21 t h ∙ omega (inv.r20, inv.r21, lt, st.w0, triS k)
@@ -103,15 +114,18 @@ sumFixed b s st = (fixedExit0S11 lp.0, rw (sym (steps (s.regs 0))) (runSeq 13 (3
       ; c3 = omega (st.room, st.user); c3a = omega (st.room, st.user); c3y = omega (st.room, st.user) }
     pr : (runN 13 s ≡ some (fixedPro0S13 s)) × ((fixedPro0S13 s).pc ≡ b + 56) × ((fixedPro0S13 s).code ≡ s.code)
     pr = fixedPro0Run b s (omega st.atFn) st.mapped st.fits hP
-    inv0 : LInv b s (fixedPro0S13 s) 0
+    ok : LoopOk b s
+    ok = record { fits = st.fits; mapped = st.mapped; w0 = st.w0; user = st.user; room = st.room; align = st.align }
+    inv0 : LInv b s (fixedPro0S13 s) (fixedPro0S13 s) 0
     inv0 = record { pc = pr.1; code = pr.2; r19 = fixedPro0R19 s hP; r20 = fixedPro0R20 s hP; r21 = fixedPro0R21 s hP
       ; r28 = fixedPro0Kept s hP 28 omega omega omega omega omega
       ; r29 = fixedPro0R29 s hP ∙ omega (st.room, st.user); sp = fixedPro0Sp13 s hP ∙ omega (st.room, st.user)
       ; kept = λ i n0 n1 n8 n9 n17 n19 n20 n21 n29 n30. fixedPro0Kept s hP i n9 n19 n20 n21 n29
       ; mem = λ x w. refl }
-    lp : (t : State) × (runN (39 * s.regs 0) (fixedPro0S13 s) ≡ some t) × LInv b s t (0 + s.regs 0)
-    lp = loopGen (s.regs 0) (λ k t. LInv b s t k) fixedPass0S39 (λ k t inv lt. passStep b s st k t inv lt) (s.regs 0) 0 (fixedPro0S13 s) inv0 (le0 (s.regs 0))
-    inv : LInv b s lp.0 (s.regs 0)
+    lp : (t : State) × (runN (39 * s.regs 0) (fixedPro0S13 s) ≡ some t) × LInv b s (fixedPro0S13 s) t (0 + s.regs 0)
+    lp = loopGen (s.regs 0) (λ k t. LInv b s (fixedPro0S13 s) t k) fixedPass0S39
+      (λ k t inv lt. passStep b s (fixedPro0S13 s) ok k t inv lt) (s.regs 0) 0 (fixedPro0S13 s) inv0 (le0 (s.regs 0))
+    inv : LInv b s (fixedPro0S13 s) lp.0 (s.regs 0)
     inv = rw (sym (zeroAdd (s.regs 0))) lp.2
     t : State
     t = lp.0

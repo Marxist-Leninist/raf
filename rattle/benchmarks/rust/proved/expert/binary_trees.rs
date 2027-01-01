@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same trees as ../../programs/binary_trees.rs, in an arena: one Vec holds the nodes, a tree is an index, and
 // freeing a tree is truncating the Vec. No allocation per node.

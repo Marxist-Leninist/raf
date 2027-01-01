@@ -1,0 +1,27 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! HMAC, HKDF and PBKDF2 with a secret key, and the check of a right and a wrong tag.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    let tag = crypto::hmac::hmac_sha256(&secret, &secret);
+    let mut right = crypto::hmac::HmacSha256::new(&secret);
+    right.update(&secret);
+    if !right.verify(&tag) { panic!("the right tag was refused"); }
+    let mut wrong = crypto::hmac::HmacSha256::new(&secret);
+    wrong.update(&[1u8, 2, 3]);
+    if wrong.verify(&tag) { panic!("a wrong tag was accepted"); }
+    core::hint::black_box(crypto::hmac::hmac_sha512(&secret, &secret));
+    // A key longer than a block is hashed first.
+    let mut long = [0u8; 200];
+    for i in 0..200 { long[i] = secret[i % 32]; }
+    core::hint::black_box(crypto::hmac::hmac_sha256(&long, &secret));
+    core::hint::black_box(crypto::hmac::hmac_sha512(&long, &secret));
+    let prk = crypto::hkdf::extract(&[5u8; 16], &secret);
+    let mut out = [0u8; 80];
+    if crypto::hkdf::expand(&prk, &[1u8, 2], &mut out).is_err() { panic!("expand failed"); }
+    core::hint::black_box(&out);
+    if crypto::pbkdf2::pbkdf2_sha256(&secret, &[5u8; 16], 3, &mut out).is_err() { panic!("pbkdf2 failed"); }
+    core::hint::black_box(&out);
+}

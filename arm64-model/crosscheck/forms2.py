@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Forms of our model that ../oracle/compare.py does not have, and variants of its forms that a
 processor test cannot observe (SP as a destination, SP as the base of a load or store).

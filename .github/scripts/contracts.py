@@ -77,36 +77,103 @@ def is_word(c):
     return c.isalnum() or c == "_"
 
 
-def rt_tokens(text):
-    """Tokens of Rattle (Rust-like) source as (text, line). Comments are dropped, a string is one token."""
+class _AnttFinder:
+    """Follow syntax/expand/src/antt_text.rt, not the words in the last few tokens.
+    A whole AnTT block counts as one token in the surrounding Rattle header."""
+
+    def __init__(self):
+        self.depth = 0
+        self.header = None
+        self.after = None
+
+    def opens(self, token):
+        after = self.after
+        if token == "{" and after in ("keyword", "ghost", "opening"):
+            self.after = "text"
+            return True
+
+        # These tokens have their own transitions below. In Rattle they
+        # are keywords, not the identifier consumed by a preceding prefix.
+        name = token.isidentifier() and token not in (
+            "fn", "const", "mut", "dyn", "impl", "ghost", "for", "requires", "ensures")
+        header = self.depth == self.header
+        if after == "fn" and (name or token == "$"):
+            self.header = self.depth
+        elif header and token in (";", "{", "}", ")", "]"):
+            self.header = None
+        if token in ("(", "[", "{"):
+            self.depth += 1
+        elif token in (")", "]", "}"):
+            self.depth = max(0, self.depth - 1)
+
+        self.after = None
+        if token == "$":
+            self.after = "dollar"
+        elif name and after in ("dollar", "prefix"):
+            return False
+        elif token == "prove" and after not in ("keyword", "ghost"):
+            self.after = "prove"
+        elif ((token == "!" and after == "prove") or (token == ":" and after == "ghost name")
+              or (token == "=" and after in ("ghost name", "text"))
+              or (after == "for" and token.startswith('"'))):
+            self.after = "opening"
+        elif token in (":", "+", "&", "const", "dyn", "impl", "mut") or (token == ">" and after == "-"):
+            self.after = "prefix"
+        elif token in ("fn", "ghost", "-") or (header and token == "for"):
+            self.after = token
+        elif token in ("requires", "ensures") or (header and token in CLAUSES) or (token == "*" and after == "keyword"):
+            self.after = "keyword"
+        elif name and after == "keyword":
+            self.after = "opening"
+        elif name and after == "ghost":
+            self.after = "ghost name"
+        return False
+
+
+def rt_tokens(text, *, offsets=None, clauses=False):
+    """Tokens as (text, line), optionally with offsets. For restoration trials
+    switch comment syntax inside a clause or an isolated braced ghost value."""
     out = []
     n = len(text)
     i = 0
     line = 1
+    antt = 0
+    finder = _AnttFinder() if clauses else None
     while i < n:
+        count = len(out)
+        begin = i
         c = text[i]
         if c == "\n":
             line += 1
             i += 1
         elif c.isspace():
             i += 1
-        elif c == "/" and text.startswith("//", i):
+        elif (text.startswith("--", i) and text[i - 1] in ' \t\r\n(){}.;,@⦃⦄"»' if antt else text.startswith("//", i)):
             j = text.find("\n", i)
             i = n if j < 0 else j
-        elif c == "/" and text.startswith("/*", i):
+        elif text.startswith("{-" if antt else "/*", i):
+            opening, closing = ("{-", "-}") if antt else ("/*", "*/")
             depth = 1
             i += 2
             while i < n and depth:
-                if text.startswith("/*", i):
+                if text.startswith(opening, i):
                     depth += 1
                     i += 2
-                elif text.startswith("*/", i):
+                elif text.startswith(closing, i):
                     depth -= 1
                     i += 2
                 else:
                     if text[i] == "\n":
                         line += 1
                     i += 1
+        elif antt and c == "«":
+            # Escaped AnTT names can themselves contain braces and comment markers.
+            i += 1
+            while i < n and text[i] not in "»\n":
+                i += 1
+            if i < n and text[i] == "»":
+                i += 1
+            out.append((text[begin:i], line))
         elif c == '"' or (c in "rb" and _starts_string(text, i)):
             start, start_line = i, line
             i, line = _skip_string(text, i, line)
@@ -133,6 +200,17 @@ def rt_tokens(text):
         else:
             out.append((c, line))
             i += 1
+        if len(out) == count:
+            continue
+        if offsets is not None:
+            offsets.append((begin, i))
+        if antt:
+            if c == "{":
+                antt += 1
+            elif c == "}":
+                antt -= 1
+        elif finder and ((not count and c == "{") or finder.opens(out[-1][0])):
+            antt = 1
     return out
 
 
@@ -263,7 +341,9 @@ def parse_rt(text):
     return parse_tokens(rt_tokens(text))
 
 
-def parse_tokens(toks, macros=0):
+def parse_tokens(toks, macros=0, *, ranges=None):
+    """If requested, record half-open token ranges for trials in tools/contracts/callers.py.
+    Keep all matches, not just the first. Never map text inside a macro onto its expansion."""
     if macros > MAX_MACRO_DEPTH:
         raise ValueError("macros are nested too deeply")
     n = len(toks)
@@ -328,6 +408,9 @@ def parse_tokens(toks, macros=0):
                     end = m - 1
                 key = unique("ghost " + qualified(toks[i + 1][0]))
                 result.ghosts[key] = (tuple(said), line, toks[k][0] == ":")
+                if ranges is not None:
+                    matches = ranges.setdefault((qualified(toks[i + 1][0]), "ghost", ""), [])
+                    matches.append((j, end + 1) if toks[k][0] == "=" and end < n else None)
                 i = end + 1
                 continue
             elif k < n and toks[k][0] == "=":  # `ghost x = value;`: everything up to the `;`
@@ -336,6 +419,9 @@ def parse_tokens(toks, macros=0):
                     m += 1
                 key = unique("ghost " + qualified(toks[i + 1][0]))
                 result.ghosts[key] = (tuple(x[0] for x in toks[i + 2 : m]), line, False)
+                if ranges is not None:
+                    # An unbraced value can collide with a braced one under another cfg.
+                    ranges.setdefault((qualified(toks[i + 1][0]), "ghost", ""), []).append(None)
                 i = m
                 continue
         if t in ("struct", "enum", "union") and i + 1 < n and is_word(toks[i + 1][0][0]):
@@ -380,6 +466,9 @@ def parse_tokens(toks, macros=0):
         elif t in ("impl", "trait", "mod") and i + 1 < n:
             j = i + 1
             while j < n and toks[j][0] not in ("{", ";"):
+                # The semicolon of [T; N] does not end the impl's header.
+                if toks[j][0] == "[":
+                    j = match_close(toks, j, "[", "]")
                 j += 1
             if t == "mod" and j == i + 2 and j < n and is_word(toks[i + 1][0][0]):
                 result.binds[toks[i + 1][0]] = "mod" if toks[j][0] == ";" else "mod {}"
@@ -416,6 +505,7 @@ def parse_tokens(toks, macros=0):
                     break
                 j += 1
             while j < n and (starts_clause(toks, j) or other_clause(toks, j)):
+                start = j
                 kind = toks[j][0]
                 clause_line = toks[j][1]
                 j += 1
@@ -429,10 +519,14 @@ def parse_tokens(toks, macros=0):
                 if j < n and toks[j][0] == "{":
                     end = match_close(toks, j, "{", "}")
                     fn.clauses.append((kind, " ".join(label), tuple(x[0] for x in toks[j + 1 : end]), clause_line))
+                    if ranges is not None and kind == "ensures" and end < n:
+                        ranges.setdefault((qualified(name), kind, " ".join(label)), []).append((start, end + 1))
                     j = end + 1
                 else:
                     break
             result.fns[fn.key] = fn
+            if ranges is not None and j < n and toks[j][0] in ("{", ";"):
+                ranges.setdefault((qualified(name), "end", ""), []).append((j, j))
             if j < n and toks[j][0] == "{":
                 depth += 1
                 scopes.append((depth, name))

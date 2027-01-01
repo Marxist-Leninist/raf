@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! `getdents64` of `std` for Windows (`os/windows/dirs/dirents.rt`), run on Linux over folders of the program's own

@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """The group `kernels` of generate.py: loops that run hundreds of rounds, as the optimizer wants them: division and remainder by
 constants for every integer type, strength reduction, induction variables that wrap, bit tricks, wide multiplication, sieves,

@@ -328,3 +328,17 @@ logic_test(
     program = "second_versions.sh",
     tags = ["runs_program"],
 )
+
+logic_test(
+    name = "two_mains_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = [
+        ":std",
+        "//library/alloc:alloc_files",
+        "//library/core:core_files",
+        "//library/std:std_files",
+    ],
+    program = "two_mains.sh",
+    tags = ["runs_program"],
+)

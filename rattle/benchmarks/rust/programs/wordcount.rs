@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // Count the words of a text file in a HashMap and print the ten most frequent.
 use std::collections::HashMap;

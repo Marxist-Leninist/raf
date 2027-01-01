@@ -90,6 +90,13 @@ impl Sifted {
             tokens.spelling(third),
         ) {
             Role::Inert if !is_alone(tokens, part) => return Err(Error::MalformedAttribute),
+            // A `.rt` file erases only a formatter's own `::skip`; any other `X::skip` is kept, so
+            // the resolver refuses the name instead of the eraser dropping it without a word.
+            Role::Inert
+                if !conditions.allows_any
+                    && tokens.is(second, TokenKind::ColonColon)
+                    && !matches!(tokens.spelling(first), "clippy" | "diagnostic" | "rattlefmt") =>
+                self.kept.push(bytes_of(tokens, part)),
             Role::Inert => {
                 let has_text = tokens.is(second, TokenKind::Eq)
                     && tokens.is(third, TokenKind::Quoted);

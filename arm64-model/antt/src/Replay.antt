@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- One recorded instruction against the model, as test/A64Test/Replay.lean does it: a fresh state, one `step`, then every

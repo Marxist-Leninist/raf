@@ -29,6 +29,7 @@ json::record! {
     pub struct Pin { pub label: String, pub at: (f64, f64), pub count: u32, note: Option<String>, pub kind: Kind }
 }
 json::record! {
+    #[derive(Debug, PartialEq)]
     pub enum Kind { Cafe, Park }
 }
 

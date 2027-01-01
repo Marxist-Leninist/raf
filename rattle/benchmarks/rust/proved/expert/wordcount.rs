@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same count as ../../programs/wordcount.rs, with &str keys that borrow the text (no allocation per word) and the
 // small fast hash function that rustc itself uses.

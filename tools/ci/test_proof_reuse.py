@@ -64,6 +64,37 @@ class Graph(unittest.TestCase):
         for path, kind in (("antt/crates/a/src/lib.rs", "antt_crates"), ("stack/a/src/lib.rs", "stack_crates")):
             self.assertEqual(compare(path)["groups"][kind], {"units": 4, "reused": 1, "coarse": 0})
 
+    def test_cargo_spelling_does_not_change_which_consumers_are_dirty(self):
+        for dependency in ('[dependencies.a]\npath = "../a"',
+                           """[target.'cfg(unix)'.build-dependencies]\nalias = { package = 'a', path = '../a' }""",
+                           '[dev-dependencies]\nalias.workspace = true'):
+            with self.subTest(dependency=dependency):
+                texts = dict(BUILD)
+                texts["antt/Cargo.toml"] += '\n[workspace.dependencies]\nalias = { package = "a", path = "crates/a" }'
+                texts["antt/crates/b/Cargo.toml"] = '[package]\nname = "b"\n' + dependency
+                g = reuse.compare(set(texts), texts, ["antt/crates/a/src/lib.rs"])["groups"]
+                # a -> b -> c; only the unrelated d is reusable.
+                self.assertEqual(g["antt_crates"], {"units": 4, "reused": 1, "coarse": 0})
+
+    def test_workspace_comments_and_non_dependency_paths_do_not_add_edges(self):
+        texts = dict(BUILD)
+        texts["antt/Cargo.toml"] = """[workspace]
+members = [
+    'crates/*', # a closing ] in a comment is not the end
+]
+[workspace.dependencies]
+unused = { path = "unused" }
+"""
+        texts["antt/crates/d/Cargo.toml"] += '\n[package.metadata]\nexample = { path = "../a" }'
+        texts["antt/unused/Cargo.toml"] = "not part of this workspace"
+        self.assertEqual(reuse.crate_graph(texts), reuse.crate_graph(BUILD))
+
+    def test_missing_path_dependency_is_not_an_estimate(self):
+        texts = dict(BUILD)
+        del texts["antt/crates/a/Cargo.toml"]
+        with self.assertRaisesRegex(ValueError, "antt/crates/a/Cargo.toml"):
+            reuse.crate_graph(texts)
+
     def test_inputs_outside_the_crate_trees(self):
         texts = {**BUILD, "stack/test.sh": BUILD["stack/test.sh"].replace("a:a:", "http:a:"),
                  "antt/crates/a/Cargo.toml": '[package]\nname = "antt-cli"'}

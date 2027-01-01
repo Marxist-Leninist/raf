@@ -15,6 +15,12 @@ pub const ACCEPTED: &[(&str, &str)] = &[
     ("attr-lit", "#[a(1, \"x\", 'c', 1.5, true)] fn f() {}"),
     ("attr-neg", "#[a(-1)] fn f() {}"),
     ("attr-path-arg", "#[a(b::c, d = e::f)] fn f() {}"),
+    ("attr-path-main", "#[tokio::main] async fn main() {}"),
+    ("attr-path-test", "#[tokio::test] async fn t() {}"),
+    ("attr-path-derive", "#[serde::derive] struct S;"),
+    ("attr-path-3", "#[a::b::c] fn f() {}"),
+    ("attr-path-inner", "#![a::b] fn f() {}"),
+    ("attr-path-args", "#[a::b(c = 1)] fn f() {}"),
     ("attr-eq-expr", "#[doc = include_str!(\"x\")] fn f() {}"),
     ("attr-eq-lit", "#[doc = \"x\"] fn f() {}"),
     ("attr-trailing", "#[a(b,)] fn f() {}"),
@@ -348,12 +354,6 @@ pub const ACCEPTED: &[(&str, &str)] = &[
 ];
 
 pub const REFUSED: &[(&str, &str, &str)] = &[
-    ("attr-path-main", "#[tokio::main] async fn main() {}", "Unsupported(AttributeMacro)"),
-    ("attr-path-test", "#[tokio::test] async fn t() {}", "Unsupported(AttributeMacro)"),
-    ("attr-path-derive", "#[serde::derive] struct S;", "Unsupported(AttributeMacro)"),
-    ("attr-path-3", "#[a::b::c] fn f() {}", "Unsupported(AttributeMacro)"),
-    ("attr-path-inner", "#![a::b] fn f() {}", "Unsupported(AttributeMacro)"),
-    ("attr-path-args", "#[a::b(c = 1)] fn f() {}", "Unsupported(AttributeMacro)"),
     ("attr-kw-arg", "#[a(fn)] fn f() {}", "ExpectedExpression"),
     ("attr-kw-arg2", "#[a(pub, use, in, mod)] fn f() {}", "ExpectedExpression"),
     ("attr-cfg-attr-unsafe", "#[cfg_attr(a, unsafe(no_mangle))] fn f() {}", "Expected(OpenBrace)"),

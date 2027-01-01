@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // The same algorithm as ../programs/sha256.rs, as plain Rattle: no run-time checks, and prove shows that none is needed.
 // SHA-256 of a file, as many rounds as the second argument says (each round hashes the whole file).

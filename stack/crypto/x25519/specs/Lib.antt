@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- X25519 as RFC 7748 (January 2016) defines it in section 5. Section numbers are RFC 7748's, and the names those

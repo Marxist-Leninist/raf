@@ -365,7 +365,7 @@ class Tree:
 
     def __init__(self, root, base):
         self.root, self.base = root, base
-        self.targets = self.builds = None
+        self.targets = self.builds = self.links = None
         self.ok = self.wild = False
         self.config_changed = False    # set by the caller when the change itself edits a file that Bazel loads
 
@@ -394,6 +394,7 @@ class Tree:
                 real = path[5:] if path.startswith("\0old/") else path
                 target[path] = posixpath.normpath(posixpath.join(posixpath.dirname(real), text))
             current = {p: t for p, t in target.items() if not p.startswith("\0old/")}
+            self.links = current
             both = {**{p[5:]: t for p, t in target.items() if p.startswith("\0old/")}, **current}
             for text, t in zip(texts, target.values()):
                 if re.search(r"[^/.]/+\.\.(?:/|$)", text):   # `a/../b` goes through what `a` is, not through the folder above it
@@ -427,6 +428,23 @@ class Tree:
             steps.add(path)
             steps.add("\0loop")           # a cycle that never ends: nothing is known
         return path
+
+    def reached_by(self, pattern):
+        """The files and folders that the links at paths that `pattern` matches lead to, also through further links, among
+        them the links inside a folder that one leads to. None when git cannot tell."""
+        self._load()
+        if self.targets is None or self.wild:
+            return None
+        found, todo = set(), [p for p in self.links if pattern.match(p)]
+        while todo:
+            steps = set()
+            link = todo.pop()
+            steps.add(self.links[link])
+            self._resolve(self.links[link], self.links, steps=steps)
+            for step in steps - found - {"\0loop"}:
+                todo += [p for p in self.links if p == step or p.startswith(step + "/")]
+            found |= steps
+        return found
 
     def linked(self, path):
         self._load()

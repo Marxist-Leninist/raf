@@ -1,0 +1,18 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! ML-KEM-768 with a fixed key pair: a secret message and a secret z, a right and a forged ciphertext.
+//! The secret vector s is the same in every run: the crate derives it and the public matrix from one seed.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+fn main() {
+    let secret = *core::hint::black_box(&SECRET);
+    let mut seed = [3u8; 64];
+    for i in 0..32 { seed[32 + i] = secret[i]; }
+    let (key, public) = crypto::mlkem768::key_pair(&seed);
+    let (mut sent, shared) = match crypto::mlkem768::encapsulate(&public, &secret) { Some(pair) => pair, None => panic!("encapsulate") };
+    let got = crypto::mlkem768::decapsulate(&key, &sent);
+    if !crypto::ct::eq(&got, &shared) { panic!("the secrets differ"); }
+    sent[0] ^= 1;
+    let other = crypto::mlkem768::decapsulate(&key, &sent);
+    if crypto::ct::eq(&other, &shared) { panic!("a forged ciphertext was accepted"); }
+}

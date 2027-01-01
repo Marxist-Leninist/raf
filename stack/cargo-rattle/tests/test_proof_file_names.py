@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 
 """A file name in specs/, lemmas/ or proofs/ that the compiler can't take is refused: a step gets each of these files as

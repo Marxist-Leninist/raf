@@ -1,0 +1,26 @@
+// Copyright 2026 Rattle Foundation contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Seal secret bytes under a secret key, open them, and refuse a forged tag.
+static SECRET: [u8; 32] = *b"RATTLESTACK-TIMING-SECRET-BYTES!";
+
+fn main() {
+    let key = *core::hint::black_box(&SECRET);
+    let nonce = [9u8; 12];
+    let mut text = [0u8; 100];
+    for i in 0..100 {
+        text[i] = key[i % 32];
+    }
+    let mut sealed = match crypto::aead::seal(&key, &nonce, &[1u8, 2, 3], &text) {
+        Ok(sealed) => sealed,
+        Err(_) => panic!("seal failed"),
+    };
+    match crypto::aead::open(&key, &nonce, &[1u8, 2, 3], &sealed) {
+        Ok(opened) => { core::hint::black_box(opened[0] ^ opened[99]); }
+        Err(_) => panic!("open failed"),
+    }
+    sealed[115] ^= 1;
+    if crypto::aead::open(&key, &nonce, &[1u8, 2, 3], &sealed).is_ok() {
+        panic!("a forged tag was accepted");
+    }
+}

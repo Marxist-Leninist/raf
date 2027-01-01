@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tests of tools/library/compare.py (no compiler and no rustdoc needed):
     python3 -m unittest discover -s tools/library -p 'test_*.py'

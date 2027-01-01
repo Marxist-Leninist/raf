@@ -79,16 +79,24 @@ def main(argv):
             print(f"md_links.py: not a file: {rel}", file=sys.stderr)
             return 2
     files = argv or tracked_markdown()
-    bad = 0
+    bad = unread = 0
     for rel in files:
-        for n, target in broken(rel, (ROOT / rel).read_text(encoding="utf-8")):
+        try:
+            text = (ROOT / rel).read_bytes().decode("utf-8")
+        except UnicodeDecodeError as e:  # another encoding: name it, and read the other files
+            print(f"::error file={rel}::not UTF-8 text at byte {e.start} (counted from 0): "
+                  "save it as UTF-8")
+            unread += 1
+            continue
+        for n, target in broken(rel, text):
             print(f"::error file={rel},line={n}::broken link to {target}")
             bad += 1
-        for n, url in foreign(rel, (ROOT / rel).read_text(encoding="utf-8")):
+        for n, url in foreign(rel, text):
             print(f"::error file={rel},line={n}::link to {url}, a number of another project's tracker; use an issue of rattle-foundation/rattle or none")
             bad += 1
-    print(f"md-links: {len(files)} files, {bad} broken links")
-    return 1 if bad else 0
+    not_read = f", {unread} not UTF-8" if unread else ""
+    print(f"md-links: {len(files)} files, {bad} broken links{not_read}")
+    return 1 if bad or unread else 0
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 // SHA-256 of a file, as many rounds as the second argument says (each round hashes the whole file).
 const K: [u32; 64] = [

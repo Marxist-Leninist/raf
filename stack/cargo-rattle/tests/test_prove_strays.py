@@ -275,7 +275,7 @@ class Strays(test_prove.ProveBase):
         changes = [lambda line: cut(line, files=None), lambda line: cut(line, files="gone"), lambda line: cut(line, files=[]), lambda line: cut(line, files=[{}]),
                    lambda line: cut(line, files=[None]), lambda line: cut(line, included_files=None), lambda line: cut(line, included_files="gone"),
                    lambda line: cut(line, included_files=""), lambda line: cut(line, included_files={}), lambda line: cut(line, included_files=[None])]
-        for change in ["refused", "nothing", "cut", *changes]:
+        for change in ["refused", "nothing", "cut", lambda line: cut(line, crate="elsewhere"), *changes]:
             with self.subTest(change):
                 self.setUp()
                 real = self.exec

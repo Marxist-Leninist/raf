@@ -9,7 +9,7 @@ from native.Bool use eqb
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Option use Option, none, some
 from a64.Word use field
-from a64.Insn use Instr, addImm, addReg, addsImm, addsReg, andReg, andsReg, b, bCond, bl, cbnz, cbz, eorReg, ldp, ldr, movK, movZ, orrReg, ret, stp, str, subImm, subReg, subsImm, subsReg, ubfm
+from a64.Insn use Instr, addImm, addReg, addsImm, addsReg, andReg, andsReg, b, bCond, bl, cbnz, cbz, eorReg, ldp, ldr, ldur, movK, movZ, orrReg, ret, stp, str, stur, subImm, subImmHigh, subReg, subsImm, subsReg, ubfm
 
 -- Bits `hi` down to `lo` of a 32-bit word.
 abbrev pub f : ℕ → ℕ → ℕ → ℕ
@@ -44,7 +44,10 @@ decode x =
       (cond (eqb (f x 23 22) 0) (some (str (f x 4 0) (f x 9 5) (f x 21 10))) none))
  (cond (eqb (f x 31 16) 54879 && eqb (f x 15 10) 0 && eqb (f x 4 0) 0) (some (ret (f x 9 5)))
  (cond (eqb (f x 31 22) 0x34D) (some (ubfm (f x 4 0) (f x 9 5) (f x 21 16) (f x 15 10)))
-  none)))))))))))
+ (cond (eqb (f x 31 22) 0x345) (some (subImmHigh (f x 4 0) (f x 9 5) (f x 21 10)))
+ (cond (eqb (f x 31 21) 0x7C2 && eqb (f x 11 10) 0) (some (ldur 3 (f x 4 0) (f x 9 5) (f x 20 12)))
+ (cond (eqb (f x 31 21) 0x7C0 && eqb (f x 11 10) 0) (some (stur 3 (f x 4 0) (f x 9 5) (f x 20 12)))
+  none))))))))))))))
   where
     -- Writeback with Rt or Rt2 equal to a general-purpose Rn, and LDP with Rt = Rt2, do not decode (CONSTRAINED UNPREDICTABLE).
     ldpStpOk : ℕ → Bool

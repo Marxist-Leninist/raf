@@ -780,7 +780,8 @@ class Real(unittest.TestCase):
     def prove(self, folder, *extra, cache=True):
         env = dict(os.environ, CARGO_RATTLE_HOME=str(self.home), RATTLE_COMPILER=REAL)
         argv = [sys.executable, str(SCRIPT), "rattle", "prove"] + ([] if cache else ["--no-cache"]) + list(extra)
-        done = subprocess.run(argv, cwd=str(folder), env=env, capture_output=True, text=True, timeout=3000)
+        done = subprocess.run(argv, cwd=str(folder), env=env, capture_output=True,
+                              text=True, encoding="utf-8", timeout=3000)
         return done.returncode, done.stderr
 
     def hashes(self, folder, name):

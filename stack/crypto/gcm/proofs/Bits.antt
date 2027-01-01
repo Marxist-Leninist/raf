@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The digits of what `reverse_bits` of src/ghash.rt computes: three steps that swap neighbouring groups of 1, 2 and 4

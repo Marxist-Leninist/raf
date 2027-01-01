@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What `GHash::finish` of src/ghash.rt needs: the last block of GHASH after the padded additional data and ciphertext.

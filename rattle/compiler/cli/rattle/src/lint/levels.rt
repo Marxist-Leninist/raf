@@ -17,6 +17,9 @@ pub enum Lint {
     UnreachableCode,
     Deprecated,
     StdNameCollision,
+    NonSnakeCase,
+    NonCamelCaseTypes,
+    NonUpperCaseGlobals,
     UnfulfilledLintExpectations,
 }
 
@@ -32,6 +35,9 @@ impl Lint {
             Lint::UnreachableCode => "unreachable_code",
             Lint::Deprecated => "deprecated",
             Lint::StdNameCollision => "std_name_collision",
+            Lint::NonSnakeCase => "non_snake_case",
+            Lint::NonCamelCaseTypes => "non_camel_case_types",
+            Lint::NonUpperCaseGlobals => "non_upper_case_globals",
             Lint::UnfulfilledLintExpectations => "unfulfilled_lint_expectations",
         }
     }
@@ -39,7 +45,14 @@ impl Lint {
     /// Whether `unused` stands for it too, as in Rust.
     #[never_panics]
     fn is_unused(self) -> bool {
-        !matches!(self, Lint::Deprecated | Lint::StdNameCollision | Lint::UnfulfilledLintExpectations)
+        !self.is_about_style()
+            && !matches!(self, Lint::Deprecated | Lint::StdNameCollision | Lint::UnfulfilledLintExpectations)
+    }
+
+    /// Whether it is one of Rust's `nonstandard_style`.
+    #[never_panics]
+    pub fn is_about_style(self) -> bool {
+        matches!(self, Lint::NonSnakeCase | Lint::NonCamelCaseTypes | Lint::NonUpperCaseGlobals)
     }
 }
 
@@ -58,6 +71,8 @@ enum Subject {
     One(Lint),
     /// All of them that are about unused code.
     Unused,
+    /// The three about the case of names.
+    NonstandardStyle,
     /// Whatever would warn.
     Warnings,
 }
@@ -86,12 +101,13 @@ impl Setting {
         Setting { expects: None, ..self }
     }
 
-    /// `unused` and `warnings` stand for more lints in Rust, so nothing is said about an `expect` of those.
+    /// `unused` and `warnings` stand for more lints in Rust, so nothing is said about an `expect` of those,
+    /// nor of `nonstandard_style`, which any of its three may fulfill.
     #[never_panics]
     pub fn expectation(self, start: usize, end: usize) -> Option<Expectation> {
         match self.subject {
             Subject::One(lint) => Some(Expectation { lint, span: self.expects?, start, end }),
-            Subject::Unused | Subject::Warnings => None,
+            Subject::Unused | Subject::NonstandardStyle | Subject::Warnings => None,
         }
     }
 }
@@ -105,7 +121,8 @@ pub fn level_of(lint: Lint, settings: &[Setting]) -> (Level, Option<Span>) {
         let changed = match it.subject {
             Subject::One(one) if one != lint => continue,
             Subject::Unused if !lint.is_unused() => continue,
-            Subject::One(_) | Subject::Unused => &mut own,
+            Subject::NonstandardStyle if !lint.is_about_style() => continue,
+            Subject::One(_) | Subject::Unused | Subject::NonstandardStyle => &mut own,
             Subject::Warnings => &mut of_warnings,
         };
         if changed.0 != Level::Forbid {
@@ -296,8 +313,13 @@ fn subject_named(word: &str) -> Option<Subject> {
         "unreachable_code" => Some(Subject::One(Lint::UnreachableCode)),
         "deprecated" => Some(Subject::One(Lint::Deprecated)),
         "std_name_collision" => Some(Subject::One(Lint::StdNameCollision)),
+        "non_snake_case" => Some(Subject::One(Lint::NonSnakeCase)),
+        "non_camel_case_types" => Some(Subject::One(Lint::NonCamelCaseTypes)),
+        "non_upper_case_globals" => Some(Subject::One(Lint::NonUpperCaseGlobals)),
         "unfulfilled_lint_expectations" => Some(Subject::One(Lint::UnfulfilledLintExpectations)),
         "unused" => Some(Subject::Unused),
+        // `bad_style` is its old name.
+        "nonstandard_style" | "bad_style" => Some(Subject::NonstandardStyle),
         "warnings" => Some(Subject::Warnings),
         _ => None,
     }

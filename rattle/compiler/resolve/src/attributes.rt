@@ -65,6 +65,8 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
             attribute.name().span(),
             if is_option(attribute) {
                 Error::OnlyOnCrate
+            } else if is_path_name(attribute) {
+                Error::AttributeMacro
             } else {
                 Error::UnknownAttribute
             },
@@ -73,7 +75,16 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
 }
 
 pub(crate) fn is_unknown(attribute: Attribute<'_>) -> bool {
-    matches!(check_known(attribute), Err((_, Error::UnknownAttribute)))
+    matches!(
+        check_known(attribute),
+        Err((_, Error::UnknownAttribute | Error::AttributeMacro))
+    )
+}
+
+/// The parser keeps a name that is a path (`a::b::c`) as one leaf. Such a name asks for an attribute
+/// macro, which doesn't exist yet, and gets the message the parser gives `#[tokio::]`.
+pub(crate) fn is_path_name(attribute: Attribute<'_>) -> bool {
+    attribute.name().as_str().contains("::")
 }
 
 fn is_bare(attribute: Attribute<'_>) -> bool {

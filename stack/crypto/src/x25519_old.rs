@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! X25519 as `x25519.rs` had it before its code was changed to be proved. Only the tests build it: they compare the

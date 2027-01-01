@@ -9,6 +9,27 @@ reference. Both come from PrivacyOnion's pull request 379, written there for the
 
 
 class Counted:
+    def range_ends(self):
+        # Walk both ends up to the same last item. Include the hole in
+        # Unicode scalar values and both limits of a narrow signed type.
+        rng = self.ends_rng
+        left, right = rng.randint(1, 4), rng.randint(1, 4)
+        bounds = [f"{127 - left - right}i8..=127i8", f"-128i8..={-128 + left + right}i8",
+                  f"'\\u{{{0xd800 - left:x}}}'..='\\u{{{0xe000 + right:x}}}'"]
+        rng.shuffle(bounds)
+        lines = ["{"]
+        for interval in bounds:
+            lines += [f"    let mut ends = {interval};",
+                      f"    let front = ends.nth({left - 1});",
+                      f"    let back = ends.nth_back({right - 1});",
+                      "    let center = ends.next_back();",
+                      '    println!("meeting {} {} {}", front.unwrap() as i32, back.unwrap() as i32, center.unwrap() as i32);',
+                      '    println!("drained {} {}", ends.next().is_none(), ends.next_back().is_none());',
+                      f"    let mut short = {interval};",
+                      f"    let missed = short.nth_back({left + right + 1});",
+                      '    println!("past {} {}", missed.is_none(), short.next().is_none());']
+        return lines + ["}"]
+
     def counted_statement(self, kind, scope, depth, loops, ret):
         """An iterator chain over an array or a `Vec`. Each closure with an effect has a counter in `seen`, which shows when it ran."""
         rng = self.rng

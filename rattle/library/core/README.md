@@ -103,7 +103,7 @@ The pointer ranges `as_ptr_range` and `as_mut_ptr_range` have no contracts. `ele
 
 When a slice lends an array through `as_mut_array`, `first_chunk_mut`, `last_chunk_mut`, either `split_*_chunk_mut` method or `slice::chunk_at_mut`, show that the array ends with length `N` to prove what the slice gets back. The same holds for `try_from` and `try_into` from `&mut [T]` to `&mut [T; N]`. A split gives back both parts in order. A failed request leaves the slice unchanged.
 
-`array::repeat`, `future::pending` and `poll_fn` have no contracts, so `repeat` may panic as far as a proof knows.
+`array::repeat` describes the elements on return, but a caller may still have to rule out a panic. A `future::pending` never gives `Ready`. The contract of `poll_fn` gives its initial closure, not what each poll will do.
 
 Ranges of integers, the iterators of slices, `Vec`, `Option`, `Result`, `bytes`, `chars` and `char_indices`, and `iter`'s adapters and sources say what they yield. So do an array's `into_iter`, a range of `char`s, and a slice's `split` family and `chunk_by`, in terms of each call of their function. A `dyn Iterator` doesn't. A count or an index is exact if the true one fits in a `usize`. An element that an adapter of `iter_mut` passes over or never reaches isn't known to be unchanged.
 

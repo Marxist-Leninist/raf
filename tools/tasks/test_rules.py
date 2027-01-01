@@ -1,4 +1,4 @@
-# Copyright 2026 Open Rattle contributors
+# Copyright 2026 Rattle Foundation contributors
 # SPDX-License-Identifier: Apache-2.0
 """rules.py: commands, files, hidden state, leases, split lists and hostile text. No network, no clock."""
 import json

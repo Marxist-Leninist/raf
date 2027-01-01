@@ -8,7 +8,6 @@ use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
 use Rattle.goal_lemmas.specs.Loops as loops
 from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
 use Rattle.syntax.crate.needs {𝓁} as goal
-from Rattle.syntax.crate.proofs.Tags {𝓁} use same_kinds
 from Rattle.syntax.specs.Internal.Cursor use input_of
 from Rattle.syntax.specs.Internal.Entries use lay
 from Rattle.syntax.specs.Internal.Productions use braced_call, macro_item, macro_rules
@@ -18,7 +17,7 @@ from Rattle.syntax.specs.Lemmas.Grammar.Whole use
     absent_is_whole, file_is_rooted, parses_expansion, piece_is_whole
 from Rattle.syntax.specs.Lemmas.Kept use has_item
 from Rattle.syntax.specs.Lemmas.Loops use braced_call_step
-from Rattle.syntax.specs.Lookahead use after_token, same_kind, starts_braced_call
+from Rattle.syntax.specs.Lookahead use after_token, starts_braced_call
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use refl
@@ -26,10 +25,6 @@ from std.Path use refl
 pub parser-macros-braced_call-returns : goal.parser-macros-braced_call-returns-goal
 unfolding braced_call
 parser-macros-braced_call-returns known = (grind_qf, grind)
-
-pub parser-macros-is_at-returns : goal.parser-macros-is_at-returns-goal
-unfolding same_kind
-parser-macros-is_at-returns known = grind_qf (same_kinds known.peek.result known.args.kind)
 
 pub parser-macros-item_group-returns-then-at : goal.parser-macros-item_group-returns-then-at-goal
 unfolding item_group

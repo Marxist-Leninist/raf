@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // `Command::current_dir` with a folder whose name ends in a dot or a space. Without `\\?\` such a path means the folder

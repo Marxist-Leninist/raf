@@ -1,0 +1,17 @@
+# Copyright 2026 Rattle Foundation contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+# What the default tactic closes. tools/proofs/reach.py names this package for every change of compiler/ too.
+rattle_library(
+    name = "closes",
+    deps = ["//library/std"],
+)
+
+theorem_test(
+    name = "closes_test",
+    size = "medium",
+    crate = ":closes",
+)

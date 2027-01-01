@@ -16,8 +16,9 @@ I matched the 50 merges in [#732](https://github.com/rattle-foundation/rattle/pu
 to GitHub Actions runs, following up on
 [#449](https://github.com/rattle-foundation/rattle/issues/449), now part of
 [#14](https://github.com/rattle-foundation/rattle/issues/14).
-Run this from a full clone with Python 3.10 or newer. It reads Git and
-the [job snapshot](proof-reuse-jobs.json) offline.
+Run this from a full clone with Python 3.11 or newer. Both counters use
+the standard library's `tomllib` to read Cargo manifests. This one reads
+Git and the [job snapshot](proof-reuse-jobs.json) offline.
 
 ```sh
 python3 tools/ci/proof_job_reuse.py
@@ -98,7 +99,7 @@ Across all 50 merges, **187,936 of 252,693** units had unchanged
 inputs. The median share was 99.72%, the range 0% to 100%. The coarser
 mean was 54.15%. Both means clear the original 50% threshold in #449.
 
-From the repository root with Git, Python 3.10 or newer and full history, run
+From the repository root with Git, Python 3.11 or newer and full history, run
 
 ```sh
 python3 tools/ci/proof_reuse.py --ref 248870d637339ce4f33873c161db01575895f483 --merges 50

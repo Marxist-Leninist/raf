@@ -1,4 +1,4 @@
-// Copyright 2026 Open Rattle contributors
+// Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
 
 // Windows calls functions of the program, and each must give back what Microsoft's x64 convention says it must: RBX, RBP, RDI,

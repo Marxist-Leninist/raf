@@ -1,4 +1,4 @@
--- Copyright 2026 Open Rattle contributors
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What counter mode of src/gcm.rt needs: the counter blocks of the nonce, and counter mode as a whole.

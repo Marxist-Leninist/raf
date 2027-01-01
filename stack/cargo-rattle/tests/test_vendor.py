@@ -9,7 +9,10 @@ Run: python3 -m unittest discover -s tests -v
 """
 
 import hashlib
+import itertools
 import json
+import os
+import re
 import shutil
 import socket
 import tempfile
@@ -244,8 +247,187 @@ class VendorTests(unittest.TestCase):
         write_program(self.prog, {"http": self.file_entry("http"),
                                   "mine": {"version": "0.1.0", "path": "vendor/http"}})
         _, err = self.vendor(code=1)
-        self.assertIn("same folder or one holds the other", err)
+        self.assertIn("http and the package mine of this program are the same folder or one holds the other", err)
         self.assertEqual((other / "Rattle.json").read_text(), "{}")
+
+    def test_a_path_package_in_a_vendored_one_stays_however_its_path_is_written(self):
+        write_program(self.prog, {"http": self.file_entry("http")})
+        self.vendor()
+        inner = self.prog / "vendor/http/inner"
+        inner.mkdir()
+        (inner / "Rattle.json").write_text('{"name": "mine", "version": "0.1.0", "crates": {"mine": {"path": "."}}}')
+        for other in ("alpha", "mine", "zulu"):
+            (self.prog / "vendor" / other).mkdir()
+        if os.name != "nt":
+            for link in ("also", "zebra"):  # other names of that folder, which are not its own
+                (self.prog / "vendor" / link).symlink_to("http")
+        for path, out in (("vendor/http/inner", "vendor"), ("Vendor/http/inner", "vendor"), ("vendor/HTTP/inner", "vendor"),
+                          ("VENDOR/Http/inner", "vendor"), ("vendor/http/inner", "Vendor")):
+            if not (self.prog / path).exists() or not (self.prog / out).exists():
+                continue  # here a name in another case is another name
+            mine = {"mine": {"version": "0.1.0", "path": path}}
+            with self.subTest(path=path, out=out):
+                write_program(self.prog, {"http": self.file_entry("http", "0.2.0"), **mine})
+                _, err = self.vendor(out, code=1)
+                self.assertIn("same folder or one holds the other", err)
+                write_program(self.prog, mine)  # no entry names http now, so it would be removed
+                self.vendor(out)
+                self.assertTrue((inner / "Rattle.json").is_file())
+        if (self.prog / "Vendor").exists():  # and the vendor folder itself
+            (inner / "Rattle.json").rename(self.prog / "vendor/Rattle.json")
+            write_program(self.prog, {"http": self.file_entry("http", "0.2.0"), "mine": {"version": "0.1.0", "path": "Vendor"}})
+            self.assertIn("same folder or one holds the other", self.vendor(code=1)[1])
+
+    def test_another_name_of_the_vendor_folder_is_that_folder(self):
+        """On every system: what a Mac answers for `Vendor`, here for a name that no disk takes for `vendor`."""
+        real = os.stat
+        write_program(self.prog, {"http": self.file_entry("http")})
+        self.vendor()
+        for path, packages in itertools.product(("other-name/http/inner", "other-name/http"), ({"http": self.file_entry("http", "0.2.0")}, {})):
+            write_program(self.prog, {**packages, "mine": {"version": "0.1.0", "path": path}})
+            with self.subTest(path=path, packages=len(packages)), mock.patch.object(os, "stat", lambda path, *a, **kw: real(
+                    path if isinstance(path, int) else str(path).replace("other-name", "vendor"), *a, **kw)):
+                _, err = self.vendor(code=len(packages))
+                self.assertEqual("same folder or one holds the other" in err, bool(packages))
+                self.assertTrue((self.prog / "vendor/http/Rattle.json").is_file())
+
+    def test_a_folder_with_the_same_number_on_another_disk_is_another_folder(self):
+        write_program(self.prog, {"http": self.file_entry("http")})
+        self.vendor()
+        (self.dir / "mine").mkdir()
+        real, number = os.stat, os.stat(self.prog / "vendor/http").st_ino
+
+        def stat(path, *a, **kw):
+            info = real(path, *a, **kw)
+            if isinstance(path, int) or Path(path).name != "mine":
+                return info
+            return os.stat_result((info[0], number, info[2] + 1, *info[3:10]))
+        for packages in ({"http": self.file_entry("http", "0.2.0")}, {}):
+            write_program(self.prog, {**packages, "mine": {"version": "0.1.0", "path": "../mine"}})
+            with mock.patch.object(os, "stat", stat):
+                self.vendor()
+            self.assertEqual((self.prog / "vendor/http").exists(), bool(packages))
+
+    def test_path_packages_beside_the_vendored_ones_and_not_there_yet_stop_nothing(self):
+        write_program(self.prog, {"http": self.file_entry("http")})
+        self.vendor()
+        write_program(self.prog, {"http": self.file_entry("http"), "tls": self.file_entry("tls"), "zip": self.file_entry("zip"),
+                                  "mine": {"version": "0.1.0", "path": "vendor/mine"}, "other": {"version": "0.1.0", "path": "../other"}})
+        self.vendor()
+        self.assertEqual(sorted(p.name for p in (self.prog / "vendor").iterdir()), ["http", "tls", "zip"])
+
+    def test_a_path_package_in_a_folder_that_was_renamed_to_another_case_stays(self):
+        write_program(self.prog, {"http": self.file_entry("http")})
+        self.vendor()
+        inner = self.prog / "vendor/HTTP/inner"
+        (self.prog / "vendor/http").rename(self.prog / "vendor/was")
+        (self.prog / "vendor/was").rename(inner.parent)
+        inner.mkdir()
+        (inner / "Rattle.json").write_text('{"name": "mine", "version": "0.1.0", "crates": {"mine": {"path": "."}}}')
+        real = os.stat  # also on a disk that keeps the case it answers for `http` as a Mac does
+        answer = mock.patch.object(os, "stat", lambda path, *a, **kw: real(path if isinstance(path, int) else re.sub(
+            r"(?i)([/\\])vendor[/\\]http(?![^/\\])", r"\1vendor\1HTTP", str(path)), *a, **kw))
+        for path in ("vendor/HTTP/inner", "vendor/http/inner", "Vendor/Http/inner"):
+            mine = {"mine": {"version": "0.1.0", "path": path}}
+            for packages in ({"http": self.file_entry("http", "0.2.0"), **mine}, mine):
+                with self.subTest(path=path, packages=len(packages)):
+                    write_program(self.prog, packages)
+                    with answer:
+                        _, err = self.vendor(code=len(packages) - 1)
+                    self.assertEqual("same folder or one holds the other" in err, len(packages) == 2)
+                    self.assertTrue((inner / "Rattle.json").is_file())
+
+    def a_package_inside_stays(self, path, stat):
+        """`vendor/http` holds a package of the user's, whose entry has PATH, and the system answers with STAT: a new version of
+        `http` is refused, and without an entry for it the folder stays."""
+        inner = self.prog / "vendor/http/inner"
+        write_program(self.prog, {"http": self.file_entry("http")})
+        self.vendor()
+        inner.mkdir()
+        (inner / "Rattle.json").write_text('{"name": "mine", "version": "0.1.0", "crates": {"mine": {"path": "."}}}')
+        for letter in "abcdefghijklmnopqrst":  # other folders of the user's, listed before and after it
+            (self.prog / "vendor" / letter).mkdir()
+        for packages in ({"http": self.file_entry("http", "0.2.0")}, {}):
+            write_program(self.prog, {**packages, "mine": {"version": "0.1.0", "path": path}})
+            with self.subTest(packages=len(packages)):
+                with mock.patch.object(os, "stat", stat):
+                    self.vendor(code=len(packages))
+                self.assertTrue((inner / "Rattle.json").is_file())
+
+    def test_on_a_disk_that_gives_each_folder_the_number_0_the_text_still_decides(self):
+        real = os.stat
+
+        def stat(path, *a, **kw):
+            info = real(path, *a, **kw)
+            return info if "dir_fd" in kw or kw.get("follow_symlinks") or isinstance(path, int) else os.stat_result((info[0], 0, *info[2:10]))
+        self.a_package_inside_stays("vendor/http/inner", stat)
+        self.assertTrue(cargo_rattle._numbers(self.prog / "vendor"))
+        with mock.patch.object(os, "stat", stat):  # the number that the check gets is 0, and it takes it for none
+            self.assertEqual(cargo_rattle._numbers(self.prog / "vendor"), set())
+        (self.dir / "mine").mkdir()
+        write_program(self.prog, {"tls": self.file_entry("tls"), "mine": {"version": "0.1.0", "path": "../mine"}})
+        with mock.patch.object(os, "stat", stat):  # one package beside the vendor folder stops nothing, and http is left over
+            self.vendor()
+            self.assertFalse((self.prog / "vendor/http").exists())
+            for path in ("vendor/tls", "vendor"):
+                write_program(self.prog, {"tls": self.file_entry("tls"), "mine": {"version": "0.1.0", "path": path}})
+                self.assertIn("same folder or one holds the other", self.vendor(code=1)[1])
+
+    def test_a_vendored_folder_that_is_mounted_a_second_time_is_that_folder(self):
+        real, second = os.stat, str(self.dir.resolve() / "second")
+        self.a_package_inside_stays("../second/inner", lambda path, *a, **kw: real(
+            path if isinstance(path, int) else str(path).replace(second, str(self.prog / "vendor/http")), *a, **kw))
+
+    def test_a_vendored_folder_that_was_renamed_to_another_case_is_not_left_over(self):
+        write_program(self.prog, {"http": self.file_entry("http")})
+        self.vendor()
+        (self.prog / "vendor/http").rename(self.prog / "vendor/was")
+        (self.prog / "vendor/was").rename(self.prog / "vendor/HTTP")
+        if os.name != "nt":  # a link to such a folder elsewhere isn't left over either
+            shutil.copytree(self.prog / "vendor/HTTP", self.dir / "elsewhere")
+            (self.prog / "vendor/link").symlink_to(self.dir / "elsewhere")
+        _, err = self.vendor()
+        self.assertEqual((self.prog / "vendor/link").is_symlink(), os.name != "nt")
+        self.assertTrue((self.prog / "vendor/http/Rattle.json").is_file(), err)
+
+    @unittest.skipIf(os.name == "nt", "links need a right on Windows")
+    def test_a_link_in_the_vendor_folder_is_not_followed(self):
+        write_program(self.prog, {"http": self.file_entry("http")})
+        self.vendor()
+        real, links, asked = os.stat, ("mine", "zebra"), []  # one with the name of a package, one with a name of its own
+        for link in links:
+            (self.prog / "vendor" / link).symlink_to(self.dir / "elsewhere")
+
+        def stat(path, *a, **kw):
+            if not isinstance(path, int) and any(up.name in links and up.parent.name == "vendor" for up in (Path(path), *Path(path).parents)):
+                asked.append(kw.get("follow_symlinks", True))
+            return real(path, *a, **kw)
+        write_program(self.prog, {"http": self.file_entry("http"), "mine": {"version": "0.1.0", "path": "../lib"}})
+        with mock.patch.object(os, "stat", stat):
+            self.vendor()
+        self.assertIn(False, asked)
+        self.assertNotIn(True, asked)
+        self.assertTrue(all((self.prog / "vendor" / link).is_symlink() for link in links))
+
+    def test_a_package_that_holds_the_vendor_folder_is_refused_however_its_path_is_written(self):
+        real, lib = os.stat, self.dir / "lib"
+        lib.mkdir()
+        (lib / "Rattle.json").write_text('{"name": "mine", "version": "0.1.0", "crates": {"mine": {"path": "."}}}')
+        for path in ("../lib", "../other-name"):
+            write_program(self.prog, {"http": self.file_entry("http"), "mine": {"version": "0.1.0", "path": path}})
+            with self.subTest(path=path), mock.patch.object(os, "stat", lambda path, *a, **kw: real(
+                    path if isinstance(path, int) else str(path).replace("other-name", "lib"), *a, **kw)):
+                self.assertIn("same folder or one holds the other", self.vendor("../lib/vendor", code=1)[1])
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "a folder that cannot be listed")
+    def test_a_vendor_folder_that_cannot_be_listed_is_written_with_no_delete(self):
+        vendor = self.prog / "vendor"
+        vendor.mkdir()
+        write_program(self.prog, {"http": self.file_entry("http"), "mine": {"version": "0.1.0", "path": "../mine"}})
+        vendor.chmod(0o300)
+        self.addCleanup(vendor.chmod, 0o700)
+        self.vendor("--no-delete")
+        self.assertTrue((vendor / "http/Rattle.json").is_file())
 
     def test_each_folder_has_cargos_checksum_file(self):
         entry = self.file_entry("http", files={"src/lib.rt": "A\n", "specs/s.antt": "B\n"})
@@ -268,7 +450,7 @@ class VendorTests(unittest.TestCase):
                                   "core": self.file_entry("core")})
         out, err = self.vendor(".", code=1)
         self.assertIn("src: ", err)
-        self.assertIn("was not written by `cargo rattle vendor`; move it away", err)
+        self.assertIn("was not written by `cargo rattle vendor`, or can't be read; move it away", err)
         self.assertEqual((mine / "main.rt").read_text(), "mine\n")
         self.assertFalse((self.prog / "core").exists())  # all or nothing
         self.assertEqual(out, "")

@@ -10,6 +10,7 @@ import Darwin.Write.Wide
 import Darwin.Exit
 import Darwin.Startup
 import Darwin.StackGuard
+import Darwin.StackArguments
 import Darwin.FileSum
 import Darwin.Interrupted
 import Darwin.CheckedRetry
@@ -31,6 +32,8 @@ import Darwin.ThroughMain
 import Darwin.Selected
 import Darwin.Commands
 import Darwin.TinyReturn
+import Darwin.TinyImage
+import Darwin.TinyClaim
 import Darwin.FixtureImports
 import Darwin.FixtureCalls
 import Darwin.WriteCost
