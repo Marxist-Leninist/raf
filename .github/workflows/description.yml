@@ -1,6 +1,6 @@
-# Foundation pull requests must explain trusted-base changes and name any AI tooling.
-# The receiving repository controls these two description checks. Scan commits for
-# secrets in every fork, including when a description check fails.
+# What the pull request says about itself: a change to the trusted base explains why it is sound
+# (`## Soundness`), an AI disclosure names the harness and the exact model, and no commit adds a
+# key or token. It runs again when the description is edited, so adding a section is enough.
 #
 # The scripts come from the BASE of the change, never from the change; its commits are only read
 # as data by git. It has no secrets and no write permission, so it is safe for forks.
@@ -47,14 +47,15 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: git fetch --quiet origin "+refs/pull/$PR/head:refs/pr/head"
       - name: A change to the trusted base says why it is sound
-        if: ${{ github.event_name == 'pull_request' && github.repository == 'rattle-foundation/rattle' }}
+        # Downstream fork policy: the PR-description requirement applies to the Foundation upstream.
+        if: ${{ github.repository == 'rattle-foundation/rattle' && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: python3 -B .github/scripts/trusted_base.py "$BASE" refs/pr/head
       - name: An AI disclosure names the harness and the exact model
-        if: ${{ github.event_name == 'pull_request' && github.repository == 'rattle-foundation/rattle' && !cancelled() }}
+        if: ${{ github.repository == 'rattle-foundation/rattle' && github.event_name == 'pull_request' && !cancelled() }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
