@@ -10,20 +10,10 @@
 
 <!-- Write what you did not build, test or reproduce, and why. If you checked everything, write that. -->
 
-## Soundness
-
-<!-- Only if this touches the trusted base (the paths in .github/CODEOWNERS).
-     Say why the change cannot let a false statement through. CI fails
-     without this section when a trusted path changes. Delete it otherwise. -->
-
 ## Checklist
 
 - [ ] I can explain every line of this PR.
 - [ ] I may send this under Apache 2.0 (see CONTRIBUTING.md, inbound = outbound).
 - [ ] Tests or proofs cover the change.
-- [ ] This touches the trusted base (see CONTRIBUTING.md). If so, I explained why the change is sound.
 
-## LLM use
-
-- [ ] No LLM was used.
-- [ ] An LLM helped. Model(s): <!-- Harness (exact model), e.g. Claude Code (claude-opus-5-5) or Antigravity (gemini-4-neon); never a bare tool name --> and what it did: <!-- code / proofs / tests / docs --> Each commit carries an `Assisted-by: Harness (model)` trailer.
+<!-- For a PR to rattle-foundation/rattle, use the Foundation template for its Soundness and model declarations. -->
