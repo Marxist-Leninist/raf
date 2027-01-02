@@ -23,6 +23,8 @@ concurrency:
 jobs:
   review:
     name: dependency review
+    # Private forks without GitHub Advanced Security return HTTP 403 from the dependency-review API.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
