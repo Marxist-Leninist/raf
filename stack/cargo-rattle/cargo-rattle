@@ -12936,96 +12936,104 @@ def cmd_pyext(args):
                   "total exports that check inputs and return a status code" % ex["c_name"], file=sys.stderr)
 
     # 3. Build or locate the Rattle shared library
-    out_root = Path(args.out_dir).resolve() if getattr(args, "out_dir", None) else (
+    out_root = Path(args.out_dir).absolute() if getattr(args, "out_dir", None) else (
         project.folder / "target" / profile / "pyext"
     )
-    pkg_dir = out_root / module_name
-    pkg_dir.mkdir(parents=True, exist_ok=True)
-    lib_in_pkg = None
-
-    if not emit_only:
-        if prebuilt_lib is not None:
-            lib_src = Path(prebuilt_lib).resolve()
-            if not lib_src.is_file():
-                die("--library file not found: %s" % lib_src)
-        else:
-            job = Build(args, "build")
-            order = crate_order(job.project, [crate.name])
-            ok = job.steps(order, "object") and job.build_shared(crate, order)
-            if not ok:
-                sys.exit(FAILED)
-            lib_src = job.out / ("lib%s.so" % crate.name)
-            if not lib_src.is_file():
-                die("expected Rattle shared library was not produced: %s" % lib_src)
-        lib_in_pkg = pkg_dir / ("lib%s.so" % crate.name)
-        shutil.copy2(lib_src, lib_in_pkg)
-
-    # 4. Generate C abi3 source, __init__.py, __init__.pyi, optional _torch_ops.py, and proof metadata
-    proof_meta = pyext.build_proof_metadata(
-        module_name=module_name,
-        version=project.package.version,
-        crate_name=crate.name,
-        exports=exports,
-        proved=proved_ok,
-        target=proof_target,
-        axioms=proof_axioms,
-        proof_steps=proof_steps,
-        library_path=lib_in_pkg,
-        verdict_note=verdict_note,
-    )
-    c_src_text = pyext.generate_c_extension(module_name, exports)
-    c_src_path = out_root / ("_%s.c" % module_name)
-    c_src_path.write_text(c_src_text, encoding="utf-8")
-
-    (pkg_dir / "__init__.py").write_text(
-        pyext.generate_py_init(module_name, exports, proof_meta, torch_ops=torch_ops),
-        encoding="utf-8",
-    )
-    (pkg_dir / "__init__.pyi").write_text(
-        pyext.generate_pyi_stub(module_name, exports, torch_ops=torch_ops),
-        encoding="utf-8",
-    )
-    if torch_ops:
-        (pkg_dir / "_torch_ops.py").write_text(
-            pyext.generate_torch_ops(module_name, exports),
-            encoding="utf-8",
-        )
-    (out_root / "rattle_proof.json").write_text(
-        json.dumps(proof_meta, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-
-    if emit_only:
-        say("Generated", "Python abi3 binding sources in %s (%d export%s, %s)"
-            % (out_root, len(exports), "" if len(exports) == 1 else "s", proof_meta["proof_level"]), quiet)
-        return
-
-    # 5. Compile CPython abi3 extension module
-    cc = find_c_compiler()
-    if cc is None:
-        die("`cargo rattle pyext` needs a C compiler (`cc`, `gcc`, or `clang`) to compile %s" % c_src_path.name)
-    ext_so = pkg_dir / ("_%s%s" % (module_name, pyext._ext_suffix()))
-    say("Compiling", "CPython abi3 extension `%s` via %s" % (ext_so.name, cc.name), quiet)
+    final_root = out_root
     try:
-        pyext.compile_abi3_extension(str(cc), c_src_path, lib_in_pkg, ext_so)
-    except RuntimeError as e:
+        with pyext.OutputPackage(final_root, module_name, crate.name, project.package.version, emit_only) as output:
+            out_root = output.stage
+            pkg_dir = out_root / module_name
+            lib_in_pkg = None
+
+            if not emit_only:
+                if prebuilt_lib is not None:
+                    lib_src = Path(prebuilt_lib).resolve()
+                    if not lib_src.is_file():
+                        die("--library file not found: %s" % lib_src)
+                else:
+                    job = Build(args, "build")
+                    order = crate_order(job.project, [crate.name])
+                    ok = job.steps(order, "object") and job.build_shared(crate, order)
+                    if not ok:
+                        sys.exit(FAILED)
+                    lib_src = job.out / ("lib%s.so" % crate.name)
+                    if not lib_src.is_file():
+                        die("expected Rattle shared library was not produced: %s" % lib_src)
+                lib_in_pkg = pkg_dir / ("lib%s.so" % crate.name)
+                shutil.copy2(lib_src, lib_in_pkg)
+
+            # 4. Generate C abi3 source, __init__.py, __init__.pyi, optional _torch_ops.py, and proof metadata
+            proof_meta = pyext.build_proof_metadata(
+                module_name=module_name,
+                version=project.package.version,
+                crate_name=crate.name,
+                exports=exports,
+                proved=proved_ok,
+                target=proof_target,
+                axioms=proof_axioms,
+                proof_steps=proof_steps,
+                library_path=lib_in_pkg,
+                verdict_note=verdict_note,
+            )
+            c_src_text = pyext.generate_c_extension(module_name, exports)
+            c_src_path = out_root / ("_%s.c" % module_name)
+            c_src_path.write_text(c_src_text, encoding="utf-8", newline="\n")
+
+            (pkg_dir / "__init__.py").write_text(
+                pyext.generate_py_init(module_name, exports, proof_meta, torch_ops=torch_ops),
+                encoding="utf-8", newline="\n",
+            )
+            (pkg_dir / "__init__.pyi").write_text(
+                pyext.generate_pyi_stub(module_name, exports, torch_ops=torch_ops),
+                encoding="utf-8", newline="\n",
+            )
+            if torch_ops:
+                (pkg_dir / "_torch_ops.py").write_text(
+                    pyext.generate_torch_ops(module_name, exports),
+                    encoding="utf-8", newline="\n",
+                )
+            (out_root / "rattle_proof.json").write_text(
+                json.dumps(proof_meta, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8", newline="\n",
+            )
+
+            if emit_only:
+                output.publish()
+                say("Generated", "Python abi3 binding sources in %s (%d export%s, %s)"
+                    % (final_root, len(exports), "" if len(exports) == 1 else "s", proof_meta["proof_level"]), quiet)
+                return
+
+            # 5. Compile CPython abi3 extension module
+            cc = find_c_compiler()
+            if cc is None:
+                die("`cargo rattle pyext` needs a C compiler (`cc`, `gcc`, or `clang`) to compile %s" % c_src_path.name)
+            ext_so = pkg_dir / ("_%s%s" % (module_name, pyext._ext_suffix()))
+            say("Compiling", "CPython abi3 extension `%s` via %s" % (ext_so.name, cc.name), quiet)
+            try:
+                pyext.compile_abi3_extension(str(cc), c_src_path, lib_in_pkg, ext_so)
+            except RuntimeError as e:
+                die(str(e))
+
+            # 6. Optional reproducible PEP 427 wheel packaging
+            whl_path = None
+            if build_wheel_flag:
+                whl_path = pyext.package_wheel(pkg_dir, module_name, project.package.version, out_root, proof_meta)
+                whl_sha = hashlib.sha256(whl_path.read_bytes()).hexdigest()
+                say("Packaged", "%s (sha256=%s)" % (whl_path.name, whl_sha[:16]), quiet)
+
+            output.publish()
+            say("Finished", "Python abi3 package `%s` (%d export%s, %s, contracts=%s) -> %s"
+                % (module_name, len(exports), "" if len(exports) == 1 else "s",
+                   proof_meta["proof_level"], "compiler" if used_contracts_cmd else "source",
+                   final_root / (whl_path.name if whl_path else module_name)), quiet)
+            if not quiet:
+                print("note: Python boundary relies on RFC 0000-python-interop hypotheses H1..H8 "
+                      "(inspect via `%s.hypotheses()` and `%s.__rattle_proof__`)."
+                      % (module_name, module_name), file=sys.stderr)
+    except (OSError, ValueError, RuntimeError) as e:
         die(str(e))
 
-    # 6. Optional reproducible PEP 427 wheel packaging
-    whl_path = None
-    if build_wheel_flag:
-        whl_path = pyext.package_wheel(pkg_dir, module_name, project.package.version, out_root, proof_meta)
-        whl_sha = hashlib.sha256(whl_path.read_bytes()).hexdigest()
-        say("Packaged", "%s (sha256=%s)" % (whl_path.name, whl_sha[:16]), quiet)
-
-    say("Finished", "Python abi3 package `%s` (%d export%s, %s, contracts=%s) -> %s"
-        % (module_name, len(exports), "" if len(exports) == 1 else "s",
-           proof_meta["proof_level"], "compiler" if used_contracts_cmd else "source",
-           whl_path or pkg_dir), quiet)
-    if not quiet:
-        print("note: Python boundary relies on RFC 0000-python-interop hypotheses H1..H8 "
-              "(inspect via `%s.hypotheses()` and `%s.__rattle_proof__`)."
-              % (module_name, module_name), file=sys.stderr)
 
 def cmd_build(args):
     run_build(args, "build")
@@ -26442,7 +26450,7 @@ def _run_command():
     p.add_argument("--library", metavar="FILE",
                    help="wrap an existing Rattle shared library instead of building one")
     p.add_argument("--out-dir", metavar="DIR",
-                   help="output directory (default: target/<profile>/pyext)")
+                   help="output directory (default: target/<profile>/pyext); use a fresh directory for unowned outputs or emit-only after a native build")
     p.set_defaults(fn=cmd_pyext)
 
     p = sub.add_parser(

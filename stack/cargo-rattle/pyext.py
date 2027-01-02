@@ -30,6 +30,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import stat
+import tempfile
 import sys
 import sysconfig
 import zipfile
@@ -1076,6 +1078,197 @@ def compile_abi3_extension(
         )
 
 
+def _plain_directory(path: Path) -> tuple[int, int]:
+    """Check each component without resolving symlinks or Windows reparse points."""
+    path = Path(path).absolute()
+    if ".." in path.parts:
+        raise ValueError(f"unsafe output directory: {path}")
+    for part in reversed((path, *path.parents)):
+        try:
+            info = part.lstat()
+        except FileNotFoundError:
+            part.mkdir()
+            info = part.lstat()
+        if (not stat.S_ISDIR(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)):
+            raise ValueError(f"output path is not a plain directory: {part}")
+    return info.st_dev, info.st_ino
+
+
+def _plain_output_file(path: Path) -> str | None:
+    """Return a SHA-256 only for a regular, unlinked destination."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)):
+        raise ValueError(f"output is not a plain file: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as stream:
+        after = os.fstat(stream.fileno())
+        if (after.st_dev, after.st_ino) != (info.st_dev, info.st_ino) or not stat.S_ISREG(after.st_mode):
+            raise ValueError(f"output changed while opening: {path}")
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class OutputPackage:
+    """Stage a package privately; replace only previously generated, unmodified files.
+
+    The inventory is a local ownership receipt, not a proof attestation. Unexpected
+    files are neither removed nor included in a new wheel. A failed build publishes
+    nothing; an in-process publication failure restores already-replaced files.
+    """
+    INVENTORY = "rattle_pyext_inventory.json"
+
+    def __init__(self, root, module, crate, version, emit_only):
+        self.root = Path(root).absolute()
+        self.module, self.crate = module, crate
+        self.version, self.emit_only = version, emit_only
+        self.pkg = self.root / module
+        self.receipt = self.root / self.INVENTORY
+        self.old = {}
+        self.stage = None
+        self.keep_stage = False
+
+    def _allowed(self, rel):
+        direct = {f"_{self.module}.c", "rattle_proof.json",
+                  f"{self.module}/__init__.py", f"{self.module}/__init__.pyi",
+                  f"{self.module}/_torch_ops.py", f"{self.module}/lib{self.crate}.so",
+                  f"{self.module}/_{self.module}{_ext_suffix()}"}
+        if rel in direct:
+            return True
+        return re.fullmatch(re.escape(self.module) + r"-[A-Za-z0-9_.+!-]+-"
+                            + re.escape(ABI_TAG) + r"-[A-Za-z0-9_]+\.whl", rel) is not None
+
+    def _check_dirs(self):
+        if _plain_directory(self.root) != self.root_id or _plain_directory(self.pkg) != self.pkg_id:
+            raise ValueError("output directory changed during generation")
+
+    def __enter__(self):
+        self.root_id = _plain_directory(self.root)
+        self.pkg_id = _plain_directory(self.pkg)
+        self.receipt_hash = _plain_output_file(self.receipt)
+        if self.receipt_hash is not None:
+            data = json.loads(self.receipt.read_text(encoding="utf-8"))
+            if (not isinstance(data, dict) or data.get("schema") != 1
+                    or data.get("module") != self.module or data.get("crate") != self.crate
+                    or not isinstance(data.get("files"), dict)):
+                raise ValueError("output inventory is invalid or belongs to another package; choose a new output directory")
+            self.old = data["files"]
+            for rel, digest in self.old.items():
+                if (not self._allowed(rel) or not isinstance(digest, str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                    raise ValueError("invalid generated output inventory")
+                if _plain_output_file(self.root / rel) != digest:
+                    raise ValueError(f"previous generated output changed: {rel}; choose a new output directory")
+        if self.emit_only:
+            for rel in (f"{self.module}/lib{self.crate}.so", f"{self.module}/_{self.module}{_ext_suffix()}"):
+                if _plain_output_file(self.root / rel) is not None:
+                    raise ValueError("emit-only needs a separate output directory from an existing native package")
+        self.stage = Path(tempfile.mkdtemp(prefix=".rattle-pyext-", dir=self.root))
+        (self.stage / self.module).mkdir()
+        return self
+
+    def __exit__(self, *exc):
+        # Only this freshly created private staging tree is removed. Incomplete
+        # rollback leaves its recovery copies intact for the owner.
+        if not self.keep_stage:
+            self._check_dirs()
+            shutil.rmtree(self.stage)
+
+    def _replace(self, source, dest):
+        self._check_dirs()
+        parent = dest.parent
+        if os.rename in os.supports_dir_fd and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW"):
+            fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                info = os.fstat(fd)
+                expected = self.root_id if parent == self.root else self.pkg_id
+                if (info.st_dev, info.st_ino) != expected:
+                    raise ValueError("output directory changed during publication")
+                os.replace(source, dest.name, dst_dir_fd=fd)
+            finally:
+                os.close(fd)
+        else:
+            os.replace(source, dest)
+
+    def publish(self):
+        self._check_dirs()
+        lock = self.root / ".rattle-pyext-output.lock"
+        # Refuse another cooperating publisher rather than racing its inventory.
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        info = os.fstat(fd)
+        os.close(fd)
+        try:
+            self._publish_locked()
+        finally:
+            self._check_dirs()
+            current = lock.lstat()
+            if (current.st_dev, current.st_ino) == (info.st_dev, info.st_ino):
+                lock.unlink()
+
+    def _publish_locked(self):
+        self._check_dirs()
+        new = {}
+        for path in self.stage.rglob("*"):
+            if path.is_dir() and not path.is_symlink():
+                continue
+            rel = path.relative_to(self.stage).as_posix()
+            if not self._allowed(rel):
+                raise ValueError(f"unexpected staged output: {rel}")
+            digest = _plain_output_file(path)
+            if digest is None:
+                raise ValueError(f"staged output disappeared: {rel}")
+            new[rel] = digest
+        if not new:
+            raise ValueError("no generated output")
+        for rel in sorted(new):
+            if _plain_output_file(self.root / rel) != self.old.get(rel):
+                raise ValueError(f"refusing unowned or changed output: {rel}; choose a new output directory")
+        if _plain_output_file(self.receipt) != self.receipt_hash:
+            raise ValueError("output inventory changed during generation")
+        receipt = self.stage / self.INVENTORY
+        receipt.write_text(json.dumps({"schema": 1, "module": self.module, "crate": self.crate,
+                                      "files": {**self.old, **new}}, sort_keys=True, indent=2) + "\n",
+                           encoding="utf-8", newline="\n")
+        entries = [(rel, self.old.get(rel), new[rel]) for rel in sorted(new)]
+        entries.append((self.INVENTORY, self.receipt_hash, _plain_output_file(receipt)))
+        backup = self.stage / ".backup"
+        backup.mkdir()
+        done = []
+        try:
+            for rel, expected, digest in entries:
+                self._check_dirs()
+                dest = self.root / rel
+                if _plain_output_file(dest) != expected:
+                    raise ValueError(f"output changed during publication: {rel}")
+                old_copy = backup / str(len(done))
+                if expected is not None:
+                    shutil.copy2(dest, old_copy)
+                    if _plain_output_file(old_copy) != expected:
+                        raise ValueError(f"output changed during backup: {rel}")
+                self._replace(self.stage / rel, dest)
+                done.append((dest, old_copy if expected is not None else None, digest))
+                if _plain_output_file(dest) != digest:
+                    raise ValueError(f"published output verification failed: {rel}")
+        except BaseException:
+            try:
+                for dest, old_copy, digest in reversed(done):
+                    self._check_dirs()
+                    if _plain_output_file(dest) != digest:
+                        raise RuntimeError(f"output changed during rollback; refusing to overwrite: {dest}")
+                    if old_copy is None:
+                        dest.unlink()
+                    else:
+                        self._replace(old_copy, dest)
+            except BaseException:
+                self.keep_stage = True
+                raise RuntimeError(f"output rollback incomplete; recovery copies retained in {self.stage}")
+            raise
+
+
 def package_wheel(
     pkg_dir: Path,
     module_name: str,
@@ -1085,10 +1278,15 @@ def package_wheel(
 ) -> Path:
     """Build a reproducible PEP 427 cp311-abi3 wheel using Python stdlib only."""
     dist_name = _sanitize_c_ident(module_name)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+!-]*", version):
+        raise ValueError("unsupported wheel version")
+    _plain_directory(pkg_dir)
+    _plain_directory(out_dir)
     plat_tag = _platform_tag()
     dist_info = f"{dist_name}-{version}.dist-info"
     whl_path = out_dir / f"{dist_name}-{version}-{ABI_TAG}-{plat_tag}.whl"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if _plain_output_file(whl_path) is not None:
+        raise ValueError(f"refusing existing wheel destination: {whl_path}")
 
     proof_desc = (
         f"Proved via cargo rattle prove ({proof_meta.get('proof_level')}, "
@@ -1120,7 +1318,12 @@ def package_wheel(
 
     entries: list[tuple[str, bytes]] = []
     for f in sorted(pkg_dir.rglob("*")):
-        if f.is_file() and f.suffix != ".pyc" and "__pycache__" not in f.parts:
+        info = f.lstat()
+        if (stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)):
+            raise ValueError(f"wheel input is not a plain path: {f}")
+        if stat.S_ISREG(info.st_mode) and f.suffix != ".pyc" and "__pycache__" not in f.parts:
+            _plain_output_file(f)
             rel = f.relative_to(pkg_dir.parent).as_posix()
             entries.append((rel, f.read_bytes()))
     entries.append((f"{dist_info}/METADATA", metadata))
@@ -1131,10 +1334,19 @@ def package_wheel(
     record_lines.append(f"{dist_info}/RECORD,,\n")
     record_bytes = "".join(record_lines).encode("utf-8")
 
-    with zipfile.ZipFile(whl_path, "w") as zf:
-        for arc, data in entries:
-            _write_reproducible_entry(zf, arc, data)
-        _write_reproducible_entry(zf, f"{dist_info}/RECORD", record_bytes)
+    # A failed zip build leaves no partial wheel at its final name. The hard
+    # link refuses collisions atomically rather than overwriting an unowned file.
+    fd, temp_name = tempfile.mkstemp(prefix=".rattle-wheel-", dir=out_dir)
+    os.close(fd)
+    temporary = Path(temp_name)
+    try:
+        with zipfile.ZipFile(temporary, "w") as zf:
+            for arc, data in entries:
+                _write_reproducible_entry(zf, arc, data)
+            _write_reproducible_entry(zf, f"{dist_info}/RECORD", record_bytes)
+        os.link(temporary, whl_path)
+    finally:
+        temporary.unlink()
     return whl_path
 
 

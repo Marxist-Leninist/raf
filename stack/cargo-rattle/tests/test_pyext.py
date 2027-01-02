@@ -12,6 +12,8 @@ import base64
 import hashlib
 import importlib.util
 import json
+import tempfile
+from unittest import mock
 from pathlib import Path
 import unittest
 import zipfile
@@ -90,6 +92,87 @@ class PyextUnit(unittest.TestCase):
         self.assertIn(".register_fake", torch_py)
         self.assertNotIn("from __future__ import annotations", torch_py)
 
+    def test_generated_output_transaction_preserves_unexpected_and_rolls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "out"
+            with self.pyext.OutputPackage(root, "demo", "demo", "0.1.0", True) as output:
+                (output.stage / "_demo.c").write_text("first")
+                (output.stage / "demo/__init__.py").write_text("first init")
+                output.publish()
+            unrelated = root / "demo/notes.txt"
+            unrelated.write_text("keep me")
+            receipt = root / self.pyext.OutputPackage.INVENTORY
+            before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            with self.pyext.OutputPackage(root, "demo", "demo", "0.1.0", True) as output:
+                (output.stage / "_demo.c").write_text("second")
+                (output.stage / "demo/__init__.py").write_text("second init")
+                replace = output._replace
+                n = 0
+                def fail_once(src, dest):
+                    nonlocal n
+                    n += 1
+                    if n == 2:
+                        raise OSError("injected failure")
+                    return replace(src, dest)
+                with mock.patch.object(output, "_replace", side_effect=fail_once):
+                    with self.assertRaisesRegex(OSError, "injected failure"):
+                        output.publish()
+            self.assertEqual(before, {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()})
+            self.assertEqual(unrelated.read_text(), "keep me")
+            with self.pyext.OutputPackage(root, "demo", "demo", "0.1.0", True) as output:
+                (output.stage / "_demo.c").write_text("second")
+                (output.stage / "demo/__init__.py").write_text("second init")
+                output.publish()
+            self.assertEqual((root / "_demo.c").read_text(), "second")
+            self.assertEqual(unrelated.read_text(), "keep me")
+            self.assertIn("_demo.c", json.loads(receipt.read_text())["files"])
+
+    def test_generated_output_rejects_collision_and_modified_owned_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "out"
+            root.mkdir()
+            (root / "_demo.c").write_text("mine")
+            with self.pyext.OutputPackage(root, "demo", "demo", "0.1.0", True) as output:
+                (output.stage / "_demo.c").write_text("generated")
+                with self.assertRaisesRegex(ValueError, "unowned"):
+                    output.publish()
+            self.assertEqual((root / "_demo.c").read_text(), "mine")
+            root2 = Path(tmp).resolve() / "out2"
+            with self.pyext.OutputPackage(root2, "demo", "demo", "0.1.0", True) as output:
+                (output.stage / "_demo.c").write_text("generated")
+                output.publish()
+            (root2 / "_demo.c").write_text("edited")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                with self.pyext.OutputPackage(root2, "demo", "demo", "0.1.0", True):
+                    pass
+            self.assertEqual((root2 / "_demo.c").read_text(), "edited")
+
+    def test_staged_wheel_excludes_unowned_and_emit_only_does_not_replace_native(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "out"
+            with self.pyext.OutputPackage(root, "demo", "demo", "0.1.0", False) as output:
+                (output.stage / "demo/__init__.py").write_text("first")
+                (output.stage / "demo/libdemo.so").write_bytes(b"fixture only; not executable")
+                proof = self.pyext.build_proof_metadata("demo", "0.1.0", "demo", [], proved=False)
+                wheel = self.pyext.package_wheel(output.stage / "demo", "demo", "0.1.0", output.stage, proof)
+                wheel_name = wheel.name
+                output.publish()
+            unrelated = root / "demo/notes.txt"
+            unrelated.write_text("mine")
+            first = (root / wheel_name).read_bytes()
+            with self.pyext.OutputPackage(root, "demo", "demo", "0.1.0", False) as output:
+                (output.stage / "demo/__init__.py").write_text("first")
+                (output.stage / "demo/libdemo.so").write_bytes(b"fixture only; not executable")
+                self.pyext.package_wheel(output.stage / "demo", "demo", "0.1.0", output.stage, proof)
+                output.publish()
+            self.assertEqual(first, (root / wheel_name).read_bytes())
+            with zipfile.ZipFile(root / wheel_name) as zf:
+                self.assertNotIn("demo/notes.txt", zf.namelist())
+            self.assertEqual(unrelated.read_text(), "mine")
+            with self.assertRaisesRegex(ValueError, "separate output directory"):
+                with self.pyext.OutputPackage(root, "demo", "demo", "0.1.0", True):
+                    pass
+
     def test_legacy_raw_pointer_pair_abi(self):
         fn_obj = {
             "name": "rattle_dot_f32",
@@ -131,6 +214,10 @@ class PyextUnit(unittest.TestCase):
             whl1 = self.pyext.package_wheel(pkg, "tiny_mod", "0.1.0", root / "out1", proof)
             whl2 = self.pyext.package_wheel(pkg, "tiny_mod", "0.1.0", root / "out2", proof)
             self.assertEqual(whl1.read_bytes(), whl2.read_bytes(), "wheel build must be byte-reproducible")
+            before = whl1.read_bytes()
+            with self.assertRaisesRegex(ValueError, "existing wheel"):
+                self.pyext.package_wheel(pkg, "tiny_mod", "0.1.0", root / "out1", proof)
+            self.assertEqual(before, whl1.read_bytes())
 
             with zipfile.ZipFile(whl1, "r") as zf:
                 rec = zf.read("tiny_mod-0.1.0.dist-info/RECORD").decode("utf-8")
@@ -148,6 +235,54 @@ class PyextUnit(unittest.TestCase):
 
 
 class PyextCLI(ForeignBase):
+    def _output_fixture(self):
+        code, _, err = self.run_in(self.work, "new", "demo", "--lib")
+        self.assertEqual(code, 0, err)
+        folder = self.work / "demo"
+        write(folder / "src/lib.rt", '#[total]\n#[unsafe(no_mangle)]\npub extern "C" fn f(x: u64) -> u64 { x }\n')
+        return folder
+
+    def test_repeat_emit_only_preserves_unrelated_outputs_and_failed_build(self):
+        folder = self._output_fixture()
+        out = self.work / "generated"
+        code, _, err = self.run_in(folder, "pyext", "--emit-only", "--out-dir", str(out))
+        self.assertEqual(code, 0, err)
+        (out / "demo/notes.txt").write_text("preserve")
+        code, _, err = self.run_in(folder, "pyext", "--emit-only", "--out-dir", str(out), "--torch-ops")
+        self.assertEqual(code, 0, err)
+        before = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+        self.assertIn(Path("demo/_torch_ops.py"), before)
+        code, _, err = self.run_in(folder, "pyext", "--out-dir", str(out), "--library", str(self.work / "absent.so"))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(before, {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()})
+
+    def test_output_path_refuses_directory_or_file_symlink_and_nested_non_directory(self):
+        folder = self._output_fixture()
+        outer = self.work / "external"
+        outer.mkdir()
+        sentinel = outer / "user.txt"
+        sentinel.write_text("untouched")
+        redirected = self.work / "redirected"
+        try:
+            redirected.symlink_to(outer, target_is_directory=True)
+        except OSError:
+            self.skipTest("symbolic links unavailable")
+        code, _, err = self.run_in(folder, "pyext", "--emit-only", "--out-dir", str(redirected / "nested"))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(list(outer.iterdir()), [sentinel])
+        out = self.work / "out"
+        (out / "demo").mkdir(parents=True)
+        (out / "demo/__init__.py").symlink_to(sentinel)
+        code, _, err = self.run_in(folder, "pyext", "--emit-only", "--out-dir", str(out))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(sentinel.read_text(), "untouched")
+        self.assertFalse((out / "_demo.c").exists())
+        blocked = self.work / "file"
+        blocked.write_text("do not alter")
+        code, _, err = self.run_in(folder, "pyext", "--emit-only", "--out-dir", str(blocked / "nested"))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(blocked.read_text(), "do not alter")
+
     def test_help_lists_options(self):
         code, out, err = run_cargo_rattle("pyext", "--help")
         self.assertEqual(code, 0, err)
