@@ -1,0 +1,124 @@
+{
+  "schema": "rattle-binary-dory-sm75-silicon-v1",
+  "verified_utc": "2027-01-02T04:49:59Z",
+  "gpu": "NVIDIA GeForce GTX 1660 SUPER",
+  "sm": "sm_75",
+  "ptxas_version": "CUDA 12.8 V12.8.93",
+  "ptx_sha256": "c7923912bb9d0e577c01958c96f61ad71834214b05c0872dbaeb4f4b4f14fa34",
+  "ptxas_zero_stack_zero_spill": true,
+  "kernels_verified": 6,
+  "kernel_benchmarks": {
+    "bipolar_sign_scale_f32": {
+      "max_abs_err": 0.0,
+      "rattle_ms": 0.01641,
+      "torch_ms": 0.03595,
+      "speedup": 2.19,
+      "stack_bytes": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "regs": 18
+    },
+    "relu2_ste_f32": {
+      "max_abs_err": 0.0,
+      "rattle_ms": 0.01623,
+      "torch_ms": 0.08303,
+      "speedup": 5.12,
+      "stack_bytes": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "regs": 16
+    },
+    "symlog4_step_u32": {
+      "mismatches": 0,
+      "rattle_ms": 0.02021,
+      "torch_ms": 0.13279,
+      "speedup": 6.57,
+      "stack_bytes": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "regs": 18
+    },
+    "binary_dory_elr_anchor_f32": {
+      "max_abs_err": 3.5762786865234375e-07,
+      "rattle_ms": 0.01619,
+      "torch_ms": 0.05381,
+      "speedup": 3.32,
+      "stack_bytes": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "regs": 14
+    },
+    "gdp_householder_step_f32": {
+      "max_abs_err": 9.5367431640625e-07,
+      "rattle_ms": 0.01963,
+      "torch_ms": 0.05291,
+      "speedup": 2.7,
+      "stack_bytes": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "regs": 18
+    },
+    "binary_dory_soft_snr_step_f32": {
+      "mismatches_out_of_262144": 0,
+      "rattle_ms": 0.01879,
+      "torch_ms": 0.26869,
+      "speedup": 14.3,
+      "stack_bytes": 0,
+      "spill_stores": 0,
+      "spill_loads": 0,
+      "regs": 13
+    }
+  },
+  "coherent_1bit_loop_drift_K1_to_K16": {
+    "K1": {
+      "naive_q1_0_l2_err": 2.4396,
+      "naive_q1_0_cos": 0.989,
+      "rattle_dory_elr_l2_err": 1.2808,
+      "rattle_dory_elr_cos": 0.99428
+    },
+    "K2": {
+      "naive_q1_0_l2_err": 4.9079,
+      "naive_q1_0_cos": 0.9614,
+      "rattle_dory_elr_l2_err": 1.8682,
+      "rattle_dory_elr_cos": 0.98075
+    },
+    "K4": {
+      "naive_q1_0_l2_err": 10.3935,
+      "naive_q1_0_cos": 0.88905,
+      "rattle_dory_elr_l2_err": 2.1279,
+      "rattle_dory_elr_cos": 0.95291
+    },
+    "K8": {
+      "naive_q1_0_l2_err": 25.2574,
+      "naive_q1_0_cos": 0.75969,
+      "rattle_dory_elr_l2_err": 1.824,
+      "rattle_dory_elr_cos": 0.93621
+    },
+    "K16": {
+      "naive_q1_0_l2_err": 69.6853,
+      "naive_q1_0_cos": 0.59438,
+      "rattle_dory_elr_l2_err": 1.4455,
+      "rattle_dory_elr_cos": 0.9487
+    }
+  },
+  "converged_4hop_pointer_chasing_2seed_ablation": {
+    "task": "4-hop_iterative_pointer_chasing_8keys_2seed_420steps",
+    "wall_s": 32.41,
+    "peak_vram_mib": 127.3,
+    "naive_q1_loop_mean": {
+      "K1": {"nll": 4.1269, "acc": 0.551},
+      "K2": {"nll": 1.0044, "acc": 0.7464},
+      "K4": {"nll": 0.0968, "acc": 0.9687}
+    },
+    "non_looped_mean": {
+      "K1": {"nll": 0.0722, "acc": 0.98},
+      "K2": {"nll": 0.0722, "acc": 0.98},
+      "K4": {"nll": 0.0722, "acc": 0.98}
+    },
+    "rattle_dory_mean": {
+      "K1": {"nll": 1.3555, "acc": 0.7337},
+      "K2": {"nll": 0.3326, "acc": 0.9043},
+      "K4": {"nll": 0.0696, "acc": 0.9792}
+    }
+  }
+}

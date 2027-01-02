@@ -1,0 +1,242 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+// Pure-Rattle Turing `sm_75` FP32/u32 GPU kernels for Binary Transformers and
+// Binary Looped Dory 4B 2.0-style Transformers (backed by zero-axiom BinaryDoryMath.antt).
+
+#![targets("x86_64-linux", "x86_64-windows")]
+
+unsafe extern "C" {
+    safe fn rattle_gpu_thread_index_x() -> u32;
+    safe fn rattle_gpu_block_dim_x() -> u32;
+    safe fn rattle_gpu_block_index_x() -> u32;
+    safe fn rattle_gpu_abs_f32(x: f32) -> f32;
+    safe fn rattle_gpu_min_f32(a: f32, b: f32) -> f32;
+    safe fn rattle_gpu_max_f32(a: f32, b: f32) -> f32;
+    safe fn rattle_gpu_clamp_f32(x: f32, lo: f32, hi: f32) -> f32;
+    safe fn rattle_gpu_fma_rn_f32(a: f32, b: f32, c: f32) -> f32;
+    safe fn rattle_gpu_bipolar_sign_f32(x: f32) -> f32;
+    safe fn rattle_gpu_relu2_f32(x: f32) -> f32;
+    safe fn rattle_gpu_ste_clip_f32(grad: f32, x: f32, bound: f32) -> f32;
+    safe fn rattle_gpu_symlog4_step_u32(rank: u32, dir_up: u32, move_ok: u32) -> u32;
+    safe fn rattle_gpu_binary_dory_elr_f32(
+        h_in: f32,
+        h_prev: f32,
+        h_core: f32,
+        z_alpha: f32,
+        gamma: f32,
+        a_min: f32,
+        a_max: f32,
+    ) -> f32;
+}
+
+#[inline(always)]
+fn index() -> usize {
+    let tid = rattle_gpu_thread_index_x() as usize;
+    let bdim = rattle_gpu_block_dim_x() as usize;
+    let bid = rattle_gpu_block_index_x() as usize;
+    bid.wrapping_mul(bdim).wrapping_add(tid)
+}
+
+/// 1-bit bipolar weight projection with per-row L1 scale: `out[r,c] = scale[r] * sign(w[r,c])`.
+///
+/// # Safety
+///
+/// `w_lat` and `out` hold `rows * cols` elements; `row_scales` holds `rows` elements.
+#[kernel]
+pub unsafe fn bipolar_sign_scale_f32(
+    w_lat: *const f32,
+    row_scales: *const f32,
+    out: *mut f32,
+    rows: u32,
+    cols: u32,
+) {
+    let i = index();
+    let total = (rows as usize).wrapping_mul(cols as usize);
+    if i < total && cols != 0 {
+        let r = i / (cols as usize);
+        unsafe {
+            let s = *row_scales.add(r);
+            let sg = rattle_gpu_bipolar_sign_f32(*w_lat.add(i));
+            *out.add(i) = s * sg;
+        }
+    }
+}
+
+/// Fused ReLU^2 forward (`y_out`) + Straight-Through Estimator clipped backward (`dx_out`).
+///
+/// # Safety
+///
+/// `x`, `dy`, `y_out`, and `dx_out` each hold at least `n` elements.
+#[kernel]
+pub unsafe fn relu2_ste_f32(
+    x: *const f32,
+    dy: *const f32,
+    y_out: *mut f32,
+    dx_out: *mut f32,
+    ste_bound: f32,
+    n: u32,
+) {
+    let i = index();
+    if i < n as usize {
+        unsafe {
+            let xv = *x.add(i);
+            let dv = *dy.add(i);
+            *y_out.add(i) = rattle_gpu_relu2_f32(xv);
+            let pos = rattle_gpu_max_f32(xv, 0.0f32);
+            let raw_dx = 2.0f32 * pos * dv;
+            *dx_out.add(i) = rattle_gpu_ste_clip_f32(raw_dx, xv, ste_bound);
+        }
+    }
+}
+
+/// Branchless saturating 4-bit SYMLOG4 rank step (`0..=15`) with exact zero-crossing flip flag.
+///
+/// # Safety
+///
+/// `ranks_in`, `dir_up`, `move_ok`, `ranks_out`, and `flips_out` each hold at least `n` elements.
+#[kernel]
+pub unsafe fn symlog4_step_u32(
+    ranks_in: *const u32,
+    dir_up: *const u32,
+    move_ok: *const u32,
+    ranks_out: *mut u32,
+    flips_out: *mut u32,
+    n: u32,
+) {
+    let i = index();
+    if i < n as usize {
+        unsafe {
+            let r = *ranks_in.add(i);
+            let d = *dir_up.add(i);
+            let m = *move_ok.add(i);
+            let nr = rattle_gpu_symlog4_step_u32(r, d, m);
+            let is_flip = if m != 0u32 && ((r == 7u32 && d != 0u32) || (r == 8u32 && d == 0u32)) {
+                1u32
+            } else {
+                0u32
+            };
+            *ranks_out.add(i) = nr;
+            *flips_out.add(i) = is_flip;
+        }
+    }
+}
+
+/// Contractive Binary Looped Dory 4B 2.0 Elastic Latent Recurrence + Prelude Anchor step.
+///
+/// Computes `h_next = (1 - alpha) * h_prev + alpha * ((1 - gamma) * h_core + gamma * h_in)`
+/// via hardware `rattle_gpu_binary_dory_elr_f32` (`sm_75`+ `tanh.approx.f32`).
+///
+/// # Safety
+///
+/// `h_in`, `h_prev`, `h_core`, and `out` each hold at least `n` elements.
+#[kernel]
+pub unsafe fn binary_dory_elr_anchor_f32(
+    h_in: *const f32,
+    h_prev: *const f32,
+    h_core: *const f32,
+    out: *mut f32,
+    z_alpha: f32,
+    gamma: f32,
+    a_min: f32,
+    a_max: f32,
+    n: u32,
+) {
+    let i = index();
+    if i < n as usize {
+        unsafe {
+            *out.add(i) = rattle_gpu_binary_dory_elr_f32(
+                *h_in.add(i),
+                *h_prev.add(i),
+                *h_core.add(i),
+                z_alpha,
+                gamma,
+                a_min,
+                a_max,
+            );
+        }
+    }
+}
+
+/// Binary-projected Gated DeltaProduct (GDP) contractive Householder state transition.
+///
+/// Clamps `beta` to `[0, 2]` (enforcing `||I - beta k k^T||_2 <= 1`) and `alpha` to `[0, 0.9999]`,
+/// then updates `S_out = alpha * (S_prev - beta * (S_prev . k) * k) + beta * v_write`.
+///
+/// # Safety
+///
+/// `s_prev`, `k_dot_s`, `k_unit`, `v_write`, and `s_out` each hold at least `n` elements.
+#[kernel]
+pub unsafe fn gdp_householder_step_f32(
+    s_prev: *const f32,
+    k_dot_s: *const f32,
+    k_unit: *const f32,
+    v_write: *const f32,
+    s_out: *mut f32,
+    alpha: f32,
+    beta: f32,
+    n: u32,
+) {
+    let i = index();
+    if i < n as usize {
+        let a_c = rattle_gpu_clamp_f32(alpha, 0.0f32, 0.9999f32);
+        let b_c = rattle_gpu_clamp_f32(beta, 0.0f32, 2.0f32);
+        let neg_b = 0.0f32 - b_c;
+        unsafe {
+            let sp = *s_prev.add(i);
+            let kd = *k_dot_s.add(i);
+            let ku = *k_unit.add(i);
+            let vw = *v_write.add(i);
+            let refl = rattle_gpu_fma_rn_f32(neg_b * kd, ku, sp);
+            *s_out.add(i) = rattle_gpu_fma_rn_f32(a_c, refl, b_c * vw);
+        }
+    }
+}
+
+/// Fused Soft-SNR + Sign-Flip Hysteresis + 1/K Shared-Core Flip Scaling on 4-bit SYMLOG4 ranks.
+///
+/// # Safety
+///
+/// `ranks_in`, `u_grad`, `rnd`, and `ranks_out` each hold at least `n` elements.
+#[kernel]
+pub unsafe fn binary_dory_soft_snr_step_f32(
+    ranks_in: *const u32,
+    u_grad: *const f32,
+    rnd: *const f32,
+    ranks_out: *mut u32,
+    inv_rms: f32,
+    z_min: f32,
+    z_flip: f32,
+    slope: f32,
+    p_max: f32,
+    flip_damp: f32,
+    loop_k_inv: f32,
+    n: u32,
+) {
+    let i = index();
+    if i < n as usize {
+        let k_scale = rattle_gpu_clamp_f32(loop_k_inv, 0.0f32, 1.0f32);
+        let p_cap = rattle_gpu_clamp_f32(p_max, 0.0f32, 0.5f32);
+        let f_damp = rattle_gpu_clamp_f32(flip_damp, 0.0f32, 1.0f32);
+        unsafe {
+            let r = *ranks_in.add(i);
+            let z = *u_grad.add(i) * inv_rms;
+            let az = rattle_gpu_abs_f32(z);
+            let dir_up = if z < 0.0f32 { 1u32 } else { 0u32 };
+            let is_flip = (r == 7u32 && dir_up != 0u32) || (r == 8u32 && dir_up == 0u32);
+            let thr = if is_flip { z_flip } else { z_min };
+            let mut prob = if az > thr {
+                rattle_gpu_min_f32((az - thr) * slope, p_cap)
+            } else {
+                0.0f32
+            };
+            if is_flip {
+                prob = prob * f_damp * k_scale;
+            }
+            if r == 0u32 || r == 15u32 {
+                prob = prob * 0.25f32;
+            }
+            let mv = if *rnd.add(i) < prob { 1u32 } else { 0u32 };
+            *ranks_out.add(i) = rattle_gpu_symlog4_step_u32(r, dir_up, mv);
+        }
+    }
+}

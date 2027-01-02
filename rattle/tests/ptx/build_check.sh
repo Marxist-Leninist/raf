@@ -298,3 +298,48 @@ done
     "$here/../../examples/jetson_loopgate_math/src/sm75.rt"
 "$emit_ptx" --target sm_75 --crate-name jetson_loopgate_math_sm75 --output jetson_loopgate_math_sm75.ptx jetson_loopgate_math_sm75.bodies core.bodies
 cmp "$here/../../examples/jetson_loopgate_math/sm_75.ptx" jetson_loopgate_math_sm75.ptx
+
+# Binary Transformer + Binary Looped Dory 4B 2.0 builtins (sm_70+ bipolar_sign/relu2/ste_clip/symlog4_step, sm_75+ binary_dory_elr).
+"$rattle" bodies "${options[@]}" --crate-name binary_dory_sm75 --output binary_dory_sm75.bodies "$here/kernels/binary_dory_sm75.rt"
+for target in sm_75 sm_80 sm_87 sm_90; do
+    "$emit_ptx" --target "$target" --crate-name binary_dory_sm75 --output binary_dory_probe.ptx binary_dory_sm75.bodies core.bodies
+    grep -Fxq ".target $target" binary_dory_probe.ptx
+    grep -Fq 'setp.ge.f32 ' binary_dory_probe.ptx
+    grep -Fq 'selp.f32 ' binary_dory_probe.ptx
+    grep -Fq 'abs.f32 ' binary_dory_probe.ptx
+    grep -Fq 'tanh.approx.f32 ' binary_dory_probe.ptx
+done
+cp kernels.ptx binary_dory_probe.ptx
+if "$emit_ptx" --target sm_70 --crate-name binary_dory_sm75 --output binary_dory_probe.ptx binary_dory_sm75.bodies core.bodies 2>binary_dory_sm70.err; then
+    echo 'binary_dory_elr accepted on sm_70'
+    exit 1
+fi
+grep -Fq 'tanh.approx.f32 requires sm_75 or newer' binary_dory_sm70.err
+[[ ! -e binary_dory_probe.ptx ]]
+
+for bad in bad_binary_dory_elr bad_symlog4_step; do
+    "$rattle" bodies "${options[@]}" --crate-name "$bad" --output "${bad}.bodies" "$here/refused/${bad}.rt"
+    if "$emit_ptx" --target sm_87 --crate-name "$bad" --output "${bad}.ptx" "${bad}.bodies" core.bodies 2>"${bad}.err"; then
+        echo "$bad signature accepted"
+        exit 1
+    fi
+    grep -q 'with types other than its own' "${bad}.err"
+    [[ ! -e "${bad}.ptx" ]]
+done
+
+"$rattle" bodies "${options[@]}" --crate-name binary_dory_math --output binary_dory_math.bodies \
+    "$here/../../examples/binary_dory_math/src/lib.rt"
+for target in sm_80 sm_87 sm_90; do
+    "$emit_ptx" --target "$target" --crate-name binary_dory_math --output binary_dory_math.ptx binary_dory_math.bodies core.bodies
+    grep -Fxq ".target $target" binary_dory_math.ptx
+    grep -Fq 'tanh.approx.f32 ' binary_dory_math.ptx
+    grep -Fq 'cvt.rn.bf16x2.f32 ' binary_dory_math.ptx
+    if [[ "$target" == sm_87 ]]; then
+        cmp "$here/../../examples/binary_dory_math/sm_87.ptx" binary_dory_math.ptx
+    fi
+done
+
+"$rattle" bodies "${options[@]}" --crate-name binary_dory_math_sm75 --output binary_dory_math_sm75.bodies \
+    "$here/../../examples/binary_dory_math/src/sm75.rt"
+"$emit_ptx" --target sm_75 --crate-name binary_dory_math_sm75 --output binary_dory_math_sm75.ptx binary_dory_math_sm75.bodies core.bodies
+cmp "$here/../../examples/binary_dory_math/sm_75.ptx" binary_dory_math_sm75.ptx

@@ -1,0 +1,493 @@
+//
+// Written by rattle's emit_ptx. No theorem covers this code.
+//
+.version 8.0
+.target sm_75
+.address_size 64
+
+.visible .entry bipolar_sign_scale_f32(
+    .param .u64 bipolar_sign_scale_f32_param_0,
+    .param .u64 bipolar_sign_scale_f32_param_1,
+    .param .u64 bipolar_sign_scale_f32_param_2,
+    .param .u32 bipolar_sign_scale_f32_param_3,
+    .param .u32 bipolar_sign_scale_f32_param_4
+)
+{
+    .reg .pred %p<3>;
+    .reg .u32 %r<5>;
+    .reg .u64 %rd<19>;
+    .reg .f32 %f<4>;
+
+    ld.param.u64 %rd0, [bipolar_sign_scale_f32_param_0];
+    ld.param.u64 %rd1, [bipolar_sign_scale_f32_param_1];
+    ld.param.u64 %rd2, [bipolar_sign_scale_f32_param_2];
+    ld.param.u32 %r0, [bipolar_sign_scale_f32_param_3];
+    ld.param.u32 %r1, [bipolar_sign_scale_f32_param_4];
+    mov.u32 %r2, %tid.x;
+    cvt.u64.u32 %rd3, %r2;
+    mov.u32 %r3, %ntid.x;
+    cvt.u64.u32 %rd4, %r3;
+    mov.u32 %r4, %ctaid.x;
+    cvt.u64.u32 %rd5, %r4;
+    mul.lo.u64 %rd6, %rd5, %rd4;
+    add.u64 %rd7, %rd6, %rd3;
+    cvt.u64.u32 %rd8, %r0;
+    cvt.u64.u32 %rd9, %r1;
+    mul.lo.u64 %rd10, %rd8, %rd9;
+    setp.lt.u64 %p0, %rd7, %rd10;
+    @!%p0 bra L2;
+    bra L3;
+L2:
+    bra L1;
+L3:
+    setp.ne.u32 %p1, %r1, 0;
+    @!%p1 bra L4;
+    bra L5;
+L4:
+    bra L1;
+L5:
+    cvt.u64.u32 %rd11, %r1;
+    div.u64 %rd12, %rd7, %rd11;
+    shl.b64 %rd13, %rd12, 2;
+    add.u64 %rd14, %rd1, %rd13;
+    ld.f32 %f0, [%rd14];
+    shl.b64 %rd15, %rd7, 2;
+    add.u64 %rd16, %rd0, %rd15;
+    ld.f32 %f1, [%rd16];
+    setp.ge.f32 %p2, %f1, 0f00000000;
+    selp.f32 %f2, 0f3F800000, 0fBF800000, %p2;
+    mul.rn.f32 %f3, %f0, %f2;
+    shl.b64 %rd17, %rd7, 2;
+    add.u64 %rd18, %rd2, %rd17;
+    st.f32 [%rd18], %f3;
+L1:
+    ret;
+}
+
+.visible .entry relu2_ste_f32(
+    .param .u64 relu2_ste_f32_param_0,
+    .param .u64 relu2_ste_f32_param_1,
+    .param .u64 relu2_ste_f32_param_2,
+    .param .u64 relu2_ste_f32_param_3,
+    .param .f32 relu2_ste_f32_param_4,
+    .param .u32 relu2_ste_f32_param_5
+)
+{
+    .reg .pred %p<2>;
+    .reg .u32 %r<4>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<10>;
+
+    ld.param.u64 %rd0, [relu2_ste_f32_param_0];
+    ld.param.u64 %rd1, [relu2_ste_f32_param_1];
+    ld.param.u64 %rd2, [relu2_ste_f32_param_2];
+    ld.param.u64 %rd3, [relu2_ste_f32_param_3];
+    ld.param.f32 %f0, [relu2_ste_f32_param_4];
+    ld.param.u32 %r0, [relu2_ste_f32_param_5];
+    mov.u32 %r1, %tid.x;
+    cvt.u64.u32 %rd4, %r1;
+    mov.u32 %r2, %ntid.x;
+    cvt.u64.u32 %rd5, %r2;
+    mov.u32 %r3, %ctaid.x;
+    cvt.u64.u32 %rd6, %r3;
+    mul.lo.u64 %rd7, %rd6, %rd5;
+    add.u64 %rd8, %rd7, %rd4;
+    cvt.u64.u32 %rd9, %r0;
+    setp.lt.u64 %p0, %rd8, %rd9;
+    @!%p0 bra L1;
+    shl.b64 %rd10, %rd8, 2;
+    add.u64 %rd11, %rd0, %rd10;
+    ld.f32 %f1, [%rd11];
+    shl.b64 %rd12, %rd8, 2;
+    add.u64 %rd13, %rd1, %rd12;
+    ld.f32 %f2, [%rd13];
+    max.f32 %f4, %f1, 0f00000000;
+    mul.rn.f32 %f3, %f4, %f4;
+    shl.b64 %rd14, %rd8, 2;
+    add.u64 %rd15, %rd2, %rd14;
+    st.f32 [%rd15], %f3;
+    max.f32 %f5, %f1, 0f00000000;
+    mul.rn.f32 %f6, 0f40000000, %f5;
+    mul.rn.f32 %f7, %f6, %f2;
+    abs.f32 %f9, %f1;
+    setp.le.f32 %p1, %f9, %f0;
+    selp.f32 %f8, %f7, 0f00000000, %p1;
+    shl.b64 %rd16, %rd8, 2;
+    add.u64 %rd17, %rd3, %rd16;
+    st.f32 [%rd17], %f8;
+L1:
+    ret;
+}
+
+.visible .entry symlog4_step_u32(
+    .param .u64 symlog4_step_u32_param_0,
+    .param .u64 symlog4_step_u32_param_1,
+    .param .u64 symlog4_step_u32_param_2,
+    .param .u64 symlog4_step_u32_param_3,
+    .param .u64 symlog4_step_u32_param_4,
+    .param .u32 symlog4_step_u32_param_5
+)
+{
+    .reg .pred %p<9>;
+    .reg .u32 %r<15>;
+    .reg .u64 %rd<21>;
+
+    ld.param.u64 %rd0, [symlog4_step_u32_param_0];
+    ld.param.u64 %rd1, [symlog4_step_u32_param_1];
+    ld.param.u64 %rd2, [symlog4_step_u32_param_2];
+    ld.param.u64 %rd3, [symlog4_step_u32_param_3];
+    ld.param.u64 %rd4, [symlog4_step_u32_param_4];
+    ld.param.u32 %r0, [symlog4_step_u32_param_5];
+    mov.u32 %r1, %tid.x;
+    cvt.u64.u32 %rd5, %r1;
+    mov.u32 %r2, %ntid.x;
+    cvt.u64.u32 %rd6, %r2;
+    mov.u32 %r3, %ctaid.x;
+    cvt.u64.u32 %rd7, %r3;
+    mul.lo.u64 %rd8, %rd7, %rd6;
+    add.u64 %rd9, %rd8, %rd5;
+    cvt.u64.u32 %rd10, %r0;
+    setp.lt.u64 %p0, %rd9, %rd10;
+    @!%p0 bra L1;
+    shl.b64 %rd11, %rd9, 2;
+    add.u64 %rd12, %rd0, %rd11;
+    ld.u32 %r4, [%rd12];
+    shl.b64 %rd13, %rd9, 2;
+    add.u64 %rd14, %rd1, %rd13;
+    ld.u32 %r5, [%rd14];
+    shl.b64 %rd15, %rd9, 2;
+    add.u64 %rd16, %rd2, %rd15;
+    ld.u32 %r6, [%rd16];
+    min.u32 %r8, %r4, 15;
+    add.u32 %r9, %r8, 1;
+    min.u32 %r10, %r9, 15;
+    setp.gt.u32 %p1, %r8, 0;
+    sub.u32 %r11, %r8, 1;
+    selp.u32 %r12, %r11, 0, %p1;
+    setp.ne.u32 %p2, %r5, 0;
+    selp.u32 %r13, %r10, %r12, %p2;
+    setp.ne.u32 %p3, %r6, 0;
+    selp.u32 %r7, %r13, %r8, %p3;
+    setp.ne.u32 %p4, %r6, 0;
+    @!%p4 bra L4;
+    bra L5;
+L4:
+    bra L3;
+L5:
+    setp.eq.u32 %p5, %r4, 7;
+    @!%p5 bra L8;
+    bra L9;
+L8:
+    bra L7;
+L9:
+    setp.ne.u32 %p6, %r5, 0;
+    @!%p6 bra L10;
+    bra L6;
+L10:
+L7:
+    setp.eq.u32 %p7, %r4, 8;
+    @!%p7 bra L11;
+    bra L12;
+L11:
+    bra L3;
+L12:
+    setp.eq.u32 %p8, %r5, 0;
+    @!%p8 bra L13;
+    bra L14;
+L13:
+    bra L3;
+L14:
+L6:
+    mov.u32 %r14, 1;
+    bra L2;
+L3:
+    mov.u32 %r14, 0;
+L2:
+    shl.b64 %rd17, %rd9, 2;
+    add.u64 %rd18, %rd3, %rd17;
+    st.u32 [%rd18], %r7;
+    shl.b64 %rd19, %rd9, 2;
+    add.u64 %rd20, %rd4, %rd19;
+    st.u32 [%rd20], %r14;
+L1:
+    ret;
+}
+
+.visible .entry binary_dory_elr_anchor_f32(
+    .param .u64 binary_dory_elr_anchor_f32_param_0,
+    .param .u64 binary_dory_elr_anchor_f32_param_1,
+    .param .u64 binary_dory_elr_anchor_f32_param_2,
+    .param .u64 binary_dory_elr_anchor_f32_param_3,
+    .param .f32 binary_dory_elr_anchor_f32_param_4,
+    .param .f32 binary_dory_elr_anchor_f32_param_5,
+    .param .f32 binary_dory_elr_anchor_f32_param_6,
+    .param .f32 binary_dory_elr_anchor_f32_param_7,
+    .param .u32 binary_dory_elr_anchor_f32_param_8
+)
+{
+    .reg .pred %p<1>;
+    .reg .u32 %r<4>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<20>;
+
+    ld.param.u64 %rd0, [binary_dory_elr_anchor_f32_param_0];
+    ld.param.u64 %rd1, [binary_dory_elr_anchor_f32_param_1];
+    ld.param.u64 %rd2, [binary_dory_elr_anchor_f32_param_2];
+    ld.param.u64 %rd3, [binary_dory_elr_anchor_f32_param_3];
+    ld.param.f32 %f0, [binary_dory_elr_anchor_f32_param_4];
+    ld.param.f32 %f1, [binary_dory_elr_anchor_f32_param_5];
+    ld.param.f32 %f2, [binary_dory_elr_anchor_f32_param_6];
+    ld.param.f32 %f3, [binary_dory_elr_anchor_f32_param_7];
+    ld.param.u32 %r0, [binary_dory_elr_anchor_f32_param_8];
+    mov.u32 %r1, %tid.x;
+    cvt.u64.u32 %rd4, %r1;
+    mov.u32 %r2, %ntid.x;
+    cvt.u64.u32 %rd5, %r2;
+    mov.u32 %r3, %ctaid.x;
+    cvt.u64.u32 %rd6, %r3;
+    mul.lo.u64 %rd7, %rd6, %rd5;
+    add.u64 %rd8, %rd7, %rd4;
+    cvt.u64.u32 %rd9, %r0;
+    setp.lt.u64 %p0, %rd8, %rd9;
+    @!%p0 bra L1;
+    shl.b64 %rd10, %rd8, 2;
+    add.u64 %rd11, %rd0, %rd10;
+    ld.f32 %f4, [%rd11];
+    shl.b64 %rd12, %rd8, 2;
+    add.u64 %rd13, %rd1, %rd12;
+    ld.f32 %f5, [%rd13];
+    shl.b64 %rd14, %rd8, 2;
+    add.u64 %rd15, %rd2, %rd14;
+    ld.f32 %f6, [%rd15];
+    mul.rn.f32 %f8, %f0, 0f3F000000;
+    tanh.approx.f32 %f9, %f8;
+    fma.rn.f32 %f10, %f9, 0f3F000000, 0f3F000000;
+    sub.rn.f32 %f11, %f3, %f2;
+    fma.rn.f32 %f12, %f11, %f10, %f2;
+    max.f32 %f13, %f12, %f2;
+    min.f32 %f14, %f13, %f3;
+    max.f32 %f15, %f1, 0f00000000;
+    min.f32 %f16, %f15, 0f3F800000;
+    sub.rn.f32 %f17, %f4, %f6;
+    fma.rn.f32 %f18, %f16, %f17, %f6;
+    sub.rn.f32 %f19, %f18, %f5;
+    fma.rn.f32 %f7, %f14, %f19, %f5;
+    shl.b64 %rd16, %rd8, 2;
+    add.u64 %rd17, %rd3, %rd16;
+    st.f32 [%rd17], %f7;
+L1:
+    ret;
+}
+
+.visible .entry gdp_householder_step_f32(
+    .param .u64 gdp_householder_step_f32_param_0,
+    .param .u64 gdp_householder_step_f32_param_1,
+    .param .u64 gdp_householder_step_f32_param_2,
+    .param .u64 gdp_householder_step_f32_param_3,
+    .param .u64 gdp_householder_step_f32_param_4,
+    .param .f32 gdp_householder_step_f32_param_5,
+    .param .f32 gdp_householder_step_f32_param_6,
+    .param .u32 gdp_householder_step_f32_param_7
+)
+{
+    .reg .pred %p<1>;
+    .reg .u32 %r<4>;
+    .reg .u64 %rd<21>;
+    .reg .f32 %f<15>;
+
+    ld.param.u64 %rd0, [gdp_householder_step_f32_param_0];
+    ld.param.u64 %rd1, [gdp_householder_step_f32_param_1];
+    ld.param.u64 %rd2, [gdp_householder_step_f32_param_2];
+    ld.param.u64 %rd3, [gdp_householder_step_f32_param_3];
+    ld.param.u64 %rd4, [gdp_householder_step_f32_param_4];
+    ld.param.f32 %f0, [gdp_householder_step_f32_param_5];
+    ld.param.f32 %f1, [gdp_householder_step_f32_param_6];
+    ld.param.u32 %r0, [gdp_householder_step_f32_param_7];
+    mov.u32 %r1, %tid.x;
+    cvt.u64.u32 %rd5, %r1;
+    mov.u32 %r2, %ntid.x;
+    cvt.u64.u32 %rd6, %r2;
+    mov.u32 %r3, %ctaid.x;
+    cvt.u64.u32 %rd7, %r3;
+    mul.lo.u64 %rd8, %rd7, %rd6;
+    add.u64 %rd9, %rd8, %rd5;
+    cvt.u64.u32 %rd10, %r0;
+    setp.lt.u64 %p0, %rd9, %rd10;
+    @!%p0 bra L1;
+    max.f32 %f3, %f0, 0f00000000;
+    min.f32 %f2, %f3, 0f3F7FF972;
+    max.f32 %f5, %f1, 0f00000000;
+    min.f32 %f4, %f5, 0f40000000;
+    sub.rn.f32 %f6, 0f00000000, %f4;
+    shl.b64 %rd11, %rd9, 2;
+    add.u64 %rd12, %rd0, %rd11;
+    ld.f32 %f7, [%rd12];
+    shl.b64 %rd13, %rd9, 2;
+    add.u64 %rd14, %rd1, %rd13;
+    ld.f32 %f8, [%rd14];
+    shl.b64 %rd15, %rd9, 2;
+    add.u64 %rd16, %rd2, %rd15;
+    ld.f32 %f9, [%rd16];
+    shl.b64 %rd17, %rd9, 2;
+    add.u64 %rd18, %rd3, %rd17;
+    ld.f32 %f10, [%rd18];
+    mul.rn.f32 %f11, %f6, %f8;
+    fma.rn.f32 %f12, %f11, %f9, %f7;
+    mul.rn.f32 %f13, %f4, %f10;
+    fma.rn.f32 %f14, %f2, %f12, %f13;
+    shl.b64 %rd19, %rd9, 2;
+    add.u64 %rd20, %rd4, %rd19;
+    st.f32 [%rd20], %f14;
+L1:
+    ret;
+}
+
+.visible .entry binary_dory_soft_snr_step_f32(
+    .param .u64 binary_dory_soft_snr_step_f32_param_0,
+    .param .u64 binary_dory_soft_snr_step_f32_param_1,
+    .param .u64 binary_dory_soft_snr_step_f32_param_2,
+    .param .u64 binary_dory_soft_snr_step_f32_param_3,
+    .param .f32 binary_dory_soft_snr_step_f32_param_4,
+    .param .f32 binary_dory_soft_snr_step_f32_param_5,
+    .param .f32 binary_dory_soft_snr_step_f32_param_6,
+    .param .f32 binary_dory_soft_snr_step_f32_param_7,
+    .param .f32 binary_dory_soft_snr_step_f32_param_8,
+    .param .f32 binary_dory_soft_snr_step_f32_param_9,
+    .param .f32 binary_dory_soft_snr_step_f32_param_10,
+    .param .u32 binary_dory_soft_snr_step_f32_param_11
+)
+{
+    .reg .pred %p<16>;
+    .reg .u32 %r<14>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<22>;
+
+    ld.param.u64 %rd0, [binary_dory_soft_snr_step_f32_param_0];
+    ld.param.u64 %rd1, [binary_dory_soft_snr_step_f32_param_1];
+    ld.param.u64 %rd2, [binary_dory_soft_snr_step_f32_param_2];
+    ld.param.u64 %rd3, [binary_dory_soft_snr_step_f32_param_3];
+    ld.param.f32 %f0, [binary_dory_soft_snr_step_f32_param_4];
+    ld.param.f32 %f1, [binary_dory_soft_snr_step_f32_param_5];
+    ld.param.f32 %f2, [binary_dory_soft_snr_step_f32_param_6];
+    ld.param.f32 %f3, [binary_dory_soft_snr_step_f32_param_7];
+    ld.param.f32 %f4, [binary_dory_soft_snr_step_f32_param_8];
+    ld.param.f32 %f5, [binary_dory_soft_snr_step_f32_param_9];
+    ld.param.f32 %f6, [binary_dory_soft_snr_step_f32_param_10];
+    ld.param.u32 %r0, [binary_dory_soft_snr_step_f32_param_11];
+    mov.u32 %r1, %tid.x;
+    cvt.u64.u32 %rd4, %r1;
+    mov.u32 %r2, %ntid.x;
+    cvt.u64.u32 %rd5, %r2;
+    mov.u32 %r3, %ctaid.x;
+    cvt.u64.u32 %rd6, %r3;
+    mul.lo.u64 %rd7, %rd6, %rd5;
+    add.u64 %rd8, %rd7, %rd4;
+    cvt.u64.u32 %rd9, %r0;
+    setp.lt.u64 %p0, %rd8, %rd9;
+    @!%p0 bra L1;
+    max.f32 %f8, %f6, 0f00000000;
+    min.f32 %f7, %f8, 0f3F800000;
+    max.f32 %f10, %f4, 0f00000000;
+    min.f32 %f9, %f10, 0f3F000000;
+    max.f32 %f12, %f5, 0f00000000;
+    min.f32 %f11, %f12, 0f3F800000;
+    shl.b64 %rd10, %rd8, 2;
+    add.u64 %rd11, %rd0, %rd10;
+    ld.u32 %r4, [%rd11];
+    shl.b64 %rd12, %rd8, 2;
+    add.u64 %rd13, %rd1, %rd12;
+    ld.f32 %f13, [%rd13];
+    mul.rn.f32 %f14, %f13, %f0;
+    abs.f32 %f15, %f14;
+    setp.lt.f32 %p1, %f14, 0f00000000;
+    @!%p1 bra L2;
+    mov.u32 %r5, 1;
+    bra L3;
+L2:
+    mov.u32 %r5, 0;
+L3:
+    setp.eq.u32 %p2, %r4, 7;
+    @!%p2 bra L8;
+    bra L9;
+L8:
+    bra L7;
+L9:
+    setp.ne.u32 %p3, %r5, 0;
+    @!%p3 bra L10;
+    bra L6;
+L10:
+L7:
+    setp.eq.u32 %p4, %r4, 8;
+    @!%p4 bra L11;
+    bra L12;
+L11:
+    bra L5;
+L12:
+    setp.eq.u32 %p5, %r5, 0;
+    @!%p5 bra L13;
+    bra L14;
+L13:
+    bra L5;
+L14:
+L6:
+    setp.eq.u32 %p7, 1, 1;
+    mov.pred %p6, %p7;
+    mov.f32 %f16, %f2;
+    bra L4;
+L5:
+    setp.eq.u32 %p8, 0, 1;
+    mov.pred %p6, %p8;
+    mov.f32 %f16, %f1;
+L4:
+    setp.gt.f32 %p9, %f15, %f16;
+    @!%p9 bra L15;
+    sub.rn.f32 %f17, %f15, %f16;
+    mul.rn.f32 %f18, %f17, %f3;
+    min.f32 %f19, %f18, %f9;
+    bra L16;
+L15:
+    mov.f32 %f19, 0f00000000;
+L16:
+    @!%p6 bra L17;
+    mul.rn.f32 %f20, %f19, %f11;
+    mul.rn.f32 %f19, %f20, %f7;
+L17:
+    setp.eq.u32 %p10, %r4, 0;
+    @!%p10 bra L19;
+    bra L20;
+L19:
+    setp.eq.u32 %p11, %r4, 15;
+    @!%p11 bra L21;
+    bra L22;
+L21:
+    bra L18;
+L22:
+L20:
+    mul.rn.f32 %f19, %f19, 0f3E800000;
+L18:
+    shl.b64 %rd14, %rd8, 2;
+    add.u64 %rd15, %rd2, %rd14;
+    ld.f32 %f21, [%rd15];
+    setp.lt.f32 %p12, %f21, %f19;
+    @!%p12 bra L23;
+    mov.u32 %r6, 1;
+    bra L24;
+L23:
+    mov.u32 %r6, 0;
+L24:
+    min.u32 %r8, %r4, 15;
+    add.u32 %r9, %r8, 1;
+    min.u32 %r10, %r9, 15;
+    setp.gt.u32 %p13, %r8, 0;
+    sub.u32 %r11, %r8, 1;
+    selp.u32 %r12, %r11, 0, %p13;
+    setp.ne.u32 %p14, %r5, 0;
+    selp.u32 %r13, %r10, %r12, %p14;
+    setp.ne.u32 %p15, %r6, 0;
+    selp.u32 %r7, %r13, %r8, %p15;
+    shl.b64 %rd16, %rd8, 2;
+    add.u64 %rd17, %rd3, %rd16;
+    st.u32 [%rd17], %r7;
+L1:
+    ret;
+}

@@ -1,0 +1,26 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux", "x86_64-windows")]
+
+unsafe extern "C" {
+    safe fn rattle_gpu_binary_dory_elr_f32(
+        h_in: f32,
+        h_prev: f32,
+        h_core: f32,
+        z_alpha: u32,
+        gamma: f32,
+        a_min: f32,
+        a_max: f32,
+    ) -> f32;
+}
+
+/// # Safety
+///
+/// One thread owns the output word.
+#[kernel]
+pub unsafe fn bad_binary_dory_elr(out: *mut f32) {
+    unsafe {
+        *out = rattle_gpu_binary_dory_elr_f32(1.0f32, 1.0f32, 1.0f32, 1u32, 0.1f32, 0.06f32, 0.85f32);
+    }
+}

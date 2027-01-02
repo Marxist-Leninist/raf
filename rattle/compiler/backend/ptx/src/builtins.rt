@@ -106,6 +106,21 @@ pub enum Builtin {
     /// fused smooth affine-sigmoid residual transition `h_prev + loop_gate(z_logit, g_min, g_max) * (h_new - h_prev)`
     /// (requires `sm_75`+).
     LoopResidualF32,
+    /// `rattle_gpu_bipolar_sign_f32(x: f32) -> f32`, branchless exact 1-bit bipolar weight projection
+    /// (`x >= 0.0 -> +1.0`, else `-1.0`; NaN -> `-1.0`).
+    BipolarSignF32,
+    /// `rattle_gpu_relu2_f32(x: f32) -> f32`, NaN-sanitizing squared ReLU `max(x, 0.0)^2`.
+    Relu2F32,
+    /// `rattle_gpu_ste_clip_f32(grad: f32, x: f32, bound: f32) -> f32`, branchless Straight-Through
+    /// Estimator gradient clipping (`|x| <= bound ? grad : 0.0`).
+    SteClipF32,
+    /// `rattle_gpu_symlog4_step_u32(rank: u32, dir_up: u32, move_ok: u32) -> u32`, branchless
+    /// saturating 4-bit SYMLOG4 stochastic latent rank transition strictly bounded in `0..=15`.
+    Symlog4StepU32,
+    /// `rattle_gpu_binary_dory_elr_f32(h_in: f32, h_prev: f32, h_core: f32, z_alpha: f32, gamma: f32, a_min: f32, a_max: f32) -> f32`,
+    /// fused NaN-sanitizing Binary Looped Dory 4B 2.0 Elastic Latent Recurrence + Prelude Anchor
+    /// `(1 - alpha) * h_prev + alpha * ((1 - gamma) * h_core + gamma * h_in)` (requires `sm_75`+).
+    BinaryDoryElrF32,
     /// `rattle_gpu_prmt_b32(a: u32, b: u32, sel: u32) -> u32`, 32-bit byte permute (`prmt.b32`).
     PrmtB32,
     /// `rattle_gpu_f32_from_bits(bits: u32) -> f32`, raw 32-bit register reinterpretation (`mov.b32`).
@@ -163,6 +178,11 @@ impl Builtin {
             "rattle_gpu_silu_approx_f32" => Some(Builtin::SiluApproxF32),
             "rattle_gpu_elr_beta_f32" => Some(Builtin::ElrBetaF32),
             "rattle_gpu_loop_residual_f32" => Some(Builtin::LoopResidualF32),
+            "rattle_gpu_bipolar_sign_f32" => Some(Builtin::BipolarSignF32),
+            "rattle_gpu_relu2_f32" => Some(Builtin::Relu2F32),
+            "rattle_gpu_ste_clip_f32" => Some(Builtin::SteClipF32),
+            "rattle_gpu_symlog4_step_u32" => Some(Builtin::Symlog4StepU32),
+            "rattle_gpu_binary_dory_elr_f32" => Some(Builtin::BinaryDoryElrF32),
             "rattle_gpu_prmt_b32" => Some(Builtin::PrmtB32),
             "rattle_gpu_f32_from_bits" => Some(Builtin::F32FromBits),
             "rattle_gpu_f32_to_bits" => Some(Builtin::F32ToBits),
@@ -599,6 +619,95 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 self.instruction(&format!("min.f32 {g}, {floored}, {}", values[4].text));
                 self.instruction(&format!("sub.rn.f32 {diff}, {}, {}", values[1].text, values[0].text));
                 self.instruction(&format!("fma.rn.f32 {to}, {g}, {diff}, {}", values[0].text));
+            }
+            (Builtin::BipolarSignF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                let p = self.fresh(Class::Bool);
+                self.instruction(&format!("setp.ge.f32 {p}, {}, 0f00000000", values[0].text));
+                self.instruction(&format!("selp.f32 {to}, 0f3F800000, 0fBF800000, {p}"));
+            }
+            (Builtin::Relu2F32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 1 && given[0] == Class::Float(Format::Binary32) =>
+            {
+                let pos = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("max.f32 {pos}, {}, 0f00000000", values[0].text));
+                self.instruction(&format!("mul.rn.f32 {to}, {pos}, {pos}"));
+            }
+            (Builtin::SteClipF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 3
+                    && given[0] == Class::Float(Format::Binary32)
+                    && given[1] == Class::Float(Format::Binary32)
+                    && given[2] == Class::Float(Format::Binary32) =>
+            {
+                let ax = self.fresh(Class::Float(Format::Binary32));
+                let p = self.fresh(Class::Bool);
+                self.instruction(&format!("abs.f32 {ax}, {}", values[1].text));
+                self.instruction(&format!("setp.le.f32 {p}, {ax}, {}", values[2].text));
+                self.instruction(&format!("selp.f32 {to}, {}, 0f00000000, {p}", values[0].text));
+            }
+            (Builtin::Symlog4StepU32, Some((to, Class::Int(IntTy::U32))))
+                if given.len() == 3
+                    && given[0] == Class::Int(IntTy::U32)
+                    && given[1] == Class::Int(IntTy::U32)
+                    && given[2] == Class::Int(IntTy::U32) =>
+            {
+                let r = self.fresh(Class::Int(IntTy::U32));
+                let rp1 = self.fresh(Class::Int(IntTy::U32));
+                let up = self.fresh(Class::Int(IntTy::U32));
+                let pgt0 = self.fresh(Class::Bool);
+                let rm1 = self.fresh(Class::Int(IntTy::U32));
+                let dn = self.fresh(Class::Int(IntTy::U32));
+                let pdir = self.fresh(Class::Bool);
+                let cand = self.fresh(Class::Int(IntTy::U32));
+                let pmov = self.fresh(Class::Bool);
+                self.instruction(&format!("min.u32 {r}, {}, 15", values[0].text));
+                self.instruction(&format!("add.u32 {rp1}, {r}, 1"));
+                self.instruction(&format!("min.u32 {up}, {rp1}, 15"));
+                self.instruction(&format!("setp.gt.u32 {pgt0}, {r}, 0"));
+                self.instruction(&format!("sub.u32 {rm1}, {r}, 1"));
+                self.instruction(&format!("selp.u32 {dn}, {rm1}, 0, {pgt0}"));
+                self.instruction(&format!("setp.ne.u32 {pdir}, {}, 0", values[1].text));
+                self.instruction(&format!("selp.u32 {cand}, {up}, {dn}, {pdir}"));
+                self.instruction(&format!("setp.ne.u32 {pmov}, {}, 0", values[2].text));
+                self.instruction(&format!("selp.u32 {to}, {cand}, {r}, {pmov}"));
+            }
+            (Builtin::BinaryDoryElrF32, Some((to, Class::Float(Format::Binary32))))
+                if given.len() == 7
+                    && given.iter().all(|c| *c == Class::Float(Format::Binary32)) =>
+            {
+                if matches!(self.module.target, Target::Sm70) {
+                    return Err(String::from("tanh.approx.f32 requires sm_75 or newer. Use --target sm_75, sm_80, sm_87 (Jetson Orin), or sm_90 for those GPUs."));
+                }
+                // Smooth contractive ELR gate alpha in [a_min, a_max]
+                let half_z = self.fresh(Class::Float(Format::Binary32));
+                let t = self.fresh(Class::Float(Format::Binary32));
+                let s = self.fresh(Class::Float(Format::Binary32));
+                let span = self.fresh(Class::Float(Format::Binary32));
+                let raw = self.fresh(Class::Float(Format::Binary32));
+                let floored = self.fresh(Class::Float(Format::Binary32));
+                let alpha = self.fresh(Class::Float(Format::Binary32));
+                // Clamped prelude anchor gamma in [0, 1]
+                let g0 = self.fresh(Class::Float(Format::Binary32));
+                let gamma = self.fresh(Class::Float(Format::Binary32));
+                // target = (1 - gamma) * h_core + gamma * h_in
+                let diff_anchor = self.fresh(Class::Float(Format::Binary32));
+                let target = self.fresh(Class::Float(Format::Binary32));
+                // out = (1 - alpha) * h_prev + alpha * target
+                let diff_step = self.fresh(Class::Float(Format::Binary32));
+                self.instruction(&format!("mul.rn.f32 {half_z}, {}, 0f3F000000", values[3].text));
+                self.instruction(&format!("tanh.approx.f32 {t}, {half_z}"));
+                self.instruction(&format!("fma.rn.f32 {s}, {t}, 0f3F000000, 0f3F000000"));
+                self.instruction(&format!("sub.rn.f32 {span}, {}, {}", values[6].text, values[5].text));
+                self.instruction(&format!("fma.rn.f32 {raw}, {span}, {s}, {}", values[5].text));
+                self.instruction(&format!("max.f32 {floored}, {raw}, {}", values[5].text));
+                self.instruction(&format!("min.f32 {alpha}, {floored}, {}", values[6].text));
+                self.instruction(&format!("max.f32 {g0}, {}, 0f00000000", values[4].text));
+                self.instruction(&format!("min.f32 {gamma}, {g0}, 0f3F800000"));
+                self.instruction(&format!("sub.rn.f32 {diff_anchor}, {}, {}", values[0].text, values[2].text));
+                self.instruction(&format!("fma.rn.f32 {target}, {gamma}, {diff_anchor}, {}", values[2].text));
+                self.instruction(&format!("sub.rn.f32 {diff_step}, {target}, {}", values[1].text));
+                self.instruction(&format!("fma.rn.f32 {to}, {alpha}, {diff_step}, {}", values[1].text));
             }
             (Builtin::PrmtB32, Some((to, Class::Int(IntTy::U32))))
                 if given.len() == 3

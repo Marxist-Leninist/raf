@@ -1,0 +1,18 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux", "x86_64-windows")]
+
+unsafe extern "C" {
+    safe fn rattle_gpu_symlog4_step_u32(rank: f32, dir_up: u32, move_ok: u32) -> u32;
+}
+
+/// # Safety
+///
+/// One thread owns the output word.
+#[kernel]
+pub unsafe fn bad_symlog4_step(out: *mut u32) {
+    unsafe {
+        *out = rattle_gpu_symlog4_step_u32(7.0f32, 1u32, 1u32);
+    }
+}

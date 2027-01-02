@@ -1,0 +1,38 @@
+{
+  "schema": "rattle-pyext-proved-receipt-v1",
+  "verified_utc": "2027-01-02T04:53:26Z",
+  "compiler_kit": "rattle-foundation/rattle v0.1.0-preview.4 (x86_64-linux)",
+  "target": "x86_64-linux",
+  "proved": true,
+  "proof_level": "A1-proved-mir-total",
+  "axioms": [],
+  "exported_functions": [
+    "binary_l1_scale_u64",
+    "binary_ste_clip_permille",
+    "symlog4_rank_step",
+    "hysteresis_flip_admit",
+    "dory_elr_contraction_admit",
+    "gdp_householder_beta_admit",
+    "symlog4_step_into",
+    "dory_core_hysteresis_flip_into"
+  ],
+  "source_sha256": {
+    "src/lib.rt": "8b478aab857531fbe0b08357e3ecb7868a1eca3cf5272af6bdafbe5e9bd679b3",
+    "proofs/Lib.antt": "24e82b583806c68ea74ac941ecfc520565b0177c4fa8bf7edc2d8073eaa7659f",
+    "Rattle.json": "232b0cda432c690cec5d1bd60ebaa04918dc60860fe13be1a961370377946410",
+    "stack/cargo-rattle/pyext.py": "209d7ff673848e7ea01aa7d1a7412e53073af336bc68c00d550b829d09e28a45"
+  },
+  "wheel_built": {
+    "filename": "python_proved_binary_dory-0.1.0-cp311-abi3-linux_x86_64.whl",
+    "bytes": 46340,
+    "sha256": "c9e618956d022871a664b810137b1413ce7b0b735c1bc6ca21226a3cc2c60e6a",
+    "library_sha256": "b914a98216039903d1259fec9f2027b07938aa100109a8c5b24f1d095c503469"
+  },
+  "verification": {
+    "prove_no_cache_rc": 0,
+    "mutants_rejected": 6,
+    "mutants_total": 6,
+    "require_proved_rejected_unsafe": true,
+    "wheel_record_pip_numpy_pytorch_fenv_alias_test": "PASS"
+  }
+}

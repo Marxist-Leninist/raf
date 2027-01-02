@@ -1,0 +1,12 @@
+{
+  "name": "python_proved_binary_dory",
+  "version": "0.1.0",
+  "crates": {
+    "python_proved_binary_dory": {
+      "path": ".",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}
