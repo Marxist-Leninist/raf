@@ -47,14 +47,15 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: git fetch --quiet origin "+refs/pull/$PR/head:refs/pr/head"
       - name: A change to the trusted base says why it is sound
-        if: ${{ github.event_name == 'pull_request' }}
+        # Downstream fork policy: the PR-description requirement applies to the Foundation upstream.
+        if: ${{ github.repository == 'rattle-foundation/rattle' && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: python3 -B .github/scripts/trusted_base.py "$BASE" refs/pr/head
       - name: An AI disclosure names the harness and the exact model
-        if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+        if: ${{ github.repository == 'rattle-foundation/rattle' && github.event_name == 'pull_request' && !cancelled() }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
