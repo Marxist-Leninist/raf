@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Conservative classifier for a ReLU channel. Inputs are exact nonzero counts.
+//! bias_positive is 1 when bias > 0, 0 otherwise. Reject nonfinite observations.
+//! This classifier never authorizes a live model edit.
+
+
+#[total]
+pub fn channel_status(
+    incoming: u32,
+    outgoing: u32,
+    bias_positive: u32,
+    first_moments: u32,
+    changes: u32,
+    invalid: u32,
+) -> u32
+    ensures bounded { result ≤ 3 }
+    ensures reject { 0 < invalid → result ≡ 3 }
+    ensures reject_bias { 1 < bias_positive → result ≡ 3 }
+    ensures retain_output { 0 < outgoing → result ≢ 2 }
+    ensures retain_input { 0 < incoming → result ≢ 2 }
+    ensures retain_bias { 0 < bias_positive → result ≢ 2 }
+    ensures retain_moment { 0 < first_moments → result ≢ 2 }
+    ensures retain_change { 0 < changes → result ≢ 2 }
+    ensures candidate {
+        (incoming ≡ 0 × outgoing ≡ 0 × bias_positive ≡ 0 × first_moments ≡ 0 × changes ≡ 0 × invalid ≡ 0)
+        → result ≡ 2
+    }
+    ensures silent { result ≡ 1 → incoming ≡ 0 × bias_positive ≡ 0 }
+{
+    if invalid != 0u32 || bias_positive > 1u32 { return 3u32; }
+    if incoming != 0u32 || bias_positive != 0u32 { return 0u32; }
+    if outgoing != 0u32 || first_moments != 0u32 || changes != 0u32 { return 1u32; }
+    2u32
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn examples() {
+        assert_eq!(super::channel_status(0, 0, 0, 0, 0, 0), 2);
+        assert_eq!(super::channel_status(0, 1, 0, 0, 0, 0), 1);
+        assert_eq!(super::channel_status(1, 0, 0, 0, 0, 0), 0);
+        assert_eq!(super::channel_status(0, 0, 1, 0, 0, 0), 0);
+        assert_eq!(super::channel_status(0, 0, 0, 1, 0, 0), 1);
+        assert_eq!(super::channel_status(0, 0, 0, 0, 1, 0), 1);
+        assert_eq!(super::channel_status(0, 0, 0, 0, 0, 1), 3);
+        assert_eq!(super::channel_status(0, 0, 2, 0, 0, 0), 3);
+    }
+}

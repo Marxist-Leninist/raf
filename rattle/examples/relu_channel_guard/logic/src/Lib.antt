@@ -1,0 +1,99 @@
+-- Exact signed integers, no rounding. z is zero, u is one.
+from std.Int use neg_ℤ, negsuc, pos, pos-ne-negsuc, zero-*ℤ, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, ◌≡◌
+
+abbrev pub z : ℤ
+z = pos zero
+
+abbrev pub u : ℤ
+u = pos (suc zero)
+
+abbrev pub relu : ℤ → ℤ
+relu (pos n) = pos n
+relu (negsuc n) = z
+
+-- Backpropagation uses slope zero at the kink.
+abbrev pub slope : ℤ → ℤ
+slope (pos zero) = z
+slope (pos (suc n)) = u
+slope (negsuc n) = z
+
+-- X can be a whole layer's input vector, Y any output index type.
+-- h is the preactivation of the channel being replaced. The other
+-- channels and output bias remain in rest. No cross-channel normalization.
+abbrev pub layer : {X Y : Type 0} → (X → Y → ℤ) → (X → ℤ) → (Y → ℤ) → X → Y → ℤ
+layer rest h v x j = rest x j +ℤ (relu (h x) *ℤ v j)
+
+pub reseed_preserves_function : {X Y : Type 0} (rest : X → Y → ℤ) (old fresh : X → ℤ)
+    → layer rest old (λ j. z) ≡ layer rest fresh λ j. z
+reseed_preserves_function rest old fresh = refl
+
+pub nonpositive_bias : (n : ℕ) → relu (neg_ℤ (pos n)) ≡ z
+nonpositive_bias zero = refl
+nonpositive_bias (suc n) = refl
+
+pub zero_incoming : (x v : ℤ) (n : ℕ) → relu (neg_ℤ (pos n) +ℤ (x *ℤ z)) *ℤ v ≡ z
+zero_incoming x v n = rw (nonpositive_bias n) (zero-*ℤ v)
+
+-- Cell = (parameter, momentum). State = (incoming weight, bias, outgoing weight).
+abbrev pub Cell : Type 0
+Cell = ℤ × ℤ
+
+abbrev pub State : Type 0
+State = Cell × Cell × Cell
+
+abbrev pub activation : State → ℤ → ℤ
+activation s x = s.1.0 +ℤ (x *ℤ s.0.0)
+
+abbrev pub output : State → ℤ → ℤ
+output s x = relu (activation s x) *ℤ s.2.0
+
+-- Heavy-ball update: m' = mu*m + grad, p' = p - eta*m'. No weight decay.
+abbrev pub update : ℤ → ℤ → Cell → ℤ → Cell
+update mu eta c grad = let m = (mu *ℤ c.1) +ℤ grad in (c.0 -ℤ (eta *ℤ m), m)
+
+-- g is the upstream loss gradient. The per-example update uses the old state.
+abbrev pub step : ℤ → ℤ → State → ℤ → ℤ → State
+step mu eta s x g =
+    let a = activation s x in
+    let d = slope a *ℤ (g *ℤ s.2.0) in
+    (update mu eta s.0 (x *ℤ d), update mu eta s.1 d, update mu eta s.2 (g *ℤ relu a))
+
+abbrev pub disconnected : ℤ → ℤ → State
+disconnected w b = ((w, z), (b, z), (z, z))
+
+-- For a particular example only, no structural condition on the incoming weight.
+pub inactive_fixed : (mu eta w b x g : ℤ)
+    → relu (b +ℤ (x *ℤ w)) ≡ z
+    → step mu eta (disconnected w b) x g ≡ disconnected w b
+inactive_fixed mu eta w b x g h = rw h refl
+
+-- Zero incoming, nonpositive bias, zero outgoing, all three momentum buffers zero.
+abbrev pub dormant_state : ℕ → State
+dormant_state n = disconnected z (neg_ℤ (pos n))
+
+pub all_inputs_fixed :
+    (mu eta x g : ℤ) (n : ℕ) → step mu eta (dormant_state n) x g ≡ dormant_state n
+all_inputs_fixed mu eta x g n = inactive_fixed mu eta z (neg_ℤ (pos n)) x g (nonpositive_bias n)
+
+pub train : ℤ → ℤ → State → List (ℤ × ℤ) → State
+train mu eta s [] = s
+train mu eta s ((x, g) ∷ tail) = train mu eta (step mu eta s x g) tail
+
+pub finite_training_fixed : (mu eta : ℤ) (n : ℕ) (samples : List (ℤ × ℤ))
+    → train mu eta (dormant_state n) samples ≡ dormant_state n
+unfolding train
+finite_training_fixed mu eta n [] = refl
+finite_training_fixed mu eta n ((x, g) ∷ tail) =
+    rw (all_inputs_fixed mu eta x g n) (finite_training_fixed mu eta n tail)
+
+-- A fresh active input path can learn on the very next step despite zero outgoing.
+-- x = 1, g = 1, eta = 1, mu = 0. The output changes from 0 to -1.
+pub reseeded_example :
+    (output (disconnected u z) u ≡ z)
+    × (output (step z u (disconnected u z) u u) u ≡ negsuc zero)
+    × (output (disconnected u z) u ≢ output (step z u (disconnected u z) u u) u)
+reseeded_example = (refl, refl, pos-ne-negsuc zero zero)

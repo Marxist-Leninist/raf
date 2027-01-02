@@ -1,0 +1,8 @@
+{
+  "name": "channel_guard",
+  "version": "0.1.0",
+  "crates": {
+    "channel_guard": {"path": "guard", "deps": ["std"]},
+    "inspect_channel": {"path": ".", "deps": ["std", "channel_guard"]}
+  }
+}
