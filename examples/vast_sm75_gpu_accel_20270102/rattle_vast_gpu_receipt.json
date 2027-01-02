@@ -1,0 +1,49 @@
+{
+  "schema": "sg.rattle.vast-gpu-cpu-accel.v1",
+  "ts_utc": "2027-01-02T00:06:24Z",
+  "compiler": "/opt/sg-private/rattle-verified-toolchain-20261226/rattle-cdylib",
+  "compiler_sha256": "e3139e4e16e06c7e297405d232fd7d6b14137e4082320cf549ba79e213cd67ae",
+  "unproved_flag_used": false,
+  "fallback_used": false,
+  "obligations_proved": 135,
+  "exports": 14,
+  "proved_so": "/mnt/geth-vol1/agy-rattle-vast-gpu-20270101/out/librattle_vast_gpu_proved.so",
+  "proved_so_bytes": 145296,
+  "proved_so_sha256": "5176f897a33ccb0986b6c9cb70fad059695459df1aaed8eb0e23adb82b97ebb7",
+  "theorem_sha256": "bb29352ffd963cff202c5b1a4ef4379233dbb849d845c0b9a5aff84800954fbc",
+  "typing_sha256": "046fc396b69fa82e5d039811bd2e537bd2a6210514c9ace5be83d925cf018e4f",
+  "int4_bit_exact": true,
+  "adamw_max_abs_err": 0.0,
+  "negative_mutants": [
+    {
+      "name": "mut1_quota_exceeds_cap",
+      "rc": 1,
+      "rejected": true
+    },
+    {
+      "name": "mut2_quant_oob_nibble",
+      "rc": 1,
+      "rejected": true
+    },
+    {
+      "name": "mut3_remove_div_zero_guard",
+      "rc": 1,
+      "rejected": true
+    },
+    {
+      "name": "mut4_remove_xor_bound",
+      "rc": 1,
+      "rejected": true
+    },
+    {
+      "name": "mut5_inv_edm_zero_denom",
+      "rc": 1,
+      "rejected": true
+    },
+    {
+      "name": "mut6_vram_admit_oob_ret",
+      "rc": 1,
+      "rejected": true
+    }
+  ]
+}

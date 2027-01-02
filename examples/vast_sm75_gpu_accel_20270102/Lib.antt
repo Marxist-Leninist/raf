@@ -1,0 +1,653 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use zero, suc, ℕ, ◌≤◌
+from RattleIeee.Float use Float, binary32, fin, inf, nan, is_nan
+from RattleIeee.Arithmetic use add, mul_add
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use le, lt
+from RattleSep.Proofs.Ieee.Class use IsFinite, NotNan, NotZero, finite_no_nan, is_finite, is_infinite, is_zero
+from RattleSep.Proofs.Ieee.Nan use is_nan-add, is_nan-mul_add, sub_finite, finite_mul_finite, div_finite_nonzero
+from std.Bool use true, false
+from std.Logic use inl, inr
+from std.Path use refl, sym, ◌≡◌
+from Rattle.rattle_vast_gpu.crate.needs use
+    fsub-not_nan_sub-result-goal,
+    fsub-returns-goal,
+    ffma-fma_f32-requires-goal,
+    ffma-returns-goal,
+    rattle_vg_select_quota_threads-returns-then-max_cap-eq0-goal,
+    rattle_vg_select_quota_threads-select_quota_threads_core-requires-goal,
+    rattle_vg_select_quota_threads-returns-goal,
+    rattle_vg_check_vram_admit-returns-then-infer_loading-ne0-goal,
+    rattle_vg_check_vram_admit-returns-then-free_mib-min_free_mib-goal,
+    rattle_vg_check_vram_admit-returns-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-cast-nu-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-loop-k-init-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-overflow_mul-base-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-2-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-2-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-3-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-3-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-4-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-ffma-s0-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-ffma-s1-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-ffma-s2-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-ffma-s3-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-overflow_add-k-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-loop-k-preserved-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-overflow_mul-i-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-loop-i-init-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-5-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-ffma-s0-2-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-overflow_add-i-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-loop-i-preserved-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-fadd-sum01-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-fadd-sum23-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-fadd-tot-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-fmul-requires-goal,
+    rattle_vg_grad_sqnorm_chunk_f32-fadd-out_sq-requires-goal,
+    rattle_vg_factored_v_row_f32-cast-cu-goal,
+    rattle_vg_factored_v_row_f32-loop-c-init-goal,
+    rattle_vg_factored_v_row_f32-in_bounds-g_row-goal,
+    rattle_vg_factored_v_row_f32-fmul-g2-requires-goal,
+    rattle_vg_factored_v_row_f32-ffma-row_sq-requires-goal,
+    rattle_vg_factored_v_row_f32-ffma-requires-goal,
+    rattle_vg_factored_v_row_f32-overflow_add-c-goal,
+    rattle_vg_factored_v_row_f32-loop-c-preserved-goal,
+    rattle_vg_factored_v_row_f32-fmul-requires-goal,
+    rattle_vg_factored_v_row_f32-fmul-row_mean-requires-goal,
+    rattle_vg_factored_v_row_f32-fmul-2-requires-goal,
+    rattle_vg_factored_v_row_f32-ffma-2-requires-goal,
+    rattle_vg_factored_adamw_row_f32-cast-cu-goal,
+    rattle_vg_factored_adamw_row_f32-in_bounds-w_row-goal,
+    rattle_vg_factored_adamw_row_f32-ffma-requires-goal,
+    rattle_vg_factored_adamw_row_f32-fmul-g_sc-requires-goal,
+    rattle_vg_factored_adamw_row_f32-fmul-requires-goal,
+    rattle_vg_factored_adamw_row_f32-ffma-2-requires-goal,
+    rattle_vg_factored_adamw_row_f32-fmul-w_dec-requires-goal,
+    rattle_vg_factored_adamw_row_f32-fdiv-upd-requires-goal,
+    rattle_vg_factored_adamw_row_f32-ffma-3-requires-goal,
+    rattle_vg_factored_adamw_row_f32-overflow_add-c-goal,
+    rattle_vg_dense_adamw_chunk_f32-cast-nu-goal,
+    rattle_vg_dense_adamw_chunk_f32-in_bounds-w-goal,
+    rattle_vg_dense_adamw_chunk_f32-fadd-denom-requires-goal,
+    rattle_vg_dense_adamw_chunk_f32-fmul-g_sc-requires-goal,
+    rattle_vg_dense_adamw_chunk_f32-fmul-requires-goal,
+    rattle_vg_dense_adamw_chunk_f32-ffma-requires-goal,
+    rattle_vg_dense_adamw_chunk_f32-fmul-w_dec-requires-goal,
+    rattle_vg_dense_adamw_chunk_f32-fdiv-upd-requires-goal,
+    rattle_vg_dense_adamw_chunk_f32-ffma-2-requires-goal,
+    rattle_vg_dense_adamw_chunk_f32-overflow_add-i-goal,
+    rattle_vg_pack_int4_chunk_f32-cast-pairs-goal,
+    rattle_vg_pack_int4_chunk_f32-overflow_mul-idx-goal,
+    rattle_vg_pack_int4_chunk_f32-in_bounds-w-goal,
+    rattle_vg_pack_int4_chunk_f32-overflow_add-idx-goal,
+    rattle_vg_pack_int4_chunk_f32-in_bounds-w-2-goal,
+    rattle_vg_pack_int4_chunk_f32-overflow_add-idx-2-goal,
+    rattle_vg_pack_int4_chunk_f32-fsub-requires-goal,
+    rattle_vg_pack_int4_chunk_f32-fmul-x0-requires-goal,
+    rattle_vg_pack_int4_chunk_f32-fsub-2-requires-goal,
+    rattle_vg_pack_int4_chunk_f32-fmul-x1-requires-goal,
+    rattle_vg_pack_int4_chunk_f32-quant_nibble_rte-q0-requires-goal,
+    rattle_vg_pack_int4_chunk_f32-quant_nibble_rte-q1-requires-goal,
+    rattle_vg_pack_int4_chunk_f32-overflow_mul-out_q-goal,
+    rattle_vg_pack_int4_chunk_f32-overflow_add-out_q-goal,
+    rattle_vg_pack_int4_chunk_f32-in_bounds-out_q-goal,
+    rattle_vg_pack_int4_chunk_f32-overflow_add-p-goal,
+    rattle_vg_elr_affine_chunk_f32-cast-ru-goal,
+    rattle_vg_elr_affine_chunk_f32-overflow_mul-base-goal,
+    rattle_vg_elr_affine_chunk_f32-overflow_add-base-goal,
+    rattle_vg_elr_affine_chunk_f32-in_bounds-h-goal,
+    rattle_vg_elr_affine_chunk_f32-in_bounds-scale-goal,
+    rattle_vg_elr_affine_chunk_f32-ffma-requires-goal,
+    rattle_vg_elr_affine_chunk_f32-overflow_add-base-2-goal,
+    rattle_vg_elr_affine_chunk_f32-overflow_add-c-goal,
+    rattle_vg_elr_affine_chunk_f32-overflow_add-r-goal,
+    rattle_vg_elr_res_gate_chunk_f32-cast-ru-goal,
+    rattle_vg_elr_res_gate_chunk_f32-overflow_mul-base-goal,
+    rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-goal,
+    rattle_vg_elr_res_gate_chunk_f32-in_bounds-res-goal,
+    rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-2-goal,
+    rattle_vg_elr_res_gate_chunk_f32-in_bounds-rg-goal,
+    rattle_vg_elr_res_gate_chunk_f32-ffma-requires-goal,
+    rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-3-goal,
+    rattle_vg_elr_res_gate_chunk_f32-overflow_add-c-goal,
+    rattle_vg_elr_res_gate_chunk_f32-overflow_add-r-goal,
+    fadd-not_nan_add-result-goal,
+    fadd-returns-goal,
+    fmul-not_nan_mul-result-goal,
+    fmul-returns-goal,
+    quant_nibble_rte-returns-goal,
+    select_quota_threads_core-nonzero_div-q_threads-goal,
+    select_quota_threads_core-returns-goal,
+    rattle_vg_verify_microbatch_plan-loop-k-init-goal,
+    rattle_vg_verify_microbatch_plan-overflow_add-total-goal,
+    rattle_vg_verify_microbatch_plan-overflow_add-k-goal,
+    rattle_vg_verify_microbatch_plan-loop-k-preserved-goal,
+    rattle_vg_verify_microbatch_plan-overflow_add-sum_sc_weights-goal,
+    rattle_vg_inv_edm_weight_f32-fsub-requires-goal,
+    rattle_vg_inv_edm_weight_f32-fmul-u-requires-goal,
+    rattle_vg_inv_edm_weight_f32-fadd-den-requires-goal,
+    rattle_vg_inv_edm_weight_f32-fdiv-out_w-requires-goal,
+    rattle_vg_delta_maxabs_chunk_f32-cast-nu-goal,
+    rattle_vg_delta_maxabs_chunk_f32-loop-i-init-goal,
+    rattle_vg_delta_maxabs_chunk_f32-in_bounds-w-goal,
+    rattle_vg_delta_maxabs_chunk_f32-fsub-d-requires-goal,
+    rattle_vg_delta_maxabs_chunk_f32-fsub-ad-requires-goal,
+    rattle_vg_delta_maxabs_chunk_f32-overflow_add-i-goal,
+    rattle_vg_delta_maxabs_chunk_f32-loop-i-preserved-goal,
+    rattle_vg_xor_restore_chunk_u64-cast-nu-goal,
+    rattle_vg_xor_restore_chunk_u64-in_bounds-dst-goal,
+    rattle_vg_xor_restore_chunk_u64-overflow_add-i-goal,
+    is_fin-returns-goal,
+    is_pos_fin-returns-goal,
+    fclamp_fin-returns-goal,
+    fdiv-not_nan_div-result-goal,
+    fdiv-returns-goal
+
+le_is_finite : (x : Float) → le (of_bits binary32 4284592614) x ≡ true → le x (of_bits binary32 2137108966) ≡ true → IsFinite x
+unfolding is_finite is_zero
+le_is_finite (fin _ _ _) _ _ = tt
+le_is_finite (inf true) h _ = absurd (grind_qf h)
+le_is_finite (inf false) _ h = absurd (grind_qf h)
+le_is_finite (nan _ _ _) h _ = absurd (grind_qf h)
+
+pos_is_finite_nz : (x : Float) → lt (of_bits binary32 0) x ≡ true → le x (of_bits binary32 2137108966) ≡ true → IsFinite x × NotZero x
+unfolding is_finite is_zero
+pos_is_finite_nz (fin _ _ _) h1 _ = (tt, grind_qf h1)
+pos_is_finite_nz (inf true) h1 _ = absurd (grind_qf h1)
+pos_is_finite_nz (inf false) _ h2 = absurd (grind_qf h2)
+pos_is_finite_nz (nan _ _ _) h1 _ = absurd (grind_qf h1)
+
+add_finite_not_nan : (a b : Float) → IsFinite a → IsFinite b → NotNan (add binary32 a b)
+unfolding is_finite is_infinite
+add_finite_not_nan a b ha hb = rw (is_nan-add binary32 a b) (grind_qf (ha, hb))
+
+fma_finite_not_nan : (a b c : Float) → IsFinite a → IsFinite b → NotNan c → NotNan (mul_add binary32 a b c)
+unfolding is_finite is_infinite
+fma_finite_not_nan a b c ha hb hc = rw (is_nan-mul_add binary32 a b c) (grind_qf (ha, hb, hc))
+
+pub fsub-not_nan_sub-result {𝓁} : fsub-not_nan_sub-result-goal {𝓁}
+fsub-not_nan_sub-result known = sub_finite binary32 known.args.a known.args.b (finite_no_nan known.args.a known.requires.0) known.requires.1
+
+pub fsub-returns {𝓁} : fsub-returns-goal {𝓁}
+unfolding is_finite is_zero
+fsub-returns known = grind_qf
+
+pub ffma-fma_f32-requires {𝓁} : ffma-fma_f32-requires-goal {𝓁}
+ffma-fma_f32-requires known = fma_finite_not_nan known.args.a known.args.b known.args.c known.requires.0 known.requires.1 known.requires.2
+
+pub ffma-returns {𝓁} : ffma-returns-goal {𝓁}
+ffma-returns known = rw known.fma_f32.ensures.value (fma_finite_not_nan known.args.a known.args.b known.args.c known.requires.0 known.requires.1 known.requires.2)
+
+pub rattle_vg_select_quota_threads-returns-then-max_cap-eq0 {𝓁} : rattle_vg_select_quota_threads-returns-then-max_cap-eq0-goal {𝓁}
+rattle_vg_select_quota_threads-returns-then-max_cap-eq0 known = omega
+
+pub rattle_vg_select_quota_threads-select_quota_threads_core-requires {𝓁} : rattle_vg_select_quota_threads-select_quota_threads_core-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_select_quota_threads-select_quota_threads_core-requires known = grind_qf
+
+pub rattle_vg_select_quota_threads-returns {𝓁} : rattle_vg_select_quota_threads-returns-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_select_quota_threads-returns known = grind_qf
+
+pub rattle_vg_check_vram_admit-returns-then-infer_loading-ne0 {𝓁} : rattle_vg_check_vram_admit-returns-then-infer_loading-ne0-goal {𝓁}
+rattle_vg_check_vram_admit-returns-then-infer_loading-ne0 known = omega
+
+pub rattle_vg_check_vram_admit-returns-then-free_mib-min_free_mib {𝓁} : rattle_vg_check_vram_admit-returns-then-free_mib-min_free_mib-goal {𝓁}
+rattle_vg_check_vram_admit-returns-then-free_mib-min_free_mib known = omega
+
+pub rattle_vg_check_vram_admit-returns {𝓁} : rattle_vg_check_vram_admit-returns-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_check_vram_admit-returns known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-cast-nu {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-cast-nu-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-cast-nu known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-loop-k-init {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-loop-k-init-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-loop-k-init known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-overflow_mul-base {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-overflow_mul-base-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-overflow_mul-base known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-2 {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-2-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-2 known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-2 {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-2-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-2 known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-3 {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-3-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-3 known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-3 {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-3-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-overflow_add-base-3 known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-4 {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-4-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-4 known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-ffma-s0-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-ffma-s0-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-ffma-s0-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-ffma-s1-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-ffma-s1-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-ffma-s1-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-ffma-s2-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-ffma-s2-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-ffma-s2-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-ffma-s3-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-ffma-s3-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-ffma-s3-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-overflow_add-k {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-overflow_add-k-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-overflow_add-k known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-loop-k-preserved {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-loop-k-preserved-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-loop-k-preserved known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-overflow_mul-i {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-overflow_mul-i-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-overflow_mul-i known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-loop-i-init {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-loop-i-init-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-loop-i-init known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-5 {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-5-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-in_bounds-g-5 known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-ffma-s0-2-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-ffma-s0-2-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-ffma-s0-2-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-overflow_add-i {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-overflow_add-i-goal {𝓁}
+rattle_vg_grad_sqnorm_chunk_f32-overflow_add-i known = omega
+
+pub rattle_vg_grad_sqnorm_chunk_f32-loop-i-preserved {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-loop-i-preserved-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-loop-i-preserved known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-fadd-sum01-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-fadd-sum01-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-fadd-sum01-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-fadd-sum23-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-fadd-sum23-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-fadd-sum23-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-fadd-tot-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-fadd-tot-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-fadd-tot-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-fmul-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-fmul-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-fmul-requires known = grind_qf
+
+pub rattle_vg_grad_sqnorm_chunk_f32-fadd-out_sq-requires {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-fadd-out_sq-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_grad_sqnorm_chunk_f32-fadd-out_sq-requires known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-cast-cu {𝓁} : rattle_vg_factored_v_row_f32-cast-cu-goal {𝓁}
+rattle_vg_factored_v_row_f32-cast-cu known = omega
+
+pub rattle_vg_factored_v_row_f32-loop-c-init {𝓁} : rattle_vg_factored_v_row_f32-loop-c-init-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-loop-c-init known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-in_bounds-g_row {𝓁} : rattle_vg_factored_v_row_f32-in_bounds-g_row-goal {𝓁}
+rattle_vg_factored_v_row_f32-in_bounds-g_row known = omega
+
+pub rattle_vg_factored_v_row_f32-fmul-g2-requires {𝓁} : rattle_vg_factored_v_row_f32-fmul-g2-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-fmul-g2-requires known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-ffma-row_sq-requires {𝓁} : rattle_vg_factored_v_row_f32-ffma-row_sq-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-ffma-row_sq-requires known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-ffma-requires {𝓁} : rattle_vg_factored_v_row_f32-ffma-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-ffma-requires known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-overflow_add-c {𝓁} : rattle_vg_factored_v_row_f32-overflow_add-c-goal {𝓁}
+rattle_vg_factored_v_row_f32-overflow_add-c known = omega
+
+pub rattle_vg_factored_v_row_f32-loop-c-preserved {𝓁} : rattle_vg_factored_v_row_f32-loop-c-preserved-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-loop-c-preserved known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-fmul-requires {𝓁} : rattle_vg_factored_v_row_f32-fmul-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-fmul-requires known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-fmul-row_mean-requires {𝓁} : rattle_vg_factored_v_row_f32-fmul-row_mean-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-fmul-row_mean-requires known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-fmul-2-requires {𝓁} : rattle_vg_factored_v_row_f32-fmul-2-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-fmul-2-requires known = grind_qf
+
+pub rattle_vg_factored_v_row_f32-ffma-2-requires {𝓁} : rattle_vg_factored_v_row_f32-ffma-2-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_v_row_f32-ffma-2-requires known = grind_qf
+
+pub rattle_vg_factored_adamw_row_f32-cast-cu {𝓁} : rattle_vg_factored_adamw_row_f32-cast-cu-goal {𝓁}
+rattle_vg_factored_adamw_row_f32-cast-cu known = omega
+
+pub rattle_vg_factored_adamw_row_f32-in_bounds-w_row {𝓁} : rattle_vg_factored_adamw_row_f32-in_bounds-w_row-goal {𝓁}
+rattle_vg_factored_adamw_row_f32-in_bounds-w_row known = omega
+
+pub rattle_vg_factored_adamw_row_f32-ffma-requires {𝓁} : rattle_vg_factored_adamw_row_f32-ffma-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_adamw_row_f32-ffma-requires known = grind_qf
+
+pub rattle_vg_factored_adamw_row_f32-fmul-g_sc-requires {𝓁} : rattle_vg_factored_adamw_row_f32-fmul-g_sc-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_adamw_row_f32-fmul-g_sc-requires known = grind_qf
+
+pub rattle_vg_factored_adamw_row_f32-fmul-requires {𝓁} : rattle_vg_factored_adamw_row_f32-fmul-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_adamw_row_f32-fmul-requires known = grind_qf
+
+pub rattle_vg_factored_adamw_row_f32-ffma-2-requires {𝓁} : rattle_vg_factored_adamw_row_f32-ffma-2-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_adamw_row_f32-ffma-2-requires known = grind_qf
+
+pub rattle_vg_factored_adamw_row_f32-fmul-w_dec-requires {𝓁} : rattle_vg_factored_adamw_row_f32-fmul-w_dec-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_adamw_row_f32-fmul-w_dec-requires known = grind_qf
+
+pub rattle_vg_factored_adamw_row_f32-fdiv-upd-requires {𝓁} : rattle_vg_factored_adamw_row_f32-fdiv-upd-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_adamw_row_f32-fdiv-upd-requires known = grind_qf
+
+pub rattle_vg_factored_adamw_row_f32-ffma-3-requires {𝓁} : rattle_vg_factored_adamw_row_f32-ffma-3-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_factored_adamw_row_f32-ffma-3-requires known = grind_qf
+
+pub rattle_vg_factored_adamw_row_f32-overflow_add-c {𝓁} : rattle_vg_factored_adamw_row_f32-overflow_add-c-goal {𝓁}
+rattle_vg_factored_adamw_row_f32-overflow_add-c known = omega
+
+pub rattle_vg_dense_adamw_chunk_f32-cast-nu {𝓁} : rattle_vg_dense_adamw_chunk_f32-cast-nu-goal {𝓁}
+rattle_vg_dense_adamw_chunk_f32-cast-nu known = omega
+
+pub rattle_vg_dense_adamw_chunk_f32-in_bounds-w {𝓁} : rattle_vg_dense_adamw_chunk_f32-in_bounds-w-goal {𝓁}
+rattle_vg_dense_adamw_chunk_f32-in_bounds-w known = omega
+
+pub rattle_vg_dense_adamw_chunk_f32-fadd-denom-requires {𝓁} : rattle_vg_dense_adamw_chunk_f32-fadd-denom-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_dense_adamw_chunk_f32-fadd-denom-requires known = grind_qf
+
+pub rattle_vg_dense_adamw_chunk_f32-fmul-g_sc-requires {𝓁} : rattle_vg_dense_adamw_chunk_f32-fmul-g_sc-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_dense_adamw_chunk_f32-fmul-g_sc-requires known = grind_qf
+
+pub rattle_vg_dense_adamw_chunk_f32-fmul-requires {𝓁} : rattle_vg_dense_adamw_chunk_f32-fmul-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_dense_adamw_chunk_f32-fmul-requires known = grind_qf
+
+pub rattle_vg_dense_adamw_chunk_f32-ffma-requires {𝓁} : rattle_vg_dense_adamw_chunk_f32-ffma-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_dense_adamw_chunk_f32-ffma-requires known = grind_qf
+
+pub rattle_vg_dense_adamw_chunk_f32-fmul-w_dec-requires {𝓁} : rattle_vg_dense_adamw_chunk_f32-fmul-w_dec-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_dense_adamw_chunk_f32-fmul-w_dec-requires known = grind_qf
+
+pub rattle_vg_dense_adamw_chunk_f32-fdiv-upd-requires {𝓁} : rattle_vg_dense_adamw_chunk_f32-fdiv-upd-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_dense_adamw_chunk_f32-fdiv-upd-requires known = grind_qf
+
+pub rattle_vg_dense_adamw_chunk_f32-ffma-2-requires {𝓁} : rattle_vg_dense_adamw_chunk_f32-ffma-2-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_dense_adamw_chunk_f32-ffma-2-requires known = grind_qf
+
+pub rattle_vg_dense_adamw_chunk_f32-overflow_add-i {𝓁} : rattle_vg_dense_adamw_chunk_f32-overflow_add-i-goal {𝓁}
+rattle_vg_dense_adamw_chunk_f32-overflow_add-i known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-cast-pairs {𝓁} : rattle_vg_pack_int4_chunk_f32-cast-pairs-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-cast-pairs known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-overflow_mul-idx {𝓁} : rattle_vg_pack_int4_chunk_f32-overflow_mul-idx-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-overflow_mul-idx known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-in_bounds-w {𝓁} : rattle_vg_pack_int4_chunk_f32-in_bounds-w-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-in_bounds-w known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-overflow_add-idx {𝓁} : rattle_vg_pack_int4_chunk_f32-overflow_add-idx-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-overflow_add-idx known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-in_bounds-w-2 {𝓁} : rattle_vg_pack_int4_chunk_f32-in_bounds-w-2-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-in_bounds-w-2 known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-overflow_add-idx-2 {𝓁} : rattle_vg_pack_int4_chunk_f32-overflow_add-idx-2-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-overflow_add-idx-2 known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-fsub-requires {𝓁} : rattle_vg_pack_int4_chunk_f32-fsub-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_pack_int4_chunk_f32-fsub-requires known = grind_qf
+
+pub rattle_vg_pack_int4_chunk_f32-fmul-x0-requires {𝓁} : rattle_vg_pack_int4_chunk_f32-fmul-x0-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_pack_int4_chunk_f32-fmul-x0-requires known = grind_qf
+
+pub rattle_vg_pack_int4_chunk_f32-fsub-2-requires {𝓁} : rattle_vg_pack_int4_chunk_f32-fsub-2-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_pack_int4_chunk_f32-fsub-2-requires known = grind_qf
+
+pub rattle_vg_pack_int4_chunk_f32-fmul-x1-requires {𝓁} : rattle_vg_pack_int4_chunk_f32-fmul-x1-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_pack_int4_chunk_f32-fmul-x1-requires known = grind_qf
+
+pub rattle_vg_pack_int4_chunk_f32-quant_nibble_rte-q0-requires {𝓁} : rattle_vg_pack_int4_chunk_f32-quant_nibble_rte-q0-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_pack_int4_chunk_f32-quant_nibble_rte-q0-requires known = grind_qf
+
+pub rattle_vg_pack_int4_chunk_f32-quant_nibble_rte-q1-requires {𝓁} : rattle_vg_pack_int4_chunk_f32-quant_nibble_rte-q1-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_pack_int4_chunk_f32-quant_nibble_rte-q1-requires known = grind_qf
+
+pub rattle_vg_pack_int4_chunk_f32-overflow_mul-out_q {𝓁} : rattle_vg_pack_int4_chunk_f32-overflow_mul-out_q-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-overflow_mul-out_q known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-overflow_add-out_q {𝓁} : rattle_vg_pack_int4_chunk_f32-overflow_add-out_q-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-overflow_add-out_q known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-in_bounds-out_q {𝓁} : rattle_vg_pack_int4_chunk_f32-in_bounds-out_q-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-in_bounds-out_q known = omega
+
+pub rattle_vg_pack_int4_chunk_f32-overflow_add-p {𝓁} : rattle_vg_pack_int4_chunk_f32-overflow_add-p-goal {𝓁}
+rattle_vg_pack_int4_chunk_f32-overflow_add-p known = omega
+
+pub rattle_vg_elr_affine_chunk_f32-cast-ru {𝓁} : rattle_vg_elr_affine_chunk_f32-cast-ru-goal {𝓁}
+rattle_vg_elr_affine_chunk_f32-cast-ru known = omega
+
+pub rattle_vg_elr_affine_chunk_f32-overflow_mul-base {𝓁} : rattle_vg_elr_affine_chunk_f32-overflow_mul-base-goal {𝓁}
+rattle_vg_elr_affine_chunk_f32-overflow_mul-base known = omega
+
+pub rattle_vg_elr_affine_chunk_f32-overflow_add-base {𝓁} : rattle_vg_elr_affine_chunk_f32-overflow_add-base-goal {𝓁}
+rattle_vg_elr_affine_chunk_f32-overflow_add-base known = omega
+
+pub rattle_vg_elr_affine_chunk_f32-in_bounds-h {𝓁} : rattle_vg_elr_affine_chunk_f32-in_bounds-h-goal {𝓁}
+rattle_vg_elr_affine_chunk_f32-in_bounds-h known = omega
+
+pub rattle_vg_elr_affine_chunk_f32-in_bounds-scale {𝓁} : rattle_vg_elr_affine_chunk_f32-in_bounds-scale-goal {𝓁}
+rattle_vg_elr_affine_chunk_f32-in_bounds-scale known = omega
+
+pub rattle_vg_elr_affine_chunk_f32-ffma-requires {𝓁} : rattle_vg_elr_affine_chunk_f32-ffma-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_elr_affine_chunk_f32-ffma-requires known = grind_qf
+
+pub rattle_vg_elr_affine_chunk_f32-overflow_add-base-2 {𝓁} : rattle_vg_elr_affine_chunk_f32-overflow_add-base-2-goal {𝓁}
+rattle_vg_elr_affine_chunk_f32-overflow_add-base-2 known = omega
+
+pub rattle_vg_elr_affine_chunk_f32-overflow_add-c {𝓁} : rattle_vg_elr_affine_chunk_f32-overflow_add-c-goal {𝓁}
+rattle_vg_elr_affine_chunk_f32-overflow_add-c known = omega
+
+pub rattle_vg_elr_affine_chunk_f32-overflow_add-r {𝓁} : rattle_vg_elr_affine_chunk_f32-overflow_add-r-goal {𝓁}
+rattle_vg_elr_affine_chunk_f32-overflow_add-r known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-cast-ru {𝓁} : rattle_vg_elr_res_gate_chunk_f32-cast-ru-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-cast-ru known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-overflow_mul-base {𝓁} : rattle_vg_elr_res_gate_chunk_f32-overflow_mul-base-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-overflow_mul-base known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-overflow_add-base {𝓁} : rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-overflow_add-base known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-in_bounds-res {𝓁} : rattle_vg_elr_res_gate_chunk_f32-in_bounds-res-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-in_bounds-res known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-2 {𝓁} : rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-2-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-2 known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-in_bounds-rg {𝓁} : rattle_vg_elr_res_gate_chunk_f32-in_bounds-rg-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-in_bounds-rg known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-ffma-requires {𝓁} : rattle_vg_elr_res_gate_chunk_f32-ffma-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_elr_res_gate_chunk_f32-ffma-requires known = grind_qf
+
+pub rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-3 {𝓁} : rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-3-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-overflow_add-base-3 known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-overflow_add-c {𝓁} : rattle_vg_elr_res_gate_chunk_f32-overflow_add-c-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-overflow_add-c known = omega
+
+pub rattle_vg_elr_res_gate_chunk_f32-overflow_add-r {𝓁} : rattle_vg_elr_res_gate_chunk_f32-overflow_add-r-goal {𝓁}
+rattle_vg_elr_res_gate_chunk_f32-overflow_add-r known = omega
+
+pub fadd-not_nan_add-result {𝓁} : fadd-not_nan_add-result-goal {𝓁}
+fadd-not_nan_add-result known = add_finite_not_nan known.args.a known.args.b known.requires.0 known.requires.1
+
+pub fadd-returns {𝓁} : fadd-returns-goal {𝓁}
+unfolding is_finite is_zero
+fadd-returns known = grind_qf
+
+pub fmul-not_nan_mul-result {𝓁} : fmul-not_nan_mul-result-goal {𝓁}
+fmul-not_nan_mul-result known = finite_mul_finite binary32 known.args.a known.args.b known.requires.0 known.requires.1
+
+pub fmul-returns {𝓁} : fmul-returns-goal {𝓁}
+unfolding is_finite is_zero
+fmul-returns known = grind_qf
+
+pub quant_nibble_rte-returns {𝓁} : quant_nibble_rte-returns-goal {𝓁}
+unfolding is_finite is_zero
+quant_nibble_rte-returns known = grind_qf
+
+pub select_quota_threads_core-nonzero_div-q_threads {𝓁} : select_quota_threads_core-nonzero_div-q_threads-goal {𝓁}
+unfolding is_finite is_zero
+select_quota_threads_core-nonzero_div-q_threads known = grind_qf
+
+pub select_quota_threads_core-returns {𝓁} : select_quota_threads_core-returns-goal {𝓁}
+unfolding is_finite is_zero
+select_quota_threads_core-returns known = grind_qf
+
+pub rattle_vg_verify_microbatch_plan-loop-k-init {𝓁} : rattle_vg_verify_microbatch_plan-loop-k-init-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_verify_microbatch_plan-loop-k-init known = grind_qf
+
+pub rattle_vg_verify_microbatch_plan-overflow_add-total {𝓁} : rattle_vg_verify_microbatch_plan-overflow_add-total-goal {𝓁}
+rattle_vg_verify_microbatch_plan-overflow_add-total known = omega
+
+pub rattle_vg_verify_microbatch_plan-overflow_add-k {𝓁} : rattle_vg_verify_microbatch_plan-overflow_add-k-goal {𝓁}
+rattle_vg_verify_microbatch_plan-overflow_add-k known = omega
+
+pub rattle_vg_verify_microbatch_plan-loop-k-preserved {𝓁} : rattle_vg_verify_microbatch_plan-loop-k-preserved-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_verify_microbatch_plan-loop-k-preserved known = grind_qf
+
+pub rattle_vg_verify_microbatch_plan-overflow_add-sum_sc_weights {𝓁} : rattle_vg_verify_microbatch_plan-overflow_add-sum_sc_weights-goal {𝓁}
+rattle_vg_verify_microbatch_plan-overflow_add-sum_sc_weights known = omega
+
+pub rattle_vg_inv_edm_weight_f32-fsub-requires {𝓁} : rattle_vg_inv_edm_weight_f32-fsub-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_inv_edm_weight_f32-fsub-requires known = grind_qf
+
+pub rattle_vg_inv_edm_weight_f32-fmul-u-requires {𝓁} : rattle_vg_inv_edm_weight_f32-fmul-u-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_inv_edm_weight_f32-fmul-u-requires known = grind_qf
+
+pub rattle_vg_inv_edm_weight_f32-fadd-den-requires {𝓁} : rattle_vg_inv_edm_weight_f32-fadd-den-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_inv_edm_weight_f32-fadd-den-requires known = grind_qf
+
+pub rattle_vg_inv_edm_weight_f32-fdiv-out_w-requires {𝓁} : rattle_vg_inv_edm_weight_f32-fdiv-out_w-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_inv_edm_weight_f32-fdiv-out_w-requires known = grind_qf
+
+pub rattle_vg_delta_maxabs_chunk_f32-cast-nu {𝓁} : rattle_vg_delta_maxabs_chunk_f32-cast-nu-goal {𝓁}
+rattle_vg_delta_maxabs_chunk_f32-cast-nu known = omega
+
+pub rattle_vg_delta_maxabs_chunk_f32-loop-i-init {𝓁} : rattle_vg_delta_maxabs_chunk_f32-loop-i-init-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_delta_maxabs_chunk_f32-loop-i-init known = grind_qf
+
+pub rattle_vg_delta_maxabs_chunk_f32-in_bounds-w {𝓁} : rattle_vg_delta_maxabs_chunk_f32-in_bounds-w-goal {𝓁}
+rattle_vg_delta_maxabs_chunk_f32-in_bounds-w known = omega
+
+pub rattle_vg_delta_maxabs_chunk_f32-fsub-d-requires {𝓁} : rattle_vg_delta_maxabs_chunk_f32-fsub-d-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_delta_maxabs_chunk_f32-fsub-d-requires known = grind_qf
+
+pub rattle_vg_delta_maxabs_chunk_f32-fsub-ad-requires {𝓁} : rattle_vg_delta_maxabs_chunk_f32-fsub-ad-requires-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_delta_maxabs_chunk_f32-fsub-ad-requires known = grind_qf
+
+pub rattle_vg_delta_maxabs_chunk_f32-overflow_add-i {𝓁} : rattle_vg_delta_maxabs_chunk_f32-overflow_add-i-goal {𝓁}
+rattle_vg_delta_maxabs_chunk_f32-overflow_add-i known = omega
+
+pub rattle_vg_delta_maxabs_chunk_f32-loop-i-preserved {𝓁} : rattle_vg_delta_maxabs_chunk_f32-loop-i-preserved-goal {𝓁}
+unfolding is_finite is_zero
+rattle_vg_delta_maxabs_chunk_f32-loop-i-preserved known = grind_qf
+
+pub rattle_vg_xor_restore_chunk_u64-cast-nu {𝓁} : rattle_vg_xor_restore_chunk_u64-cast-nu-goal {𝓁}
+rattle_vg_xor_restore_chunk_u64-cast-nu known = omega
+
+pub rattle_vg_xor_restore_chunk_u64-in_bounds-dst {𝓁} : rattle_vg_xor_restore_chunk_u64-in_bounds-dst-goal {𝓁}
+rattle_vg_xor_restore_chunk_u64-in_bounds-dst known = omega
+
+pub rattle_vg_xor_restore_chunk_u64-overflow_add-i {𝓁} : rattle_vg_xor_restore_chunk_u64-overflow_add-i-goal {𝓁}
+rattle_vg_xor_restore_chunk_u64-overflow_add-i known = omega
+
+pub is_fin-returns {𝓁} : is_fin-returns-goal {𝓁}
+is_fin-returns known h =
+    elim known.after-if-x-ge.branch [
+      inl way ↦ le_is_finite known.args.x way.if-x-ge.is way.if-x-le.is
+    | inr way ↦ absurd (grind_qf (h, way.value-is))
+    ]
+
+pub is_pos_fin-returns {𝓁} : is_pos_fin-returns-goal {𝓁}
+is_pos_fin-returns known h =
+    elim known.after-if-x-gt0.branch [
+      inl way ↦ pos_is_finite_nz known.args.x way.if-x-gt0.is way.if-x-le.is
+    | inr way ↦ absurd (grind_qf (h, way.value-is))
+    ]
+
+pub fclamp_fin-returns {𝓁} : fclamp_fin-returns-goal {𝓁}
+unfolding is_finite
+fclamp_fin-returns known =
+    elim known.after-if-x-ge.branch [
+      inl way ↦ rw way.value-is (le_is_finite known.args.x way.if-x-ge.is way.if-x-le.is)
+    | inr way ↦ grind_qf
+    ]
+
+pub fdiv-not_nan_div-result {𝓁} : fdiv-not_nan_div-result-goal {𝓁}
+fdiv-not_nan_div-result known = div_finite_nonzero binary32 known.args.a known.args.b (finite_no_nan known.args.a known.requires.0) known.requires.1 known.requires.2
+
+pub fdiv-returns {𝓁} : fdiv-returns-goal {𝓁}
+unfolding is_finite is_zero
+fdiv-returns known = grind_qf

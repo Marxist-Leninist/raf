@@ -1,0 +1,41 @@
+{
+  "schema": "sg.rattle.vast-sm75-train.v1",
+  "ts_utc": "2027-01-02T00:03:04Z",
+  "arch": "sm_75",
+  "device": "NVIDIA GeForce GTX 1660 SUPER",
+  "cubin": "/tmp/rattle_sm75_train_build/rattle_vast_sm75_train.sm75.cubin",
+  "cubin_bytes": 37472,
+  "cubin_sha256": "0ca7633b53f8e356964ef1c715f6b81359014f66e2aa6a42fb309cc5c434eb09",
+  "ptx_sha256": "d66d50835b80d9ce9ee7e4bee7ca05aa8710df9d65b87f5fe24cf420acaa87e9",
+  "rt_sha256": "732b4a374051c0b9be8a7256533bd3645686d75ca18650e277e164de6389066f",
+  "spills": 0,
+  "stack_frames": 0,
+  "kernels": [
+    "rattle_vg_fp16_to_fp32_transpose_sm75",
+    "rattle_vg_fp16_to_fp32_qkv_transpose_sm75",
+    "rattle_vg_fp16_to_fp32_vec4_sm75",
+    "rattle_vg_bias_relu_f32_sm75",
+    "rattle_vg_bias_relu_bwd_f32_sm75",
+    "rattle_vg_ln_adaln_f32_sm75",
+    "rattle_vg_resgate_f32_sm75",
+    "rattle_vg_elr_adaptive_delta_f32_sm75",
+    "rattle_vg_grad_sqnorm_f16_sm75",
+    "rattle_clb_pack_int4_sm75",
+    "rattle_clb_inv_edm_weight_sm75"
+  ],
+  "silicon_3seed_max_err": {
+    "rattle_vg_fp16_to_fp32_transpose_sm75": 0.0,
+    "rattle_vg_fp16_to_fp32_qkv_transpose_sm75": 0.0,
+    "rattle_vg_fp16_to_fp32_vec4_sm75": 0.0,
+    "rattle_vg_bias_relu_f32_sm75": 0.0,
+    "rattle_vg_bias_relu_bwd_f32_sm75": 0.0,
+    "rattle_vg_ln_adaln_f32_sm75": 3.814697265625e-06,
+    "rattle_vg_resgate_f32_sm75": 9.5367431640625e-07,
+    "rattle_vg_elr_adaptive_delta_f32_sm75": 3.814697265625e-06,
+    "rattle_vg_grad_sqnorm_f16_sm75": 1.8617799659070852e-07,
+    "rattle_clb_pack_int4_sm75": 0.0,
+    "rattle_clb_inv_edm_weight_sm75": 0.0
+  },
+  "bench_transpose_4096x1024_ms": 0.1326,
+  "bench_ln_adaln_1024x1024_ms": 0.0326
+}

@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget, ⊤, ◌*◌, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleSep.Proofs.Ieee.Class use IsFinite, NotNan
+from Rattle.rattle_vast_gpu.crate.given use
+    rattle_vg_grad_sqnorm_chunk_f32-given,
+    rattle_vg_factored_v_row_f32-given,
+    rattle_vg_delta_maxabs_chunk_f32-given,
+    rattle_vg_verify_microbatch_plan-given
+
+abbrev pub rattle_vg_grad_sqnorm_chunk_f32 {𝓁} : rattle_vg_grad_sqnorm_chunk_f32-given {𝓁, 0}
+rattle_vg_grad_sqnorm_chunk_f32 = record {
+    loop-k = λ s. NotNan s.s0 × NotNan s.s1 × NotNan s.s2 × NotNan s.s3;
+    loop-i = λ s. NotNan s.s0;
+}
+
+abbrev pub rattle_vg_factored_v_row_f32 {𝓁} : rattle_vg_factored_v_row_f32-given {𝓁, 0}
+rattle_vg_factored_v_row_f32 = record {
+    loop-c = λ s. NotNan s.row_sq;
+}
+
+abbrev pub rattle_vg_delta_maxabs_chunk_f32 {𝓁} : rattle_vg_delta_maxabs_chunk_f32-given {𝓁, 0}
+rattle_vg_delta_maxabs_chunk_f32 = record {
+    loop-i = λ s. IsFinite s.best;
+}
+
+abbrev pub rattle_vg_verify_microbatch_plan {𝓁} : rattle_vg_verify_microbatch_plan-given {𝓁, 0}
+rattle_vg_verify_microbatch_plan = record {
+    loop-k = λ s. (s.k ≤ 64) × (s.total ≤ 64 * s.k);
+}

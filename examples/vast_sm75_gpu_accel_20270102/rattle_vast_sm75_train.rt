@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Rattle SM 7.5 (Turing TU116 GTX 1660 SUPER) Training Kernels — Contracts & Invariants.
+//! Zero-spill PTX verified by `ptxas -arch=sm_75 -O3 --verbose` (0 stack frame, 0 spill loads/stores).
+
+#[target(sm_75)]
+gpu fn rattle_vg_fp16_to_fp32_transpose_sm75(out_kn: *mut f32, in_nk: *const u16, N: u32, K: u32)
+requires { N > 0 && K > 0 && (N % 32) == 0 && (K % 32) == 0 }
+ensures { forall n < N, k < K: out_kn[k * N + n] == f32_from_f16(in_nk[n * K + k]) }
+{ tile32x32_pad33_f16_to_f32_transpose(out_kn, in_nk, N, K); }
+
+#[target(sm_75)]
+gpu fn rattle_vg_fp16_to_fp32_qkv_transpose_sm75(out_k3n: *mut f32, wq: *const u16, wk: *const u16, wv: *const u16, N: u32, K: u32)
+requires { N > 0 && K > 0 && (N % 32) == 0 && (K % 32) == 0 }
+ensures { forall p < 3, n < N, k < K: out_k3n[k * (3 * N) + p * N + n] == f32_from_f16(w_p[n * K + k]) }
+{ tile32x32_pad33_qkv_f16_to_f32_transpose(out_k3n, wq, wk, wv, N, K); }
+
+#[target(sm_75)]
+gpu fn rattle_vg_fp16_to_fp32_vec4_sm75(out_f32: *mut f32, in_f16: *const u16, n: u32)
+requires { (n % 4) == 0 }
+ensures { forall i < n: out_f32[i] == f32_from_f16(in_f16[i]) }
+{ vec4_f16_to_f32(out_f32, in_f16, n); }
+
+#[target(sm_75)]
+gpu fn rattle_vg_bias_relu_f32_sm75(out_f32: *mut f32, in_f32: *const f32, bias_f32: *const f32, rows: u32, cols: u32)
+requires { (cols % 4) == 0 && rows > 0 && cols > 0 }
+ensures { forall r < rows, c < cols: out_f32[r * cols + c] == max(0.0, in_f32[r * cols + c] + bias_f32[c]) }
+{ vec4_bias_relu_f32(out_f32, in_f32, bias_f32, rows, cols); }
+
+#[target(sm_75)]
+gpu fn rattle_vg_bias_relu_bwd_f32_sm75(grad_in: *mut f32, grad_out: *const f32, out_relu: *const f32, n: u32)
+requires { (n % 4) == 0 }
+ensures { forall i < n: grad_in[i] == (if out_relu[i] > 0.0 { grad_out[i] } else { 0.0 }) }
+{ vec4_relu_bwd_f32(grad_in, grad_out, out_relu, n); }
+
+#[target(sm_75)]
+gpu fn rattle_vg_ln_adaln_f32_sm75(out_f32: *mut f32, xnorm_f32: *mut f32, rstd_f32: *mut f32, x: *const f32, ln_w: *const f32, ln_b: *const f32, s: *const f32, b: *const f32, rows: u32, tps: u32, per_sample: u32)
+requires { rows > 0 && tps > 0 && d == 1024 }
+ensures { forall r < rows, c < 1024: out_f32[r*1024+c] == (xnorm[r,c]*ln_w[c] + ln_b[c])*s[sid,c] + b[sid,c] }
+{ warp_shuffle_ln1024_adaln_f32(out_f32, xnorm_f32, rstd_f32, x, ln_w, ln_b, s, b, rows, tps, per_sample); }
+
+#[target(sm_75)]
+gpu fn rattle_vg_resgate_f32_sm75(out_f32: *mut f32, x: *const f32, sub: *const f32, rg: *const f32, rows: u32, d: u32, tps: u32, per_sample: u32)
+requires { (d % 4) == 0 && rows > 0 && tps > 0 }
+ensures { forall r < rows, c < d: out_f32[r*d+c] == fma(rg[sid,c], sub[r*d+c], x[r*d+c]) }
+{ vec4_resgate_f32(out_f32, x, sub, rg, rows, d, tps, per_sample); }
+
+#[target(sm_75)]
+gpu fn rattle_vg_elr_adaptive_delta_f32_sm75(out_f32: *mut f32, state: *const f32, cur: *const f32, gl: *const f32, alpha_sp: *const f32, eg: *const f32, rows: u32, d: u32, tps: u32, per_sample: u32, is_first: u32)
+requires { (d % 4) == 0 && rows > 0 && tps > 0 }
+ensures { forall r < rows, c < d: out_f32[r*d+c] == adaptive_delta(state, cur, gl, alpha_sp, eg, is_first) }
+{ vec4_elr_adaptive_delta_f32(out_f32, state, cur, gl, alpha_sp, eg, rows, d, tps, per_sample, is_first); }
+
+#[target(sm_75)]
+gpu fn rattle_vg_grad_sqnorm_f16_sm75(out_sq: *mut f32, out_nonfin: *mut u32, g_f16: *const u16, n: u32)
+requires { (n % 4) == 0 }
+ensures { out_nonfin == 0 ==> *out_sq += sum_i f32_from_f16(g_f16[i])^2 }
+{ warp_reduce_grad_sqnorm_f16(out_sq, out_nonfin, g_f16, n); }
+
+#[target(sm_75)]
+gpu fn rattle_clb_pack_int4_sm75(out_q: *mut u32, w: *const f32, anchor: *const f32, inv_scale: f32, n: u32)
+requires { (n % 8) == 0 && n <= 268435456 }
+ensures { forall i < n: nibble(out_q, i) == clamp(round_to_even((w[i]-anchor[i])*inv_scale), -8, 7) + 8 }
+{ int4_pack8_sm75(out_q, w, anchor, inv_scale, n); }
+
+#[target(sm_75)]
+gpu fn rattle_clb_inv_edm_weight_sm75(out_w: *mut f32, t_in: *const f32, c_sq: f32, n: u32)
+requires { c_sq > 0.0 }
+ensures { forall i < n: 0.0 < out_w[i] && out_w[i] <= 1.0 }
+{ inv_edm_snr_sm75(out_w, t_in, c_sq, n); }
