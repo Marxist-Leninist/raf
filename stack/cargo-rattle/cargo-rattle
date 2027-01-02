@@ -12938,6 +12938,29 @@ def _load_pyext_helper():
     return mod
 
 
+def _pyext_prove_report(stdout):
+    """Read only verdict and target from locally executed cargo-rattle prove stdout."""
+    verdict, target = None, None
+    for line in stdout.splitlines():
+        line_s = line.strip()
+        if not line_s.startswith("{"):
+            continue
+        try:
+            rec = json.loads(line_s)
+        except ValueError:
+            continue
+        if rec.get("reason") == "prove-finished":
+            verdict = rec.get("verdict")
+            target = rec.get("target") or target
+    return verdict, target
+
+
+def _pyext_status_axioms(stdout):
+    """Read only axiom names from locally executed cargo-rattle status stdout."""
+    status = json.loads(stdout)
+    return [a.get("name", str(a)) for a in status.get("axioms", [])]
+
+
 def cmd_pyext(args):
     """Generate a CPython stable ABI (`abi3`) extension module, `.pyi` type stubs,
     optional `torch.library` ops, and optional PEP 427 `.whl` wheel for a Rattle library
@@ -12997,18 +13020,8 @@ def cmd_pyext(args):
         if getattr(args, "manifest_path", None):
             prove_cmd += ["--manifest-path", str(args.manifest_path)]
         pr = subprocess.run(prove_cmd, cwd=str(project.folder), capture_output=True, text=True)
-        verdict = None
-        for line in pr.stdout.splitlines():
-            line_s = line.strip()
-            if not line_s.startswith("{"):
-                continue
-            try:
-                rec = json.loads(line_s)
-            except ValueError:
-                continue
-            if rec.get("reason") == "prove-finished":
-                verdict = rec.get("verdict")
-                proof_target = rec.get("target") or proof_target
+        verdict, reported_target = _pyext_prove_report(pr.stdout)
+        proof_target = reported_target or proof_target
         if pr.returncode != 0 or verdict != "proved":
             if pr.stderr:
                 sys.stderr.write(pr.stderr)
@@ -13024,8 +13037,7 @@ def cmd_pyext(args):
                 st_cmd += ["--manifest-path", str(args.manifest_path)]
             sr = subprocess.run(st_cmd, cwd=str(project.folder), capture_output=True, text=True)
             if sr.returncode == 0:
-                st_json = json.loads(sr.stdout)
-                proof_axioms = [a.get("name", str(a)) for a in st_json.get("axioms", [])]
+                proof_axioms = _pyext_status_axioms(sr.stdout)
         except Exception:
             pass
         if require_proved and proof_axioms:

@@ -148,11 +148,12 @@ def test_depth_budget_and_seq_mean_hinge() -> None:
     assert abs(bf16_bits_to_f32(b) - 0.355) < 0.002
 
 
-def test_pytorch_autograd_module() -> None:
+def test_pytorch_autograd_module() -> bool:
     try:
         import torch
     except ImportError:
-        return
+        print("PyTorch autograd: not run (requires PyTorch)")
+        return False
     gate = make_rattle_loop_gate_module(g_min=0.06, g_max=0.65, init_g=0.25, lambda_b=0.02, alpha_sub=0.20)
     hc = torch.randn(4, 16, requires_grad=True)
     hn = torch.randn(4, 16, requires_grad=True)
@@ -172,6 +173,7 @@ def test_pytorch_autograd_module() -> None:
     gate.project_adamw_momentum_(opt, z_lo=-6.0, z_hi=6.0)
     assert float(gate.z_logit.item()) == -6.0
     assert float(opt.state[gate.z_logit]["exp_avg"].item()) == 0.0
+    return True
 
 
 def main() -> None:
@@ -180,8 +182,9 @@ def main() -> None:
     test_elr_v2_and_loop_connections()
     test_projected_adamw_anti_latch()
     test_depth_budget_and_seq_mean_hinge()
-    test_pytorch_autograd_module()
-    print("test_driver.py: ALL 6 TEST SUITES PASS (SM87 8 kernels + SM75 7 kernels + ELR v2 + LoopConn + PyTorch autograd)")
+    autograd = test_pytorch_autograd_module()
+    print("test_driver.py: 5 host suites PASS (SM87/SM75 PTX text + ELR v2 + LoopConn); "
+          + ("PyTorch autograd PASS" if autograd else "PyTorch autograd NOT RUN"))
 
 
 if __name__ == "__main__":

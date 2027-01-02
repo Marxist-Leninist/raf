@@ -1334,9 +1334,9 @@ CONTROLS = [
     # --- `prove` on Windows is about the program for Linux: a yes that does not say so is taken for the .exe
     ("stack/cargo-rattle/cargo-rattle", '            print("note: %s" % NOT_THE_EXE, file=sys.stderr)\n', '            pass\n',
      "test_prove", "test_the_text_says_which_program_it_is_about"),
-    ("stack/cargo-rattle/cargo-rattle", '        line["target"] = PROOF_TARGET', '        pass',
+    ("stack/cargo-rattle/cargo-rattle", '        line["target"] = target or PROOF_TARGET', '        pass',
      "test_prove_json", ("test_a_proof_ends_with_one_line_that_says_proved", "test_the_example_of_the_page_is_what_prove_prints_for_its_text")),
-    ("stack/cargo-rattle/cargo-rattle", ' if IS_WINDOWS and proved else ""', ' if False else ""',
+    ("stack/cargo-rattle/cargo-rattle", ' if IS_WINDOWS and proved and report["proof_target"] != "x86_64-windows" else ""', ' if False else ""',
      "test_status", "test_on_windows_the_end_of_a_build_says_which_program_was_proved"),
     ("stack/cargo-rattle/cargo-rattle", "            count += _for_the_target()\n", "",
      "test_check_watch", "test_each_line_on_a_proof_names_its_target_on_windows"),
