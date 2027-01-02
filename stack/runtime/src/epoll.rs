@@ -17,6 +17,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
+use crate::executor::new_key;
 use crate::reactor::{milliseconds, Interest, Notify, Raw};
 
 /// `O_CLOEXEC`, which `epoll_create1` takes as its flag: the descriptor does not survive an `exec`.
@@ -92,7 +93,6 @@ pub(crate) struct Reactor {
     waiting: BTreeMap<(Raw, u64), (Interest, Waker)>,
     /// The waits among them that `epoll_ctl` refused, which the kernel will not report.
     unarmed: BTreeSet<(Raw, u64)>,
-    next_key: u64,
 }
 
 impl Reactor {
@@ -103,7 +103,7 @@ impl Reactor {
             return Err(last_error());
         }
         // SAFETY: `fd` was just opened and nothing else holds it.
-        let reactor = Reactor { epoll: unsafe { OwnedFd::from_raw_fd(fd) }, waiting: BTreeMap::new(), unarmed: BTreeSet::new(), retried: Instant::now(), next_key: 0 };
+        let reactor = Reactor { epoll: unsafe { OwnedFd::from_raw_fd(fd) }, waiting: BTreeMap::new(), unarmed: BTreeSet::new(), retried: Instant::now() };
         reactor.control(EPOLL_CTL_ADD, notify.fd(), EPOLLIN)?;
         Ok(reactor)
     }
@@ -129,8 +129,7 @@ impl Reactor {
 
     /// Wakes `waker` once `fd` is ready for `interest`. The key forgets it.
     pub(crate) fn register(&mut self, fd: Raw, interest: Interest, waker: Waker) -> u64 {
-        let key = self.next_key;
-        self.next_key += 1;
+        let key = new_key();
         self.waiting.insert((fd, key), (interest, waker));
         let events = self.waiting.range((fd, 0)..=(fd, u64::MAX)).fold(EPOLLONESHOT, |events, (_, (interest, _))| {
             events | if *interest == Interest::Read { EPOLLIN } else { EPOLLOUT }

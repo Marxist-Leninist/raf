@@ -286,11 +286,13 @@ impl Server {
     fn publish(&mut self, ended: &Ended) -> Vec<Value> {
         let problems = report::problems(&ended.report);
         let mut messages = Vec::new();
-        if problems.is_empty() && !ended.passed {
-            // It can't have checked the crate, so what the editor shows stays.
+        if !ended.passed && !problems.iter().any(|problem| problem.is_error) {
             let said: String = ended.report.chars().take(MAX_LOGGED).collect();
             let text = format!("The check failed without an error in the source:\n{said}");
             messages.push(notification("window/logMessage", object([("type", number(1)), ("message", string(&text))])));
+        }
+        if problems.is_empty() && !ended.passed {
+            // It can't have checked the crate, so what the editor shows stays.
             return messages;
         }
         let mut files: Vec<(String, Vec<Value>)> = Vec::new();
@@ -431,8 +433,13 @@ impl Server {
     /// For a request for actions: one for each goal in the range that has an answer, which adds the answer to `proofs/`.
     fn actions(&mut self, asked: &Value) -> Option<Value> {
         let path = path_of(asked.get("textDocument")?.get("uri")?.as_str()?)?;
-        let at = |name: &str| asked.get("range")?.get(name)?.get("line")?.as_f64().map(|n| n.max(0.0) as usize);
-        let (first, last) = (at("start")?, at("end")?);
+        let range = asked.get("range")?;
+        let at = |name: &str| range.get(name)?.get("line")?.as_f64().map(|n| n.max(0.0) as usize);
+        let (first, mut last) = (at("start")?, at("end")?);
+        // The end is exclusive. A cursor alone still asks about its own line.
+        if last > first && range.get("end")?.get("character")?.as_f64()? == 0.0 {
+            last -= 1;
+        }
         let wanted: Vec<usize> = (0..self.open_goals.len())
             .filter(|&i| self.open_goals[i].path == path && (first..=last).contains(&self.open_goals[i].line))
             .collect();

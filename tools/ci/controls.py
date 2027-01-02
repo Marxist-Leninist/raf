@@ -222,7 +222,7 @@ CONTROLS = [
      "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
     # --- steps.py: a folder of tests that no job runs is not noticed, as those of cargo-rattle were not
     (CI + "steps.py", "    left = folders - run - set(BY_HAND)\n", "    left = set()\n",
-     "test_steps", ("test_a_folder_of_tests_that_nobody_runs_is_found", "test_a_workflow_that_only_names_the_folder_does_not_run_its_tests")),
+     "test_steps", ("test_a_folder_of_tests_that_nobody_runs_is_found", "test_a_workflow_that_only_names_the_folder_does_not_run_its_tests", "test_a_direct_python_test_script_is_run_but_not_an_argument")),
     (CI + "steps.py", 'r"test_[\\w-]*\\.py", workflows)', 'r"", workflows)',
      "test_steps", "test_a_workflow_that_only_names_the_folder_does_not_run_its_tests"),
     # --- a step that needs GNU's tools is passed over elsewhere, never on Linux, where CI runs it
@@ -297,6 +297,18 @@ CONTROLS = [
                      "test_a_chain_of_folders_reads_every_link_on_the_way", "test_a_link_that_loops_is_in_doubt",
                      "test_a_link_through_dot_dot_after_a_link_is_in_doubt", "test_a_link_to_a_folder_in_the_middle_of_a_link_path_is_read",
                      "test_the_same_when_the_change_removes_the_link_to_the_folder")),
+    # A process for each link of the tree, over a thousand of them, at every plan; and a link that git lacks.
+    (CI + "unread.py", "in zip(links, _blobs(self.root, list(links.values()))):",
+     "in zip(links, [_blobs(self.root, [sha])[0] for sha in links.values()]):",
+     "test_unread", "test_the_links_are_read_with_one_git_process_each_as_git_keeps_it"),
+    (CI + "unread.py", "or fields[1] != b\"blob\":", "or fields[1] == b\"missing\":",
+     "test_unread", "test_nothing_is_judged_when_git_lacks_what_a_link_says"),
+    (CI + "unread.py", "capture_output=True, timeout=300, check=True).stdout", "capture_output=True, timeout=300).stdout",
+     "test_unread", "test_nothing_is_judged_when_git_fails_while_it_reads_the_links"),
+    (CI + "unread.py", "if rest[size:size + 1] != b\"\\n\":", "if False:",
+     "test_unread", "test_nothing_is_judged_when_the_answer_of_git_is_cut"),
+    (CI + "unread.py", "found.append(rest[:size])", "found.append(rest[:size].partition(b\"\\n\")[0])",
+     "test_unread", "test_the_links_are_read_with_one_git_process_each_as_git_keeps_it"),
     # A file that Bazel loads (a deleted BUILD file, a .bzl file) is taken for a file of the root package.
     (CI + "unread.py", "    if BAZEL_FILE.search(path):\n        return None\n", "",
      "test_unread", "test_a_file_that_bazel_loads_is_never_unread"),
@@ -1284,9 +1296,13 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", "                if self.unchanged(order):\n                    self.mark_foreign",
      "                if True:\n                    self.mark_foreign", "test_libc_image",
      ("test_no_marker_is_left_by_a_save_that_is_undone", "test_a_source_that_was_put_back_after_a_build_read_another_tries_the_short_way")),
-    # --- cargo-rattle: `status` does not read AnTT's comments, which in code can hide a foreign function
-    ("stack/cargo-rattle/cargo-rattle", "    blanked = _blank(text)\n", '    blanked = _blank(text, antt=file.suffix != ".rs")\n',
-     "test_status", "test_a_double_minus_or_a_brace_and_a_minus_in_code_hides_no_foreign_function"),
+    # --- cargo-rattle: `status` reads AnTT's comments only in AnTT's text: in code they can hide a foreign function
+    ("stack/cargo-rattle/cargo-rattle", '        elif finder and c == "{" and finder.opens():\n', '        elif finder and c == "{":\n',
+     "test_status", ("test_a_double_minus_or_a_brace_and_a_minus_in_code_hides_no_foreign_function",
+                     "test_what_reads_as_a_clause_or_as_its_end_hides_no_foreign_function",
+                     "test_a_label_with_the_name_of_a_clause_hides_no_foreign_function",
+                     "test_an_extern_block_that_the_scan_does_not_look_into_is_said",
+                     "test_an_operator_before_the_name_of_a_clause_hides_no_foreign_function")),
     # --- tests that a macro makes are not counted, and that is said
     ("stack/cargo-rattle/cargo-rattle", "                scan.item_calls += 1\n", "                pass\n",
      "test_prove_json", "test_tests_that_a_macro_makes_are_not_passed_over_in_silence"),
@@ -1318,9 +1334,9 @@ CONTROLS = [
     # --- `prove` on Windows is about the program for Linux: a yes that does not say so is taken for the .exe
     ("stack/cargo-rattle/cargo-rattle", '            print("note: %s" % NOT_THE_EXE, file=sys.stderr)\n', '            pass\n',
      "test_prove", "test_the_text_says_which_program_it_is_about"),
-    ("stack/cargo-rattle/cargo-rattle", '        line["target"] = PROOF_TARGET', '        pass',
+    ("stack/cargo-rattle/cargo-rattle", '        line["target"] = target or PROOF_TARGET', '        pass',
      "test_prove_json", ("test_a_proof_ends_with_one_line_that_says_proved", "test_the_example_of_the_page_is_what_prove_prints_for_its_text")),
-    ("stack/cargo-rattle/cargo-rattle", ' if IS_WINDOWS and proved else ""', ' if False else ""',
+    ("stack/cargo-rattle/cargo-rattle", ' if IS_WINDOWS and proved and report["proof_target"] != "x86_64-windows" else ""', ' if False else ""',
      "test_status", "test_on_windows_the_end_of_a_build_says_which_program_was_proved"),
     ("stack/cargo-rattle/cargo-rattle", "            count += _for_the_target()\n", "",
      "test_check_watch", "test_each_line_on_a_proof_names_its_target_on_windows"),
@@ -2014,7 +2030,11 @@ CONTROLS = [
      "test_crater", "test_a_step_that_is_missing_after_one_that_passed_is_no_answer_about_the_package"),
     # a volume filled again under its old name counts as the old one
     ("tools/packages/crater.py", "pin(out, {**sums, ", "pin(out, {", "test_crater",
-     "test_a_volume_that_holds_another_compiler_than_before_is_refused"),
+     ("test_a_volume_that_holds_another_compiler_than_before_is_refused",
+      "test_a_folder_that_keeps_no_sums_is_not_said_to_hold_another_compiler")),
+    # a folder from before the sums were kept is said to hold another compiler
+    ("tools/packages/crater.py", "if had == {k: v for", "if False and {k: v for", "test_crater",
+     "test_a_folder_that_keeps_no_sums_is_not_said_to_hold_another_compiler"),
     ("tools/packages/crater.py", ' or not re.fullmatch("[0-9a-f]{64}", words[0]):', ":", "test_crater",
      "test_a_volume_with_no_compiler_is_told"),
     # the rows of another package folder or another number of CPUs count for this comparison

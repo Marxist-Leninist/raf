@@ -6,8 +6,10 @@
 
     check.py --rattle RATTLE --std FOLDER [--jobs N] [--only NUMBER]... [--rustc] [--update]
 
-FOLDER is what `bootstrap/release/make-std.sh` fills. No Bazel and no network. `answers.json` has, for each program,
-how it ends when `rustc` builds its twin, and today's answer of ours:
+FOLDER is what `bootstrap/release/make-std.sh` fills. It builds for Linux. So on a Mac with an Apple chip leave `--std`
+out: then this builds the library itself, for `arm64-macos`, from the checkout that it is in. RATTLE must have that
+target. No Bazel and no network. `answers.json` has, for each program, how it ends when `rustc` builds its twin, and
+today's answer of ours:
 
     differs   it ends otherwise than in Rust, or `rustc` refuses it and ours doesn't: the documented fault
     refused   ours refuses it, and `rustc` doesn't: an error in place of the fault, or for 008 the fault itself
@@ -27,6 +29,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import platform
 import signal
 import subprocess
 import sys
@@ -67,6 +70,27 @@ def ending(program, folder):
     return how + (", output " + hashlib.sha256(output).hexdigest()[:16] if output else "")
 
 
+def target():
+    """The options that name this machine. Without them the compiler builds for Linux on x86-64."""
+    return ["--target", "arm64-macos"] if (platform.system(), platform.machine()) == ("Darwin", "arm64") else []
+
+
+def library(rattle, folder):
+    """Fills the folder with what `rattle build` reads of the library. An error, or ""."""
+    below = []
+    for name in LIBRARIES:
+        here = os.path.join(folder, name)
+        source = os.path.join(os.path.dirname(os.path.dirname(HERE)), "library", name, "src", "lib.rt")
+        for step in (["interface", "--output", here + ".rti", "--codegen-output", here + ".rtc"],
+                     ["bodies", "--output", here + ".rtb", "--export-output", here + ".rtg"]):
+            status, _, error = run([rattle, *step, *target(), "--library-crates", ",".join(LIBRARIES), "--crate-name", name,
+                                    *below, source], BUILD_LIMIT, folder)
+            if status != 0:
+                return "%s of %s: status %s, %s" % (step[0], name, status, error or "no error")
+        below += ["--interface", here + ".rti", "--codegen-interface", here + ".rtc"]
+    return ""
+
+
 def file_of(number, *names):
     return next((path for name in names for path in [os.path.join(HERE, number, name)] if os.path.isfile(path)), None)
 
@@ -81,7 +105,7 @@ def with_rattle(rattle, std, source, dep, edition, folder):
     crates.append("fault=%s,%s%s" % (source, "dep," if dep else "", below))
     options = ["--edition", "fault/" + edition] if edition else []
     program = os.path.join(folder, "ours")
-    status, _, error = run([rattle, "build", "--unproved", "--crate-name", "fault", "--output", program,
+    status, _, error = run([rattle, "build", "--unproved", *target(), "--crate-name", "fault", "--output", program,
                             "--library-crates", below] + options + crates, BUILD_LIMIT, folder)
     said = verdict(status, error)
     return (ending(program, folder), "") if said == "built" else (said, error)
@@ -135,7 +159,7 @@ def no_answers(rattle, std, also_rustc):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rattle", required=True)
-    parser.add_argument("--std", required=True)
+    parser.add_argument("--std", required=not target())
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument("--only", action="append")
     parser.add_argument("--rustc", action="store_true")
@@ -144,10 +168,20 @@ def main():
     file = os.path.join(HERE, "answers.json")
     with open(file, encoding="utf-8") as opened:
         items = json.load(opened)
-    rattle, std = os.path.abspath(options.rattle), os.path.abspath(options.std)
     chosen = [item for item in items if not options.only or item["program"] in options.only]
     if not chosen:
         sys.exit("no such program")
+    rattle = os.path.abspath(options.rattle)
+    if options.std is not None:
+        return compare(rattle, os.path.abspath(options.std), options, file, items, chosen)
+    with tempfile.TemporaryDirectory() as folder:
+        why = library(rattle, folder)
+        if why:
+            sys.exit("Our compiler doesn't build the library: " + why)
+        return compare(rattle, folder, options, file, items, chosen)
+
+
+def compare(rattle, std, options, file, items, chosen):
     why = no_answers(rattle, std, options.rustc)
     if why:
         sys.exit(why)

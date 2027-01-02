@@ -59,8 +59,11 @@ fn is_label(s: &str, min: usize, max: usize) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
-fn is_cron(cron: &str) -> bool {
-    let parts: Vec<&str> = cron.split(' ').collect();
+pub(crate) fn cron_fields(cron: &str) -> Vec<&str> {
+    cron.split([' ', '\t']).filter(|part| !part.is_empty()).collect()
+}
+
+fn is_cron(parts: &[&str]) -> bool {
     parts.len() == 5
         && parts.iter().all(|p| {
             !p.is_empty()
@@ -94,7 +97,8 @@ impl Schedule {
         if !is_label(project, 6, 30) {
             return Err(ScheduleError::BadProject(project.to_string()));
         }
-        if !is_cron(cron) {
+        let parts = cron_fields(cron);
+        if !is_cron(&parts) {
             return Err(ScheduleError::BadCron(cron.to_string()));
         }
         if !is_https_url(target_url) {
@@ -103,7 +107,7 @@ impl Schedule {
         Ok(Schedule {
             name: name.to_string(),
             project: project.to_string(),
-            cron: cron.to_string(),
+            cron: parts.join(" "),
             target_url: target_url.to_string(),
             method: "POST".to_string(),
             region: "us-central1".to_string(),

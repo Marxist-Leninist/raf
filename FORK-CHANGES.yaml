@@ -1443,8 +1443,7 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/src/clauses/misread.rt", "change": "edited", "why": "Comments in clauses are read as antt reads them"}
   - {"path": "rattle/compiler/proving/descriptions/src/futures.rt", "change": "edited", "why": "Pass the laws of a returned future at the witnesses given to the async function (#1097), say how long each of its arguments lives as the statement does, keep the caller's lifetimes in them, and pass the types and tables that take lifetimes (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/claims.rt", "change": "edited", "why": "Say which descriptions are of a future that a real type shows (#1379)"}
-  - {"path": "rattle/compiler/proving/descriptions/proofs/Answers/Futures.antt", "change": "edited", "why": "`outliving` has one loop more, so the answer for its last one names its step anew (#1379)"}
-  - {"path": "rattle/compiler/proving/descriptions/src/values.rt", "change": "edited", "why": "Keep the witness that each law is about (#1097), the list of witnesses that were fitted to their bounds, and whether a header is of a future that a real type shows (#1379)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/values.rt", "change": "edited", "why": "Keep the witness that each law is about (#1097), the list of witnesses that were fitted to their bounds, whether a header is of a future that a real type shows, and how long its generic associated types last (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/values/evaluation.rt", "change": "edited", "why": "Fit the witnesses in a future's type to their bounds, and so each part that is taken from one (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/values/fitting.rt", "change": "edited", "why": "Give the witnesses in a future's type the lifetimes of its arguments, and those that a generic associated type or a `for<..>` bound takes, as the statement does (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics.rt", "change": "edited", "why": "Record the witness of each Unconditional call (#1097), and export what the description of a returned future needs (#1379)"}
@@ -1455,6 +1454,7 @@ files:
   - {"path": "rattle/compiler/proving/descriptions/proofs/Invariants.antt", "change": "edited", "why": "Export the loop invariants for passing the laws of a returned future (#1097)"}
   - {"path": "rattle/compiler/proving/statements/src/scope/narrowing.rt", "change": "edited", "why": "Count the types in a bound, and not only its lifetimes, for how long its associated type lives (#1379)"}
   - {"path": "rattle/compiler/proving/statements/src/scope/lifetimes.rt", "change": "edited", "why": "Bind the lifetimes in the bounds of a returned future with the generics (#1379)"}
+  - {"path": "rattle/compiler/proving/statements/src/scope/outlives.rt", "change": "edited", "why": "List the lifetimes of a generic associated type in a claim too, as in a proof (#1379)"}
   - {"path": "rattle/compiler/proving/validation/src/futures.rt", "change": "edited", "why": "Write a future that a real type shows with the types and tables that it is passed (#1379)"}
   - {"path": "antt/kernels/proved/kernel/src/advice/door.rs", "change": "edited", "why": "The table keyed by an id has groups of pages, so one far id takes little memory"}
   - {"path": "rattle/compiler/driver/files/BUILD.bazel", "change": "edited", "why": "Exports `src/disk.rt` to the test of what a step keeps of the files that it read"}
@@ -2285,7 +2285,7 @@ files:
   - {"path": "rattle/compiler/proving/statements/src/traits/unconditional.rt", "change": "edited", "why": "Use the first route to a bound’s members to find its Unconditional or ExactClone law"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/by_lifetimes.rt", "change": "edited", "why": "Restore the list of lifetime families when passing over a bound whose witness is fixed, and say which lifetimes such a type has in its own bounds (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/generics/wrapping.rt", "change": "edited", "why": "Avoid binding a second family in an async pick for a bound supplied by an earlier route, and bind first what a returned future is passed (#1379)"}
-  - {"path": "rattle/compiler/proving/descriptions/src/generics/lives.rt", "change": "edited", "why": "Name the lifetime of an associated type once when two bounds inherit it"}
+  - {"path": "rattle/compiler/proving/descriptions/src/generics/lives.rt", "change": "edited", "why": "Name the lifetime of an associated type once when two bounds inherit it, and keep how long each generic associated type lasts (#1379)"}
   - {"path": "rattle/compiler/proving/descriptions/src/contents.rt", "change": "edited", "why": "Describe the equality calls on matching enum payloads and short-circuited Range endpoints (#452)"}
   - {"path": "rattle/compiler/proving/statements/src/functions/contents.rt", "change": "edited", "why": "Require termination only for payloads and Range endpoints that derived equality compares (#452)"}
   - {"path": "rattle/compiler/syntax/expand/src/splice/appending.rt", "change": "edited", "why": "A macro's path takes no generic arguments"}
@@ -2349,3 +2349,7 @@ files:
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`two_mains_test`: what a build says about a library's `fn main` (#1537)"}
   - {"path": "rattle/compiler/resolve/proofs/Invariants/Headers/Impls.antt", "change": "edited", "why": "The loop invariants of `refuse_repeated_supertrait`"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What the functions of `build::mains` may do (#1537)"}
+  - {"path": "rattle/compiler/proving/prover/src/error.rt", "change": "edited", "why": "RAF d8b1fa94b adds LinuxOnly error for unsupported no-foreign Windows verdict."}
+  - {"path": "rattle/compiler/proving/prover/src/verdict.rt", "change": "edited", "why": "RAF d8b1fa94b wires platform module, rejects Linux-only verdict on Windows and records platform flag."}
+  - {"path": "rattle/compiler/proving/prover/src/verdict/assuming.rt", "change": "edited", "why": "RAF d8b1fa94b adapts imports and assumed verdict platform selection, including Win64 checks and empty Windows imports."}
+  - {"path": "rattle/compiler/proving/prover/src/verdict/staged.rt", "change": "edited", "why": "RAF d8b1fa94b threads platform choice through loading, headers, call table and host proofs."}

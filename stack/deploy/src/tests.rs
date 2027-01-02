@@ -408,11 +408,14 @@ fn cloud_scheduler_job_matches_rest_v1_schema_and_limits_retries() {
         json,
         "{\n  \"name\": \"projects/my-gcp-project/locations/europe-west1/jobs/nightly\",\n  \"schedule\": \"0 2 * * *\",\n  \"timeZone\": \"Europe/Paris\",\n  \"httpTarget\": {\n    \"uri\": \"https://example.com/run\",\n    \"httpMethod\": \"GET\"\n  },\n  \"retryConfig\": {\n    \"retryCount\": 5\n  }\n}\n"
     );
+    let aligned = Schedule::new("nightly", "my-gcp-project", "0  2\t* * *", "https://example.com/run").unwrap();
+    assert!(schedule::cloud_scheduler_json(&aligned).contains("\"schedule\": \"0 2 * * *\""));
     assert!(json.contains("\n  \"retryConfig\": {\n"));
     assert!(!json.contains("    \"retryConfig\""));
     assert_eq!(job.clone().retries(6), Err(ScheduleError::BadRetries(6)));
     assert!(matches!(Schedule::new("Bad", "my-gcp-project", "0 2 * * *", "https://a.test"), Err(ScheduleError::BadName(_))));
     assert!(matches!(Schedule::new("ok", "short", "0 2 * * *", "https://a.test"), Err(ScheduleError::BadProject(_))));
+    assert!(matches!(Schedule::new("ok", "my-gcp-project", "0 2\n* * *", "https://a.test"), Err(ScheduleError::BadCron(_))));
     assert!(matches!(Schedule::new("ok", "my-gcp-project", "0 2 * *", "https://a.test"), Err(ScheduleError::BadCron(_))));
     assert!(matches!(Schedule::new("ok", "my-gcp-project", "0 2 * * *", "http://a.test"), Err(ScheduleError::BadUrl(_))));
     assert!(matches!(job.clone().method("DELETE"), Err(ScheduleError::BadMethod(_))));
@@ -793,6 +796,7 @@ fn a_unix_cron_line_is_written_as_aws_reads_it() {
     for (unix, aws) in [
         ("0 3 * * *", "cron(0 3 * * ? *)"),
         ("*/15 * * * *", "cron(0/15 * * * ? *)"),
+        ("30  8\t* * 1-5", "cron(30 8 ? * MON-FRI *)"),
         ("30 8 * * 1-5", "cron(30 8 ? * MON-FRI *)"),
         ("0 0 * * 0,6", "cron(0 0 ? * SUN,SAT *)"),
         ("0 0 1 */3 *", "cron(0 0 1 1/3 ? *)"),
@@ -804,7 +808,7 @@ fn a_unix_cron_line_is_written_as_aws_reads_it() {
 #[test]
 fn a_cron_line_that_aws_cannot_say_is_refused() {
     // Both days restricted, a day of the week that is not 0 to 6, a step of days of the week.
-    for cron in ["0 0 1 * 1", "0 0 * * 7", "0 0 * * */2", "0 0 * *", "0 0 * * MON", "a b c d e"] {
+    for cron in ["0 0 1 * 1", "0 0 * * 7", "0 0 * * */2", "0 0 * *", "0 0\n* * *", "0 0 * * MON", "a b c d e"] {
         assert_eq!(eventbridge::aws_cron(cron), None, "{cron}");
     }
 }

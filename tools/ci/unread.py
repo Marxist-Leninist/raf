@@ -341,6 +341,24 @@ def _git(root, *args, check=True):
     return done.stdout
 
 
+def _blobs(root, names):
+    """The bytes of each of these blobs, in this order, from one git process. Raises when git lacks one."""
+    asked = "".join(name + "\n" for name in names).encode()
+    rest = subprocess.run(["git", "cat-file", "--batch"], cwd=root, input=asked, capture_output=True, timeout=300, check=True).stdout
+    found = []
+    for name in names:
+        head, _, rest = rest.partition(b"\n")
+        fields = head.split()
+        if len(fields) != 3 or fields[1] != b"blob":    # `NAME missing`, something that is no blob, or an answer that is cut
+            raise OSError(f"git has no blob {name}")
+        size = int(fields[2])
+        if rest[size:size + 1] != b"\n":
+            raise OSError(f"git's answer is cut in the blob {name}")
+        found.append(rest[:size])
+        rest = rest[size + 1:]
+    return found
+
+
 def _under(path, names):
     """True when `path` or a folder above it is in `names`."""
     while path:
@@ -388,8 +406,8 @@ class Tree:
                 tree = _git(self.root, "ls-tree", "-r", "--name-only", "-z", self.base).decode("utf-8", "replace").split("\0")
                 self.builds = {p.rpartition("/")[0] for p in tree if p.rpartition("/")[2] in ("BUILD", "BUILD.bazel")}
             target, texts = {}, []
-            for path, sha in links.items():
-                text = _git(self.root, "cat-file", "blob", sha).decode("utf-8", "replace")
+            for path, blob in zip(links, _blobs(self.root, list(links.values()))):
+                text = blob.decode("utf-8", "replace")
                 texts.append(text)
                 real = path[5:] if path.startswith("\0old/") else path
                 target[path] = posixpath.normpath(posixpath.join(posixpath.dirname(real), text))

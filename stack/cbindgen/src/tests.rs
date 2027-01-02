@@ -534,7 +534,9 @@ fn succeeds(command: &mut Command) -> String {
 #[cfg(all(unix, panic = "unwind"))]
 #[test]
 fn a_c_program_calls_the_crate_through_the_header() {
-    let folder = folder("calls");
+    let parent = folder("calls");
+    let folder = parent.join("01-hello");
+    fs::create_dir_all(folder.join("src")).unwrap();
     fs::write(folder.join("src/lib.rs"), CALLED).unwrap();
     fs::write(folder.join("main.c"), CALLER).unwrap();
     let written = run::generate(&folder).unwrap();
@@ -550,7 +552,7 @@ fn a_c_program_calls_the_crate_through_the_header() {
     link.args(["-Wall", "-Werror", "-o"]).arg(&program).arg(folder.join("main.c")).arg(&library).args(["-lpthread", "-ldl", "-lm"]);
     succeeds(&mut link);
     assert_eq!(succeeds(&mut Command::new(&program)), "ok\n");
-    fs::remove_dir_all(&folder).unwrap();
+    fs::remove_dir_all(&parent).unwrap();
 }
 
 #[cfg(all(unix, panic = "unwind"))]

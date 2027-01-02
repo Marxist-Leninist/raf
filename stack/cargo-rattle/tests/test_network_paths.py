@@ -81,7 +81,15 @@ class NetworkPaths(unittest.TestCase):
             if hasattr(cargo_rattle, "__file__") else None
         if source is None:
             source = (Path(__file__).resolve().parent.parent / "cargo-rattle").read_text(encoding="utf-8")
-        found, reads = [], []
+        self.assert_only_checked_json(source)
+
+    def assert_only_checked_json(self, source):
+        import ast
+        found, reads, report_calls = [], [], []
+        # Each pure report decoder reads exactly one JSON value, and it may
+        # only be called on the corresponding local subprocess stdout.
+        reports = {"_pyext_prove_report": ("line_s", "pr.stdout"),
+                   "_pyext_status_axioms": ("stdout", "sr.stdout")}
 
         class Walk(ast.NodeVisitor):
             def __init__(self):
@@ -96,7 +104,9 @@ class NetworkPaths(unittest.TestCase):
                 f, where = node.func, (self.stack[-1] if self.stack else "<module>")
                 if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "json" \
                         and f.attr in ("load", "loads"):
-                    found.append((where, node.lineno))
+                    found.append((where, node.lineno, node))
+                if isinstance(f, ast.Name) and f.id in reports:
+                    report_calls.append((where, f.id, node))
                 if isinstance(f, ast.Attribute) and f.attr in ("read_text", "read_bytes", "open"):
                     seg = (ast.get_source_segment(source, f.value) or "").lower()
                     if "manifest" in seg or "rattle.json" in seg:
@@ -104,13 +114,30 @@ class NetworkPaths(unittest.TestCase):
                 self.generic_visit(node)
 
         Walk().visit(ast.parse(source))
-        for where, line in found:
-            self.assertIn(where, self.CHECKED | self.NOT_A_MANIFEST,
+        for helper, (argument, _) in reports.items():
+            decodes = [node for where, _, node in found if where == helper]
+            self.assertEqual(len(decodes), 1, helper)
+            self.assertEqual(ast.dump(decodes[0]), ast.dump(ast.parse("json.loads(" + argument + ")", mode="eval").body))
+        actual_calls = sorted((where, name, ast.dump(node)) for where, name, node in report_calls)
+        expected_calls = sorted(("cmd_pyext", name, ast.dump(ast.parse(name + "(" + value + ")", mode="eval").body))
+                                for name, (_, value) in reports.items())
+        self.assertEqual(actual_calls, expected_calls, "report decoder must receive only its own subprocess stdout")
+        for where, line, node in found:
+            self.assertIn(where, self.CHECKED | self.NOT_A_MANIFEST | set(reports),
                           "line %d: `%s` reads JSON on its own: a manifest or a lock goes through read_json or "
                           "_manifest_json, which refuse a path on another computer" % (line, where))
         # The one place that reads a manifest's text itself hands it to `_manifest_json` at once.
         for where, line in reads:
             self.assertIn(where, {"_load_dependency"}, "line %d: `%s` reads a manifest's text" % (line, where))
+
+    def test_report_decoder_cannot_be_reused_for_a_manifest(self):
+        source = Path(cargo_rattle.__file__).read_text(encoding="utf-8")
+        self.assert_only_checked_json(source)
+        with self.assertRaises(AssertionError):
+            self.assert_only_checked_json(source.replace("_pyext_status_axioms(sr.stdout)",
+                                                        "_pyext_status_axioms(manifest.read_text())"))
+        with self.assertRaises(AssertionError):
+            self.assert_only_checked_json(source + "\ndef bypass(raw):\n    return _pyext_prove_report(raw)\n")
 
     def test_a_file_address_with_mixed_slashes_is_refused(self):
         for text in ("file:////host/share/a.zip", "file:///%5C/host/s/a.zip", "file://///host/s/a.zip", "file:///%5C%5Chost/s/a.zip"):

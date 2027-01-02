@@ -45,6 +45,12 @@ class Steps(unittest.TestCase):
         paths = ["a/tests/test_x.py", "b/test_y.py", "c/test_z.py", "c-more/test_z.py", "d/helper.py", "stack/ui-web/test_lazy.py"]
         self.assertEqual(S.forgotten_tests(paths, commands, "run: python3 c/test_z.py"), ["b", "c-more"])
 
+    def test_a_direct_python_test_script_is_run_but_not_an_argument(self):
+        paths = ["a/test_a.py", "b/test_b.py", "c/test_c.py"]
+        commands = [["python3", "-B", "a/test_a.py"], ["python3", "helper.py", "b/test_b.py"],
+                    ["echo", "c/test_c.py"]]
+        self.assertEqual(S.forgotten_tests(paths, commands), ["b", "c"])
+
     def test_a_workflow_that_only_names_the_folder_does_not_run_its_tests(self):
         # tools/proofs stood in a sparse checkout, and its 43 tests ran nowhere.
         checkout = "sparse-checkout: |\n  tools/ci\n  tools/proofs\n# see tools/proofs/README.md\npaths: [tools/proofs/**]\n"

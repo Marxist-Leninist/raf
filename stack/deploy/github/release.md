@@ -20,4 +20,6 @@ The attestation needs a public repository, or GitHub Enterprise Cloud. In other 
 
 ## What has run
 
-On 2026-12-25, in a private repository: the tag made a pre-release with both files, and the downloaded archive matched its sum. The attestation step was skipped there, so it has not run.
+On 2026-12-25, in a private repository: the tag made a pre-release with both files, and the downloaded archive matched its sum. The attestation step was skipped there.
+
+On 2026-12-29, in a [public repository](https://github.com/BackendCat/rattle-actions-check): [the tag `v1.0.0`](https://github.com/BackendCat/rattle-actions-check/actions/runs/52562006338) made a [release](https://github.com/BackendCat/rattle-actions-check/releases/tag/v1.0.0) that is not a pre-release. The archive matched its sum, `gh attestation verify` accepted it and named this workflow, the tag and the commit, and the program in it ran.

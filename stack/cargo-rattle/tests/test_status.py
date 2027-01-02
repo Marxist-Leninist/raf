@@ -294,26 +294,112 @@ class StatusTests(ProveBase):
         self.program()
         self.assertNotIn("tested", self.status().lower().replace("#[test]", ""))
 
-    def test_a_quote_in_a_comment_of_a_clause_hides_no_function(self):
-        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": (
-            "fn f() -> u8\n    ensures {\n        result \u2261 0 -- the delimiter is \".\n    }\n{ 0 }\n\nfn main() {}\n")})
-        self.assertEqual(self.states(), {"app::f": "unproved", "app::main": "no-contract"})
+    def test_a_comment_of_a_clause_hides_no_function(self):
+        for comment in ('-- say "', "-- a { more", "-- a }", "-- see /* here", '{- " } -}', "{- } -}", "{- { -}", "«{»", '«"»'):
+            for end in ("\n", "\r\n"):
+                write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": (
+                    "fn f() -> u8\n    ensures {\n        result \u2261 0 %s\n    }\n{ 0 }\n\n"
+                    'unsafe extern "C" {\n    fn getpid() -> i32;\n}\n\nfn main() { let s = "*/"; }\n' % comment).replace("\n", end)})
+                with self.subTest(comment=comment, end=end):
+                    report = self.report()
+                    self.assertEqual([a["name"] for a in report["assumptions"]], ["app::getpid"])
+                    self.assertEqual(self.states(), {"app::f": "unproved", "app::getpid": "foreign", "app::main": "no-contract"})
+
+    def test_what_reads_as_a_clause_or_as_its_end_hides_no_foreign_function(self):
+        """A comment, a label, or a type with the name of a clause."""
+        foreign = 'unsafe extern "C" {\n    fn getpid() -> i32;\n}\nfn main() { let s = "}"; }\n'
+        clause = "\n    ensures { 0 \u2261 0 -- say \"\n    }\n    %s\n    canceled {\n        0 \u2261 0 -- say \"\n    }\n{ 0 }\n"
+        for before, contract in [("fn f() -> u8" + (clause % comment).replace("{ 0 \u2261", "{\n        0 \u2261"), ["canceled", "ensures"])
+                                 for comment in ("// and never:", "// this &", "/* -> */", "// it is const")] + [
+                ("fn f() -> i32 { 'ensures: { break 'ensures { let _c = '{'; 1 } } }\n", []),
+                ("fn f() -> always { 0 }\n", []), ("fn f() -> a::spec { 0 }\n", []), ("fn f<'a>(s: &'a spec) -> &'a spec { s }\n", []),
+                ("fn f<T>(t: T) where T: for<'b> spec {\n    {- 1}\n}\n", []), ("fn f(s: &spec) -> & /* a * b */ spec { s }\n", []),
+                ("fn f<'a, T>(t: T) where T: 'a spec { \u03bb r. r } {}\n", ["spec"]), ("fn f() for \"x86-64-v3\" { \"}\" } ghost a: { b } { }\n", ["ghost"]),
+                ("fn f() for \"x86-64-v3\" { \"}\" } { }\n", []), ("fn f() -> (u8, u8) spec { a } { }\n", ["spec"]),
+                ("fn f() -> A<{ 4 }, { 5 }> " + clause.replace("{ 0 \u2261", "{\n        0 \u2261") % "/* x */", ["canceled", "ensures"]), ("fn f() -> A<{ 4 }> total_if { a } { }\n", ["total_if"]), ("fn f() ensures spec { a } requires always { b } { }\n", ["ensures", "requires"])]:
+            write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": before + foreign + "fn g(x: i32) -> i32 {\n    {x-}\n}\n"})
+            with self.subTest(before):
+                report = self.report()
+                self.assertEqual([a["name"] for a in report["assumptions"]], ["app::getpid"])
+                self.assertEqual({f["name"]: f["contract"] for c in report["crates"] for f in c["functions"] if f["name"] != "app::getpid"},
+                                 {"app::f": contract, "app::main": [], "app::g": []})
 
     def test_a_double_minus_or_a_brace_and_a_minus_in_code_hides_no_foreign_function(self):
-        """AnTT's comments, `--` and `{- -}`, are left out only to find doc tests: in code they are minus signs."""
+        """AnTT's comments, `--` and `{- -}`, are left out only in AnTT's text: in code they are minus signs."""
         foreign = 'unsafe extern "C" {\n    fn getpid() -> i32;\n}\n'
         for before, after in (("fn a() -> i32 { 1 -- 2 }\n", "fn main() {}\n"),
                               ("fn a() -> i32 {- 1}\n", 'fn main() { let s = "-}"; }\n'),
                               ("fn a() -> i32 {- 1}\n", "// -}\nfn main() {}\n"),
-                              ("fn a() -> i32 {- 1}\n", "fn b(x: i32) -> i32 {x-}\nfn main() {}\n")):
+                              ("fn a() -> i32 {- 1}\n", "fn b(x: i32) -> i32 {x-}\nfn main() {}\n"),
+                              ("fn a() -> i32 {\n    {- 1}\n}\n", "fn b(x: i32) -> i32 {\n    {x-}\n}\nfn main() {}\n"),
+                              ("fn a() -> i32 {\n    1 -- {2}\n}\n", "fn main() {}\n")):
             write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": before + foreign + after})
             with self.subTest(before + after):
                 self.assertEqual([a["name"] for a in self.report()["assumptions"]], ["app::getpid"])
+
+    def assert_finds_getpid(self, before, after="fn main() {}\n"):
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {
+            "src/main.rt": before + 'unsafe extern "C" {\n    fn getpid() -> i32;\n}\n' + after})
+        with self.subTest(before):
+            self.assertEqual([a["name"] for a in self.report()["assumptions"]], ["app::getpid"])
+
+    def test_a_comment_above_a_clause_hides_no_foreign_function(self):
+        """`:` or `->` before one of these words makes it a type, but not where it ends a comment."""
+        for comment in ("// and never:\n", "// a &\n", "// it is const\n", "// gives ->\n", "/* and never: */", "/** a * b **/"):
+            self.assert_finds_getpid("fn f() -> u8\n    ensures {\n        0 \u2261 0 -- say \"\n    }\n    %s"
+                                     "    canceled {\n        0 \u2261 0 -- say \"\n    }\n{ 0 }\n" % comment)
+            self.assert_finds_getpid("fn f() -> u8\n    ensures %s {\n        0 \u2261 0 -- say \"\n    }\n{ 0 }\n" % comment)
+
+    def test_a_comment_in_the_header_of_a_function_hides_no_foreign_function(self):
+        for function in ("fn f(a: /* ms */ u8) -> u8\n    total_if {\n        0 \u2261 0 -- say \"\n    }\n{ 0 }\n",
+                         "mod q {\n    pub fn f(a: u8) -> u8 /* a /* b */ c */\n        total_if {\n        0 \u2261 0 -- say \"\n    }\n    { 0 }\n}\n"):
+            self.assert_finds_getpid(function)
+
+    def test_a_comment_of_a_closures_clause_hides_no_foreign_function(self):
+        for head in ("|a: u8| -> u8 panics_only_if", "move |a: u8| spec", "|| always", "async total_if"):
+            self.assert_finds_getpid('const F: u8 = {\n    let _g = %s {\n        \u22a4 -- "\n    } { 1 };\n    1\n};\n' % head)
+        for start in ("&mut ", "&pin const ", "..=", "{ #![allow(unused)] ", "{ if let 1.. | 0 = 3u8 {} let _h = "):
+            self.assert_finds_getpid('const F: u8 = {\n    let _g = %s|a: u8| spec {\n        \u22a4 -- "\n    } { a }%s;\n    1\n};\n' % (start, "; }" if "{" in start else ""))
+        for start, end in (("const F: bool = {\n    if !(true && f(", ")) { true } else { false }\n};"), ("impl A for ! {\n    const F: fn(u8) -> u8 = ", ";\n}")):
+            self.assert_finds_getpid('%s|a: u8| spec {\n        \u22a4 -- "\n    } { a }%s\n' % (start, end))
+
+    def test_an_operator_before_the_name_of_a_clause_hides_no_foreign_function(self):
+        for value in ("unsafe { ready() }", "match 1 { _ => true }", "if true { true } else { false }", "ready()", "1.0 < 2.", "[true][0]", "true"):
+            for name in ("always", "spec"):
+                self.assert_finds_getpid("fn ready() -> bool { true }\nfn f(%s: bool, c: char) {\n    while %s || %s {\n        if c == '\"' {\n            break;\n        }\n"
+                                         "        for _i in 0..2 {}\n    }\n}\n" % (name, value, name))
+        for word in ("if", "while"):
+            self.assert_finds_getpid("const always: u8 = 1;\nfn f(n: u8, c: char) {\n    %s let 1.. | 0 = n | always {\n        if c == '\"' {\n            return;\n        }\n        for _i in 0..2 {}\n    }\n}\n" % word)
+        for name in ("match", "return", "mut", "value"):
+            self.assert_finds_getpid("macro_rules! m { ($%s:expr, $c:expr) => {\n    if $%s || always {\n        if $c == '\"' {\n            return;\n        }\n        for _i in 0..2 {}\n    }\n} }\nconst always: bool = true;\nfn f(c: char) { m!(false, c); }\n" % (name, name))
+
+    def test_a_contract_in_the_arguments_of_a_macro_hides_no_foreign_function(self):
+        """The compiler takes it in a test, which a normal build doesn't expand, and reads code there."""
+        for word in ("ensures", "requires", "ghost", "prove!"):
+            for call in ("m!(%s {\n '{'\n});", "m!{ [1] %s {\n {- 1}\n} }"):
+                self.assert_finds_getpid("macro_rules! m { ($($t:tt)*) => {} }\n#[test]\nfn k() { %s }\n" % (call % word),
+                                         "fn q(c: char) -> bool { c == '}' }\nfn b(x: i32) -> i32 {\n    {x-}\n}\nfn main() {}\n")
+
+    def test_a_label_with_the_name_of_a_clause_hides_no_foreign_function(self):
+        for word in ("ensures", "requires"):
+            self.assert_finds_getpid("fn f() -> u8 {\n    'WORD: loop {\n        break 'WORD {\n            let _c = '{';\n            1\n"
+                                     "        };\n    }\n}\n".replace("WORD", word), "fn g(c: char) -> bool { c == '}' }\nfn main() {}\n")
+
+    def test_many_comments_with_the_words_of_antt_are_read_fast(self):
+        for line in ("// a:\n", "// requires\n", "// ghost\n"):
+            for text in (line * 20000, '"' + line * 20000 + '"'):
+                with self.subTest(line=line, string=text[0] == '"'):
+                    start = time.process_time()
+                    cargo_rattle._blank(text, antt=True)
+                    self.assertLess(time.process_time() - start, 4)
 
     def test_a_file_of_rust_is_read_without_the_comments_of_antt(self):
         write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rs": (
             "const A: i8 = 1 -- (b\"\n\"[0] as i8);\nfn main() {}\nconst B: &str = \"b\";\n")})
         self.assertEqual(self.states(), {"app::main": "no-contract"})
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rs": (
+            "fn a(ghost: bool) -> i32 {\n    if ghost {\n        1 -- {2\n        }\n    } else { 3 }\n}\nfn main() {}\n")})  # a name there
+        self.assertEqual(self.states(), {"app::a": "no-contract", "app::main": "no-contract"})
 
     def test_an_attribute_of_the_crate_counts_with_a_comment_in_it(self):
         write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {
@@ -507,7 +593,7 @@ class StatusTests(ProveBase):
                             ("in a constant", "const _: () = {\n" + self.BLOCK + "};\n"),
                             ("a comment before the brace", "fn f() {\n    extern /* C */ {}\n}\n"),
                             ("a macro inside one", 'unsafe extern "C" {\n    declare!();\n}\n'),
-                            ("after a result that reads as a clause", "fn f() -> always { 0 }\n" + self.BLOCK)):
+                            ("after a quote in the arguments of a macro", 'm!(ensures {\n    a -- "\n});\n' + self.BLOCK)):
             with self.subTest(label):
                 names, may_lack = self.assumed({"src/main.rt": text})
                 self.assertGreater(may_lack + len(names), 0)

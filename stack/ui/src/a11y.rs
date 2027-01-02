@@ -487,7 +487,9 @@ fn tab_stop(node: &Node) -> Option<i32> {
     let native = match node.tag() {
         "a" => flag(node, "href"),
         "input" | "button" | "select" | "textarea" => true,
-        _ => flag(node, "contenteditable"),
+        _ => attr(node, "contenteditable").is_some_and(|value| {
+            value.is_empty() || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("plaintext-only")
+        }),
     };
     native.then_some(0)
 }

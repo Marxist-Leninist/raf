@@ -3,7 +3,7 @@ use datetime::calendar::Date;
 use datetime::zone::{Offset, Zone};
 use datetime::DateTime;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn utc() -> Zone {
@@ -218,6 +218,42 @@ fn a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully() {
     }
     assert_eq!(queue.shutdown(), ["again"]);
     assert!(queue.take_failed().is_empty());
+}
+
+#[test]
+fn shutdown_ends_the_wait_for_an_idle_queue() {
+    /// Keeps the worker for a while after it has said that its job is done.
+    struct Slow;
+    impl Drop for Slow {
+        fn drop(&mut self) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+    let slow = Slow;
+    let queue = Arc::new(Queue::new(1));
+    let again = Job::new("again", |_| Err("no".into()));
+    queue.push(again.tries(2).backoff(Duration::from_secs(60))).map_err(|_| ()).unwrap();
+    let last = Job::new("last", move |_| {
+        let _ = &slow;
+        Ok(())
+    });
+    queue.push(last).map_err(|_| ()).unwrap();
+    let (ended, ends) = mpsc::channel();
+    for _ in 0..4 {
+        let (queue, ended) = (Arc::clone(&queue), ended.clone());
+        std::thread::spawn(move || {
+            queue.wait_idle();
+            ended.send(()).unwrap();
+        });
+    }
+    while queue.done() == 0 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // `again` waits for its second try. The threads sleep by the time that the worker ends.
+    assert_eq!(queue.shutdown(), ["again"]);
+    for _ in 0..4 {
+        ends.recv_timeout(Duration::from_secs(10)).expect("wait_idle returns");
+    }
 }
 
 static CLOCK: AtomicI64 = AtomicI64::new(0);

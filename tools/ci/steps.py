@@ -141,6 +141,12 @@ def script_steps():
         PY + ["-m", "unittest", "discover", "-s", "arm64-model/oracle/a64check", "-t", "arm64-model/oracle"])
     add("tests-cargo-rattle", "scripts", "unit tests of cargo-rattle",
         PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests", "-p", "test_*.py"])
+    add("tests-loopgate-host", "scripts", "loopgate host mathematics and PTX text checks",
+        PY + ["rattle/examples/jetson_loopgate_math/test_driver.py"])
+    add("tests-multinode-ptx", "scripts", "multinode PTX export checks (not CUDA execution)",
+        PY + ["rattle/examples/jetson_multinode_3node/test_driver.py"])
+    add("tests-recurrent-loopgate-host", "scripts", "recurrent exact arithmetic and trace checks",
+        PY + ["rattle/examples/recurrent_training/loop_gate/test_gate.py"])
     add("tests-stack", "scripts", "unit tests of stack/rattle.sh and of each crate's Rattle.json",
         PY + ["-m", "unittest", "discover", "-s", "stack", "-p", "test_*.py"],
         need="bash", hint="bash is not installed")
@@ -205,6 +211,13 @@ BY_HAND = {
     "rattle/bootstrap/release": "a published release, and up to 4 GB of disk for it",
     "rattle/examples/ptx": "an NVIDIA GPU",
     "rattle/examples/pytorch": "PyTorch and NumPy",
+    "rattle/examples/jetson_forever_lr_gov": "physical SM87 GPU, PyTorch and a certified ARM64/CUDA build",
+    "rattle/examples/jetson_loop_uncollapse": "PyTorch for CPU tests; certified SM87 CUDA build and GPU for silicon tests",
+    "rattle/examples/jetson_loopgain": "certified ARM64 gate build and proof receipts; PyTorch/CUDA for device controls",
+    "rattle/examples/python_proved_loopgate": "proved native Python wheel, compiler, NumPy and PyTorch",
+    "rattle/examples/python_proved_lrgov": "proved native Python wheel, compiler, NumPy and PyTorch",
+    "rattle/examples/recurrent_training/delta16": "NumPy (not installed in standard CI)",
+    "win-model/proof": "z3-solver (not installed in standard CI)",
     "stack/ui-web": "Chrome, and rustc with its wasm target",
 }
 
@@ -214,6 +227,16 @@ def forgotten_tests(paths, commands, workflows=""):
     workflow names the folder is not enough: it may only check it out, or start when something in it changes."""
     folders = {p.rpartition("/")[0] for p in paths if re.fullmatch(r"test_.*\.py", p.rpartition("/")[2])}
     run = {cmd[i + 1] for cmd in commands for i, part in enumerate(cmd[:-1]) if part == "-s"}
+    # A script entry point runs only when Python actually invokes the tracked test path,
+    # not when that path occurs as an argument to a different script.
+    test_paths = {p for p in paths if re.fullmatch(r"test_.*\.py", p.rpartition("/")[2])}
+    for cmd in commands:
+        if cmd and Path(cmd[0]).name in (Path(sys.executable).name, "python", "python3", "python.exe"):
+            args = cmd[1:]
+            while args and args[0] in ("-B", "-u", "-I"):
+                args = args[1:]
+            if args and args[0] in test_paths:
+                run.add(args[0].rpartition("/")[0])
     left = folders - run - set(BY_HAND)
     names = lambda f: re.search(r"(?<![\w./-])" + re.escape(f + "/" if f else "") + r"test_[\w-]*\.py", workflows)  # noqa: E731
     return sorted(f for f in left if not names(f))

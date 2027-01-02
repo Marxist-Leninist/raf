@@ -433,6 +433,14 @@ class BetweenTests(unittest.TestCase):
             self.sums[side] = before
         self.assertEqual(self.between()[0], 1)
 
+    def test_a_folder_that_keeps_no_sums_is_not_said_to_hold_another_compiler(self):
+        self.between()
+        path = self.dir / "cmp/between.json"
+        kept = json.loads(path.read_text("utf-8"))
+        path.write_text(json.dumps({k: v for k, v in kept.items() if not k.endswith("_sha256")}), "utf-8")
+        with self.assertRaisesRegex(SystemExit, "before the SHA-256 of each compiler was kept"):
+            self.between()
+
     def test_a_name_that_is_not_in_the_manifest_is_no_pass(self):
         status, text = self.between("--only", "kept", "kpet")
         self.assertEqual(status, 2)

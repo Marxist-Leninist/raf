@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """unread.py: a file in a folder with no BUILD file reaches no target, unless the root BUILD file names it."""
 import random
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -175,6 +177,59 @@ class Links(unittest.TestCase):
     def test_a_link_that_the_change_adds_reads_its_target(self):
         why, _ = self.reason("rattle/library/third_party/rust/alloc/src/vec/buffer.rt", self.LINKS, base_links={})
         self.assertIsNone(why)
+
+    def test_the_links_are_read_with_one_git_process_each_as_git_keeps_it(self):
+        links = {"rattle/a": "x\ny", "rattle/b": "\u00e9", "rattle/c": "x\ny", "rattle/d": "last"}
+        tmp, root = make_repo({"rattle/f": "1"}, links=links, base_links={"rattle/old": "gone"})
+        with tmp:
+            sha = subprocess.run(GIT + ["hash-object", "-w", "--stdin"], cwd=root, input=b"\xff\n", capture_output=True, check=True).stdout.decode().strip()
+            subprocess.run(GIT + ["update-index", "--add", "--cacheinfo", f"120000,{sha},rattle/e"], cwd=root, check=True)
+            with mock.patch.object(U.subprocess, "run", wraps=subprocess.run) as run:
+                tree = U.Tree(root, "HEAD^1")
+                self.assertTrue(tree.linked("rattle/gone"))
+            self.assertEqual(sum("cat-file" in call.args[0] for call in run.call_args_list), 1)
+            self.assertEqual(tree.links, {**{p: "rattle/" + t for p, t in links.items()}, "rattle/e": "rattle/\ufffd\n"})
+
+    def test_nothing_is_judged_when_git_lacks_what_a_link_says(self):
+        tmp, root = make_repo({"rattle/f": "1"}, links={"rattle/a": "b"})
+        with tmp:
+            tree_sha = subprocess.run(GIT + ["rev-parse", "HEAD^{tree}"], cwd=root, capture_output=True, check=True).stdout.decode().strip()
+            for sha in ("1" * 40, tree_sha):
+                subprocess.run(GIT + ["update-index", "--add", "--cacheinfo", f"120000,{sha},rattle/z"], cwd=root, check=True)
+                tree = U.Tree(root, None)
+                self.assertTrue(tree.linked("rattle/other"), sha)
+                self.assertIsNone(tree.reached_by(re.compile("")), sha)
+
+    def test_nothing_is_judged_when_git_fails_while_it_reads_the_links(self):
+        real = subprocess.run
+
+        def fails(words, check=False, **kw):
+            done = real(words, **kw)
+            if "cat-file" in words:
+                done.returncode = 1
+            if check:
+                done.check_returncode()
+            return done
+        tmp, root = make_repo({"rattle/f": "1"}, links={"rattle/a": "b"})
+        with tmp, mock.patch.object(U.subprocess, "run", fails):
+            self.assertTrue(U.Tree(root, None).linked("rattle/other"))
+
+    def test_nothing_is_judged_when_the_answer_of_git_is_cut(self):
+        real, left = subprocess.run, [0]
+
+        def cuts(words, **kw):
+            done = real(words, **kw)
+            if "cat-file" in words:
+                left.append(len(done.stdout))
+                done.stdout = done.stdout[:left[0]]
+            return done
+        tmp, root = make_repo({"rattle/f": "1"}, links={"rattle/a": "first", "rattle/b": "last"})
+        with tmp, mock.patch.object(U.subprocess, "run", cuts):
+            U.Tree(root, None).linked("rattle/other")
+            for left[0] in range(left[-1]):
+                self.assertTrue(U.Tree(root, None).linked("rattle/other"), left[0])
+            left[0] = left[-1]
+            self.assertFalse(U.Tree(root, None).linked("rattle/other"))
 
     def test_nothing_is_judged_when_git_cannot_say(self):
         tree = U.Tree(Path(tempfile.gettempdir()) / "no-such-repository-folder", "HEAD^1")

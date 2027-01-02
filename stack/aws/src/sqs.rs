@@ -8,8 +8,8 @@ use object_store::sigv4::Date;
 
 const API: Api = Api { host: "sqs", signing: "sqs", target: "AmazonSQS", content_type: "application/x-amz-json-1.0" };
 
-/// The largest message that SQS takes.
-pub const MAX_MESSAGE: usize = 256 * 1024;
+/// The largest message that SQS takes. A queue may set a lower limit.
+pub const MAX_MESSAGE: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -41,7 +41,7 @@ pub fn queue_url(aws: &Aws, name: &str, date: &Date) -> Result<String, Error> {
 pub fn send(aws: &Aws, queue_url: &str, body: &str, date: &Date) -> Result<String, Error> {
     check_queue(queue_url)?;
     if body.is_empty() || body.len() > MAX_MESSAGE {
-        return Err(Error::BadInput("a message has 1 to 262144 bytes"));
+        return Err(Error::BadInput("a message has 1 to 1048576 bytes"));
     }
     let request = object(vec![("QueueUrl", string(queue_url)), ("MessageBody", string(body))]);
     let answer = aws.json(&API, "SendMessage", request, date)?;

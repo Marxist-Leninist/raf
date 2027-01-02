@@ -145,8 +145,10 @@ impl Queue {
         for worker in workers {
             let _ = worker.join();
         }
-        let mut state = self.shared.lock();
-        std::mem::take(&mut state.waiting).into_values().map(|w| w.job.name).collect()
+        let waiting = std::mem::take(&mut self.shared.lock().waiting);
+        // No worker is left to tell `wait_idle` that nothing is waiting any more.
+        self.shared.changed.notify_all();
+        waiting.into_values().map(|w| w.job.name).collect()
     }
 }
 
