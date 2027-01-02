@@ -56,3 +56,11 @@ jobs:
           # without it, rustc would build the library and the test would still pass
           test -n "$RATTLE_PY_LIBRARY"
           python rattle/examples/python/test_wheel.py -v
+      - name: Test streamed buffers with the Rattle-built library
+        run: |
+          set -eu
+          test -f "$RATTLE_PY_LIBRARY"
+          out="$(mktemp -d)"
+          python rattle/examples/python/build_wheel.py --library "$RATTLE_PY_LIBRARY" --out-dir "$out"
+          python -m pip install --no-deps --no-index --target "$out/site" "$out"/rattle_py-*.whl
+          PYTHONPATH="$out/site" python rattle/examples/python/stream/test_stream_buffers.py -v
