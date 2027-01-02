@@ -5,11 +5,6 @@
 // proved directly by `cargo rattle prove --no-cache` and callable from Python as a native
 // CPython 3.11+ `abi3` extension and `torch.library.custom_op`.
 
-use std::alloc::Heap;
-
-#[global_allocator]
-static HEAP: Heap = Heap;
-
 /// Total clamp on `u64`. If `hi < lo`, returns `lo` so the function has no precondition.
 #[total]
 #[unsafe(no_mangle)]

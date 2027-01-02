@@ -17,6 +17,15 @@ Unlike `examples/python` (which uses `unsafe extern "C"` raw pointers and `prove
 
 ## Build, Prove, Package, and Test
 
+
+The `proof-harness` binary supplies the whole-program proof context required by
+`cargo rattle status --json`. The library has no heap allocation and does not define
+a second global allocator; the binary's standard runtime owns it. The older
+`proof_receipt.json` records a library-only run and should not be relied on as a
+current whole-program attestation. The commands below regenerate and verify one.
+The A1 evidence covers source MIR/contracts, not the actual specialized shared
+object or the generated C/Python bridge.
+
 ```sh
 cargo rattle pyext --prove --no-cache --require-proved --wheel --torch-ops --release
 python3 test_proved_pyext.py -v

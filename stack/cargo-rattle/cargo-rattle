@@ -12831,6 +12831,8 @@ def cmd_pyext(args):
     build_wheel_flag = bool(getattr(args, "wheel", False))
     torch_ops = bool(getattr(args, "torch_ops", False))
     prebuilt_lib = getattr(args, "library", None)
+    if do_prove and prebuilt_lib is not None:
+        die("`cargo rattle pyext --prove` cannot attest a prebuilt --library; build the checked source instead")
     quiet = bool(getattr(args, "quiet", False))
     release = bool(getattr(args, "release", False))
     profile = "release" if release else "debug"
@@ -12870,21 +12872,23 @@ def cmd_pyext(args):
                 sys.stderr.write(pr.stdout)
             die("`cargo rattle pyext --prove`: proof of `%s` did not succeed (verdict=%s)"
                 % (crate.name, verdict or "failed"))
-        proved_ok = True
-        verdict_note = "proved by cargo rattle prove (%s)" % proof_target
+        st_cmd = [sys.executable, str(Path(__file__).resolve()), "status", "--json"]
+        if getattr(args, "manifest_path", None):
+            st_cmd += ["--manifest-path", str(args.manifest_path)]
+        if getattr(args, "compiler", None):
+            st_cmd += ["--compiler", str(args.compiler)]
         try:
-            st_cmd = [sys.executable, str(Path(__file__).resolve()), "status", "--json"]
-            if getattr(args, "manifest_path", None):
-                st_cmd += ["--manifest-path", str(args.manifest_path)]
             sr = subprocess.run(st_cmd, cwd=str(project.folder), capture_output=True, text=True)
-            if sr.returncode == 0:
-                st_json = json.loads(sr.stdout)
-                proof_axioms = [a.get("name", str(a)) for a in st_json.get("axioms", [])]
-        except Exception:
-            pass
+            proof_axioms, proof_crate = pyext.verify_proof_status(
+                sr, package_name=project.package.name, version=project.package.version,
+                crate_name=crate.name, target=proof_target)
+        except (OSError, ValueError) as e:
+            die("`cargo rattle pyext --prove`: cannot attest proof status: %s" % e)
         if require_proved and proof_axioms:
             die("`cargo rattle pyext --require-proved`: crate `%s` uses axioms: %s"
                 % (crate.name, ", ".join(proof_axioms)))
+        proved_ok = True
+        verdict_note = "proved by cargo rattle prove and verified status (%s)" % proof_target
         say("Proved", "`%s` (%s, axioms=%d)" % (crate.name, proof_target, len(proof_axioms)), quiet)
 
     # 2. Extract exported extern "C" signatures & contracts (preferring compiler contract-list)
@@ -12907,6 +12911,15 @@ def cmd_pyext(args):
     if not raw_exports:
         die("crate `%s` has no exported `#[unsafe(no_mangle)] pub extern \"C\" fn` functions to bind"
             % crate.name)
+
+    if do_prove:
+        if not used_contracts_cmd:
+            die("`cargo rattle pyext --prove`: compiler contract metadata unavailable")
+        try:
+            pyext.verify_proof_exports(proof_crate, raw_exports, crate_name=crate.name,
+                                       require_proved=require_proved)
+        except ValueError as e:
+            die("`cargo rattle pyext --prove`: cannot attest exports: %s" % e)
 
     exports = []
     for fn_obj in raw_exports:
