@@ -1,0 +1,45 @@
+// Arithmetic-only admission for aligned views into a canonical raw tensor packet.
+// No pointer construction, device copy, packet authentication or lifetime assertion.
+ghost { from Rattle.mesh_span.specs use int4_ok, fp32_ok };
+#[total]
+pub fn int4_end(offset:u64, n:u64, body:u64) -> Option<u64>
+    ensures checked {
+        elim result [
+          None ↦ int4_ok offset n body ≡ false
+        | Some end ↦ (int4_ok offset n body ≡ true)
+            × (end ≡ offset + n / 2) × (offset ≤ end) × (end ≤ body)
+            × (offset % 16 ≡ 0) × (n % 8 ≡ 0) × (0 < n)
+        ]
+    }
+{
+    if n <= 4096 || n > 268435456 || n % 8 != 0 || offset % 16 != 0 { return None; }
+    let end = (offset as u128) + ((n as u128) / 2);
+    if end > (body as u128) { return None; }
+    Some(end as u64)
+}
+#[total]
+pub fn fp32_end(offset:u64, n:u64, body:u64) -> Option<u64>
+    ensures checked {
+        elim result [
+          None ↦ fp32_ok offset n body ≡ false
+        | Some end ↦ (fp32_ok offset n body ≡ true)
+            × (end ≡ offset + n * 4) × (offset ≤ end) × (end ≤ body)
+            × (offset % 4 ≡ 0) × (0 < n)
+        ]
+    }
+{
+    if n == 0 || n > 268435456 || (n > 4096 && n % 8 == 0) || offset % 4 != 0 { return None; }
+    let end = (offset as u128) + (n as u128) * 4;
+    if end > (body as u128) { return None; }
+    Some(end as u64)
+}
+#[total]
+pub fn main() -> u8
+{
+    if int4_end(16u64,4104u64,2068u64) == Some(2068u64)
+        && int4_end(16u64,4104u64,2067u64) == None
+        && int4_end(4u64,4104u64,3000u64) == None
+        && fp32_end(0u64,4096u64,16384u64) == Some(16384u64)
+        && fp32_end(0u64,4104u64,30000u64) == None
+        && fp32_end(18446744073709551612u64,1u64,18446744073709551615u64) == None {42u8} else {1u8}
+}

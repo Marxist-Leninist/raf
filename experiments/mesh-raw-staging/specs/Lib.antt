@@ -1,0 +1,9 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌, not
+abbrev pub int4_ok : ℕ → ℕ → ℕ → Bool
+int4_ok offset n body =
+    ltb 4096 n && leb n 268435456 && eqb (n % 8) 0 && eqb (offset % 16) 0 && leb (offset + n / 2) body
+abbrev pub fp32_ok : ℕ → ℕ → ℕ → Bool
+fp32_ok offset n body =
+    ltb 0 n && leb n 268435456 && (leb n 4096 || not (eqb (n % 8) 0)) && eqb (offset % 4) 0 && leb (offset + n * 4) body
