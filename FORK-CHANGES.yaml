@@ -2349,3 +2349,7 @@ files:
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`two_mains_test`: what a build says about a library's `fn main` (#1537)"}
   - {"path": "rattle/compiler/resolve/proofs/Invariants/Headers/Impls.antt", "change": "edited", "why": "The loop invariants of `refuse_repeated_supertrait`"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What the functions of `build::mains` may do (#1537)"}
+  - {"path": "rattle/compiler/proving/prover/src/error.rt", "change": "edited", "why": "RAF d8b1fa94b adds LinuxOnly error for unsupported no-foreign Windows verdict."}
+  - {"path": "rattle/compiler/proving/prover/src/verdict.rt", "change": "edited", "why": "RAF d8b1fa94b wires platform module, rejects Linux-only verdict on Windows and records platform flag."}
+  - {"path": "rattle/compiler/proving/prover/src/verdict/assuming.rt", "change": "edited", "why": "RAF d8b1fa94b adapts imports and assumed verdict platform selection, including Win64 checks and empty Windows imports."}
+  - {"path": "rattle/compiler/proving/prover/src/verdict/staged.rt", "change": "edited", "why": "RAF d8b1fa94b threads platform choice through loading, headers, call table and host proofs."}
