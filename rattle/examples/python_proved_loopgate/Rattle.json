@@ -7,6 +7,13 @@
       "deps": [
         "std"
       ]
+    },
+    "proof_harness": {
+      "path": "proof-harness",
+      "deps": [
+        "std",
+        "python_proved_loopgate"
+      ]
     }
   }
 }

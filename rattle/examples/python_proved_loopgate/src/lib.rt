@@ -7,11 +7,6 @@
 // proved directly by `cargo rattle prove --no-cache` and compiled into a native CPython
 // 3.11+ `abi3` extension and `torch.library.custom_op`.
 
-use std::alloc::Heap;
-
-#[global_allocator]
-static HEAP: Heap = Heap;
-
 /// Smooth affine-sigmoid loop gate in permille (`s` in `0..=1000`, `0 < g_min <= g_max < 1000`).
 ///
 /// Computes `g = g_min + ((g_max - g_min) * s) / 1000` and proves:

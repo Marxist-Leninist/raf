@@ -189,6 +189,78 @@ def _parse_export_from_source(source_files: list[Path]) -> list[dict]:
     return exports
 
 
+def verify_proof_status(result, *, package_name, version, crate_name, target):
+    """Read the actual current status rather than treating missing evidence as zero axioms."""
+    if result.returncode != 0:
+        raise ValueError("status failed (exit %d)" % result.returncode)
+    try:
+        report = json.loads(result.stdout)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("status did not return valid JSON") from exc
+    if not isinstance(report, dict) or type(report.get("format")) is not int or report["format"] != 1:
+        raise ValueError("unknown proof status format")
+    if report.get("package") != {"name": package_name, "version": version} or report.get("proof_target") != target:
+        raise ValueError("proof status package or target does not match")
+    crates = report.get("crates")
+    if not isinstance(crates, list) or not crates:
+        raise ValueError("proof status lacks crate evidence")
+    named = {}
+    expected_axioms = set()
+    for crate in crates:
+        if not isinstance(crate, dict) or not isinstance(crate.get("name"), str) or not crate["name"] or crate["name"] in named:
+            raise ValueError("invalid or duplicate crate in proof status")
+        named[crate["name"]] = crate
+        axioms = crate.get("axioms")
+        if not isinstance(axioms, list) or any(not isinstance(a, str) or not a for a in axioms):
+            raise ValueError("proof status lacks explicit crate axiom evidence")
+        expected_axioms.update((crate["name"], a) for a in axioms)
+    # Format 1 omits the top-level list only when all per-crate lists are empty.
+    axioms = report.get("axioms", [])
+    if not isinstance(axioms, list) or any(
+        not isinstance(a, dict) or not isinstance(a.get("crate"), str)
+        or not isinstance(a.get("name"), str) or not a["name"] for a in axioms
+    ):
+        raise ValueError("malformed proof status axiom records")
+    if {(a["crate"], a["name"]) for a in axioms} != expected_axioms:
+        raise ValueError("inconsistent proof status axiom records")
+    selected = named.get(crate_name)
+    if selected is None or selected.get("package") != package_name or selected.get("kind") != "lib":
+        raise ValueError("proof status does not identify the selected library")
+    if selected.get("state") != "proved":
+        raise ValueError("selected library is not covered by a current program verdict: %s" %
+                         selected.get("why", "unknown"))
+    # Include the full reported crate axiom set, as the previous pyext metadata did.
+    return sorted({a["name"] for a in axioms}), selected
+
+
+def verify_proof_exports(selected, exports, *, crate_name, require_proved):
+    """Every exported declaration must be named in the proof status, not just the library."""
+    functions = selected.get("functions")
+    if not isinstance(functions, list):
+        raise ValueError("proof status lacks named function evidence")
+    states = {}
+    for f in functions:
+        if not isinstance(f, dict) or not isinstance(f.get("name"), str):
+            raise ValueError("malformed proof status function record")
+        name = f["name"].removeprefix(crate_name + "::")
+        if name in states:
+            raise ValueError("ambiguous proof status function name: %s" % name)
+        state = f.get("state")
+        if state == "proved-up-to" and not require_proved:
+            up_to = f.get("up_to")
+            # Never confuse foreign assumptions with the explicitly recorded logic axioms.
+            if (isinstance(up_to, list) and up_to and
+                    all(isinstance(a, str) and a in selected["axioms"] for a in up_to)):
+                state = "proved"
+        states[name] = state
+    for export in exports:
+        path = export.get("path")
+        if not isinstance(path, str) or not path.startswith(crate_name + "::"):
+            raise ValueError("export lacks compiler-qualified path")
+        if states.get(path.removeprefix(crate_name + "::")) != "proved":
+            raise ValueError("export is not named as proved in current status: %s" % path)
+
+
 def parse_contracts_jsonl(jsonl_text: str, crate_name: str | None = None) -> list[dict]:
     """Extract exported `extern "C"` functions from `cargo rattle contracts --message-format json`."""
     exports = []

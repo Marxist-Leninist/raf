@@ -14,6 +14,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+from subprocess import CompletedProcess
 import zipfile
 
 from test_build import write
@@ -32,6 +33,67 @@ def _load_pyext():
 class PyextUnit(unittest.TestCase):
     def setUp(self):
         self.pyext = _load_pyext()
+
+    def test_proof_status_fail_closed(self):
+        from copy import deepcopy
+        crate = {"name": "demo", "package": "demo", "kind": "lib", "state": "proved",
+                 "axioms": [], "functions": [{"name": "identity", "state": "proved"}]}
+        good = {"format": 1, "package": {"name": "demo", "version": "0.1.0"},
+                "proof_target": "x86_64-linux", "crates": [crate]}
+        def verify(r, rc=0):
+            return self.pyext.verify_proof_status(
+                CompletedProcess([], rc, json.dumps(r), ""),
+                package_name="demo", version="0.1.0", crate_name="demo", target="x86_64-linux")
+        axioms, selected = verify(good)
+        self.assertEqual(axioms, [])
+        self.assertEqual(selected, crate)
+        with self.assertRaisesRegex(ValueError, "status failed"):
+            verify(good, 1)
+        with self.assertRaisesRegex(ValueError, "valid JSON"):
+            self.pyext.verify_proof_status(
+                CompletedProcess([], 0, "not JSON", ""), package_name="demo",
+                version="0.1.0", crate_name="demo", target="x86_64-linux")
+        for field, val in [("format", True), ("format", 2), ("crates", []),
+                           ("proof_target", "x86_64-windows"), ("package", {}),
+                           ("axioms", [{"crate": "unknown", "name": "assume"}]),
+                           ("axioms", [{"crate": "demo", "name": None}])]:
+            with self.subTest(field=field, val=val), self.assertRaises(ValueError):
+                verify({**good, field: val})
+        for field, value in [("state", "unproved"), ("axioms", None), ("package", "other"),
+                             ("kind", "bin"), ("axioms", ["unexpected"])]:
+            report = deepcopy(good)
+            report["crates"][0][field] = value
+            with self.subTest(field=field, val=value), self.assertRaises(ValueError):
+                verify(report)
+        report = deepcopy(good)
+        del report["crates"][0]["axioms"]
+        with self.assertRaises(ValueError):
+            verify(report)
+        report = deepcopy(good)
+        report["crates"][0]["axioms"] = ["known_axiom"]
+        report["axioms"] = [{"crate": "demo", "name": "known_axiom"}]
+        self.assertEqual(verify(report)[0], ["known_axiom"])
+
+    def test_proof_export_coverage(self):
+        checked = {"functions": [{"name": "identity", "state": "proved"}]}
+        exports = [{"path": "demo::identity"}]
+        validate = self.pyext.verify_proof_exports
+        validate(checked, exports, crate_name="demo", require_proved=True)
+        for state in ("unproved", "not-compiled", "proved-up-to", None):
+            with self.subTest(state=state), self.assertRaises(ValueError):
+                validate({"functions": [{"name": "identity", "state": state}]},
+                         exports, crate_name="demo", require_proved=True)
+        known = {"axioms": ["known_axiom"], "functions": [
+            {"name": "identity", "state": "proved-up-to", "up_to": ["known_axiom"]}]}
+        validate(known, exports, crate_name="demo", require_proved=False)
+        with self.assertRaises(ValueError):
+            validate({**known, "axioms": []}, exports, crate_name="demo", require_proved=False)
+        with self.assertRaises(ValueError):
+            validate(known, exports, crate_name="demo", require_proved=True)
+        with self.assertRaises(ValueError):
+            validate(checked, [{"path": "demo::other"}], crate_name="demo", require_proved=True)
+        with self.assertRaises(ValueError):
+            validate(checked, [{"path": "identity"}], crate_name="demo", require_proved=True)
 
     def test_safe_slice_and_out_param_codegen(self):
         jsonl = "\n".join([
@@ -161,6 +223,15 @@ class PyextCLI(ForeignBase):
         code, _, err = self.run_in(folder, "pyext", "--emit-only")
         self.assertNotEqual(code, 0)
         self.assertIn("requires a library crate", err)
+
+    def test_prove_rejects_unbound_prebuilt_library(self):
+        code, _, err = self.run_in(self.work, "new", "prebuilt", "--lib")
+        self.assertEqual(code, 0, err)
+        folder = self.work / "prebuilt"
+        code, _, err = self.run_in(folder, "pyext", "--require-proved", "--library", "other.so",
+                                   "--emit-only")
+        self.assertNotEqual(code, 0)
+        self.assertIn("cannot attest a prebuilt", err)
 
     def test_rejects_library_without_extern_c_exports(self):
         code, _, err = self.run_in(self.work, "new", "no_exports", "--lib")

@@ -1,0 +1,7 @@
+// Copyright 2026-2027 Rattle Foundation / RAF contributors
+// SPDX-License-Identifier: Apache-2.0
+// A whole-program proof context for the exported library contracts.
+#[total]
+fn main() {
+    let _value = python_proved_lrgov::clamp_u64(7u64, 0u64, 10u64);
+}

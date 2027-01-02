@@ -1,0 +1,9 @@
+// Copyright 2026-2027 Rattle Foundation / RAF contributors
+// SPDX-License-Identifier: Apache-2.0
+// A whole-program proof context for the exported library contracts.
+#[total]
+fn main() {
+    let mut out = 0u32;
+    let _status = python_proved_loopgate::gate_affine_permille(
+        500u32, 100u32, 900u32, &mut out);
+}
