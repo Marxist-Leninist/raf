@@ -933,7 +933,7 @@ def generate_torch_ops(module_name: str, exports: list[dict]) -> str:
         "_REGISTERED: dict[str, list[str]] = {}",
         "",
         "",
-        "def _check_cpu_contig_numpy(t, expected_dtype, writable: bool = False):",
+        "def _check_tensor_metadata(t, expected_dtype):",
         "    import torch",
         "    if not isinstance(t, torch.Tensor):",
         "        raise TypeError(f'expected torch.Tensor, got {type(t).__name__}')",
@@ -941,6 +941,12 @@ def generate_torch_ops(module_name: str, exports: list[dict]) -> str:
         "        raise ValueError(f'Rattle CPU op requires CPU tensor, got {t.device}')",
         "    if t.dtype != expected_dtype:",
         "        raise TypeError(f'expected dtype {expected_dtype}, got {t.dtype}')",
+        "    if t.layout != torch.strided:",
+        "        raise ValueError(f'Rattle CPU op requires strided tensor, got {t.layout}')",
+        "",
+        "",
+        "def _check_cpu_contig_numpy(t, expected_dtype, writable: bool = False):",
+        "    _check_tensor_metadata(t, expected_dtype)",
         "    if writable and not t.is_contiguous():",
         "        raise ValueError('mutable output tensor must be contiguous')",
         "    t2 = t if t.is_contiguous() else t.contiguous()",
@@ -972,12 +978,14 @@ def generate_torch_ops(module_name: str, exports: list[dict]) -> str:
             fn_name = ex["py_name"]
             py_params = []
             call_exprs = []
+            metadata_checks = []
             for arg in ex["py_args"]:
                 if arg is wb:
                     call_exprs.append("_out_np")
                 elif arg["kind"] == "slice":
                     py_params.append(f"{arg['name']}: torch.Tensor")
                     call_exprs.append(f"_check_cpu_contig_numpy({arg['name']}, {TORCH_DTYPE_MAP[arg['elem']]}, False)")
+                    metadata_checks.append(f"        _check_tensor_metadata({arg['name']}, {TORCH_DTYPE_MAP[arg['elem']]})")
                 else:
                     pt = SCALAR_TYPES[arg["elem"]][1]
                     py_params.append(f"{arg['name']}: {pt}")
@@ -994,7 +1002,10 @@ def generate_torch_ops(module_name: str, exports: list[dict]) -> str:
                 "",
                 f"    @_op_{fn_name}.register_fake",
                 f"    def _fake_{fn_name}({sig}) -> torch.Tensor:",
-                f"        return torch.empty_like({rb0['name']}, dtype={wb_dtype})",
+                *metadata_checks,
+                # Real execution copies non-contiguous inputs and allocates a contiguous CPU output.
+                # Fake execution must describe the same output; empty_like preserves input strides.
+                f"        return torch.empty({rb0['name']}.shape, dtype={wb_dtype}, device='cpu')",
                 "",
                 f"    registered.append(f'{{ns}}::{fn_name}')",
             ])

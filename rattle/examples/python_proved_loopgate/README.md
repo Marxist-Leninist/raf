@@ -26,3 +26,13 @@ python3 -B verify_mutants.py
 ## Proof Boundary
 
 Proofs cover every Rattle function down to MIR/contracts (`axioms=0`, `A1-proved-mir-total`). At the Python FFI boundary, RFC 0000-python-interop hypotheses `H1..H8` apply (inspectable at runtime via `python_proved_loopgate.hypotheses()` and `python_proved_loopgate.__rattle_proof__`).
+
+## PyTorch graph capture
+
+With the built extension on `PYTHONPATH`, run `python3 -B test_torch_compile.py`
+using PyTorch 2.4+ and NumPy. The generated functional CPU adapter accepts
+strided inputs (copying read-only non-contiguous tensors when necessary) and
+returns contiguous CPU output. The fake kernel uses the identical metadata
+contract, including dtype, device, and layout, so a transposed input does not
+advertise misleading output strides during `torch.compile` capture. This check
+uses a GraphModule backend and does not claim Inductor or CUDA acceleration.

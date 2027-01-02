@@ -88,6 +88,9 @@ class PyextUnit(unittest.TestCase):
         torch_py = self.pyext.generate_torch_ops("demo", exports)
         self.assertIn("@torch.library.custom_op(f'{ns}::clamp_slice_u64', mutates_args=())", torch_py)
         self.assertIn(".register_fake", torch_py)
+        self.assertIn("_check_tensor_metadata(src, torch.uint64)", torch_py)
+        self.assertIn("return torch.empty(src.shape, dtype=torch.uint64, device='cpu')", torch_py)
+        self.assertNotIn("torch.empty_like", torch_py)
         self.assertNotIn("from __future__ import annotations", torch_py)
 
     def test_legacy_raw_pointer_pair_abi(self):
