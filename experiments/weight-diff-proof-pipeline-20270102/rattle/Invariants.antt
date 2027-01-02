@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget, ⊤, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleSep.Proofs.Ieee.Class use NotNan
+from Rattle.rattle_weight_diff_v1.crate.given use
+    rattle_wdiff_validate_manifest-given,
+    rattle_wdiff_revert_verify_q16_chunk-given,
+    rattle_wdiff_fp32_diff_and_bounds-given,
+    rattle_wdiff_compose_budgets_ppm-given
+
+abbrev pub rattle_wdiff_validate_manifest {𝓁} : rattle_wdiff_validate_manifest-given {𝓁, 0}
+rattle_wdiff_validate_manifest = record {
+    loop-i = λ s. s.cursor ≤ s.args.slab_cap_bytes × s.sum_l2 ≤ s.args.max_sum_l2_ppm;
+}
+
+abbrev pub rattle_wdiff_revert_verify_q16_chunk {𝓁} : rattle_wdiff_revert_verify_q16_chunk-given {𝓁, 0}
+rattle_wdiff_revert_verify_q16_chunk = record {
+    loop-i = λ s. s.mismatches ≤ s.i;
+}
+
+abbrev pub rattle_wdiff_fp32_diff_and_bounds {𝓁} : rattle_wdiff_fp32_diff_and_bounds-given {𝓁, 0}
+rattle_wdiff_fp32_diff_and_bounds = record {
+    loop-i = λ s. NotNan s.max_d;
+}
+
+abbrev pub rattle_wdiff_compose_budgets_ppm {𝓁} : rattle_wdiff_compose_budgets_ppm-given {𝓁, 0}
+rattle_wdiff_compose_budgets_ppm = record {
+    loop-i = λ s. s.sum_n ≤ s.args.cap_norm_ppm × s.sum_d ≤ s.args.cap_drift_ppm;
+}

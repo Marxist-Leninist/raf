@@ -1,0 +1,28 @@
+[Unit]
+Description=Private SG MCP Rattle-Proved Weight-Editing Diff Pipeline
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=OPENBLAS_NUM_THREADS=2
+Environment=OMP_NUM_THREADS=2
+ExecStart=/usr/bin/python3 -I -B /opt/sg-weight-edit-diff/wdiff_mcp.py
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=48
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

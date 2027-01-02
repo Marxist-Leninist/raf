@@ -1,0 +1,387 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use zero, suc, ℕ, ◌≤◌
+from RattleIeee.Float use Float, binary32, fin, inf, nan, is_nan
+from RattleIeee.Arithmetic use sub, mul
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use le, lt
+from RattleSep.Proofs.Ieee.Class use IsFinite, NotNan, NotZero, finite_no_nan, is_finite, is_infinite, is_zero
+from RattleSep.Proofs.Ieee.Nan use is_nan-sub, is_nan-mul, sub_finite, finite_mul_finite, div_finite_nonzero
+from std.Bool use true, false
+from std.Logic use inl, inr
+from std.Path use refl, sym, ◌≡◌
+from Rattle.rattle_weight_diff_v1.crate.needs use
+    is_fin-returns-goal,
+    is_pos_fin-returns-goal,
+    fsub_nn-not_nan_sub-result-goal,
+    fsub_nn-returns-goal,
+    fabs_nn-not_nan_sub-result-goal,
+    fabs_nn-returns-goal,
+    rattle_wdiff_validate_manifest-overflow_mul-row_bytes-goal,
+    rattle_wdiff_validate_manifest-cast-nr-goal,
+    rattle_wdiff_validate_manifest-loop-i-init-goal,
+    rattle_wdiff_validate_manifest-in_bounds-row_ids-goal,
+    rattle_wdiff_validate_manifest-overflow_sub-max_sum_l2_ppm-goal,
+    rattle_wdiff_validate_manifest-overflow_sub-slab_cap_bytes-goal,
+    rattle_wdiff_validate_manifest-overflow_add-cursor-goal,
+    rattle_wdiff_validate_manifest-overflow_add-sum_l2-goal,
+    rattle_wdiff_validate_manifest-overflow_add-i-goal,
+    rattle_wdiff_validate_manifest-loop-i-preserved-goal,
+    exact_inverse_kernel-overflow_add-w_post-goal,
+    exact_inverse_kernel-overflow_sub-w_post-goal,
+    exact_inverse_kernel-overflow_sub-result-goal,
+    exact_inverse_kernel-overflow_add-result-goal,
+    exact_inverse_kernel-returns-goal,
+    rattle_wdiff_exact_inverse_law-returns-then-w_enc-gt1610612736-goal,
+    rattle_wdiff_exact_inverse_law-returns-then-d_mag-gt536870912-goal,
+    rattle_wdiff_exact_inverse_law-returns-then-sign_neg-gt1-goal,
+    rattle_wdiff_exact_inverse_law-exact_inverse_kernel-rev-requires-goal,
+    rattle_wdiff_exact_inverse_law-returns-goal,
+    rattle_wdiff_apply_q16_chunk-cast-nu-goal,
+    rattle_wdiff_apply_q16_chunk-in_bounds-w_base-goal,
+    rattle_wdiff_apply_q16_chunk-overflow_add-out_post-goal,
+    rattle_wdiff_apply_q16_chunk-overflow_sub-out_post-goal,
+    rattle_wdiff_apply_q16_chunk-overflow_add-i-goal,
+    rattle_wdiff_revert_verify_q16_chunk-cast-nu-goal,
+    rattle_wdiff_revert_verify_q16_chunk-loop-i-init-goal,
+    rattle_wdiff_revert_verify_q16_chunk-in_bounds-w_post-goal,
+    rattle_wdiff_revert_verify_q16_chunk-overflow_sub-rev-goal,
+    rattle_wdiff_revert_verify_q16_chunk-overflow_add-rev-goal,
+    rattle_wdiff_revert_verify_q16_chunk-overflow_add-mismatches-goal,
+    rattle_wdiff_revert_verify_q16_chunk-overflow_add-i-goal,
+    rattle_wdiff_revert_verify_q16_chunk-loop-i-preserved-goal,
+    rattle_wdiff_fp32_diff_and_bounds-cast-nu-goal,
+    rattle_wdiff_fp32_diff_and_bounds-loop-i-init-goal,
+    rattle_wdiff_fp32_diff_and_bounds-in_bounds-w_post-goal,
+    rattle_wdiff_fp32_diff_and_bounds-fsub_nn-d-requires-goal,
+    rattle_wdiff_fp32_diff_and_bounds-fabs_nn-ad-requires-goal,
+    rattle_wdiff_fp32_diff_and_bounds-overflow_add-i-goal,
+    rattle_wdiff_fp32_diff_and_bounds-loop-i-preserved-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-then-solver_cond_ok-ne1-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-gt2000000-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-then-min_gain_milli-gt1000000-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-then-min_after_pos_milli-gt1000000-goal,
+    rattle_wdiff_nullspace_geometry_gate-overflow_add-min_after_pos_milli-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-min_after_pos_milli-goal,
+    rattle_wdiff_nullspace_geometry_gate-overflow_add-margin_before_u-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-margin_before_u-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-then-retain_drift_ppm-max_retain_drift_ppm-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-then-rel_norm_ppm-max_rel_norm_ppm-goal,
+    rattle_wdiff_nullspace_geometry_gate-returns-goal,
+    rattle_wdiff_promotion_gate-returns-then-provenance_ok-ne1-goal,
+    rattle_wdiff_promotion_gate-returns-then-revert_exact-ne1-goal,
+    rattle_wdiff_promotion_gate-returns-then-w8a16_ok-ne1-goal,
+    rattle_wdiff_promotion_gate-returns-then-replay_ok-ne1-goal,
+    rattle_wdiff_promotion_gate-returns-then-ctrl_total-eq0-goal,
+    rattle_wdiff_promotion_gate-returns-then-ctrl_after-ctrl_total-goal,
+    rattle_wdiff_promotion_gate-returns-then-seen_after-seen_before-goal,
+    rattle_wdiff_promotion_gate-returns-then-unseen_after-unseen_before-goal,
+    rattle_wdiff_promotion_gate-returns-then-ctrl_after-ctrl_before-goal,
+    rattle_wdiff_promotion_gate-returns-then-max_nll_reg_milli-gt100000-goal,
+    rattle_wdiff_promotion_gate-overflow_add-nll_before_milli-goal,
+    rattle_wdiff_promotion_gate-returns-then-nll_after_milli-nll_before_milli-goal,
+    rattle_wdiff_promotion_gate-returns-goal,
+    rattle_wdiff_cross_ckpt_drift_gate-returns-then-step_b-step_a-goal,
+    rattle_wdiff_cross_ckpt_drift_gate-returns-then-shape_match-ne1-goal,
+    rattle_wdiff_cross_ckpt_drift_gate-returns-then-min_basis_cos_milli-gt1000-goal,
+    rattle_wdiff_cross_ckpt_drift_gate-returns-then-base_drift_ppm-max_raw_drift_ppm-goal,
+    rattle_wdiff_cross_ckpt_drift_gate-returns-then-basis_cos_milli-min_basis_cos_milli-goal,
+    rattle_wdiff_cross_ckpt_drift_gate-returns-then-raw_ctrl_regressions-gt0-goal,
+    rattle_wdiff_cross_ckpt_drift_gate-returns-then-raw_target_ok-ne1-goal,
+    rattle_wdiff_cross_ckpt_drift_gate-returns-goal,
+    rattle_wdiff_compose_budgets_ppm-cast-ke-goal,
+    rattle_wdiff_compose_budgets_ppm-loop-i-init-goal,
+    rattle_wdiff_compose_budgets_ppm-in_bounds-norm_ppms-goal,
+    rattle_wdiff_compose_budgets_ppm-overflow_sub-cap_norm_ppm-goal,
+    rattle_wdiff_compose_budgets_ppm-overflow_sub-cap_drift_ppm-goal,
+    rattle_wdiff_compose_budgets_ppm-overflow_add-sum_n-goal,
+    rattle_wdiff_compose_budgets_ppm-overflow_add-sum_d-goal,
+    rattle_wdiff_compose_budgets_ppm-overflow_add-i-goal,
+    rattle_wdiff_compose_budgets_ppm-loop-i-preserved-goal
+
+le_is_finite : (x : Float) → le (of_bits binary32 4284592614) x ≡ true → le x (of_bits binary32 2137108966) ≡ true → IsFinite x
+unfolding is_finite is_zero
+le_is_finite (fin _ _ _) _ _ = tt
+le_is_finite (inf true) h _ = absurd (grind_qf h)
+le_is_finite (inf false) _ h = absurd (grind_qf h)
+le_is_finite (nan _ _ _) h _ = absurd (grind_qf h)
+
+pos_is_finite_nz : (x : Float) → lt (of_bits binary32 0) x ≡ true → le x (of_bits binary32 2137108966) ≡ true → IsFinite x × NotZero x
+unfolding is_finite is_zero
+pos_is_finite_nz (fin _ _ _) h1 _ = (tt, grind_qf h1)
+pos_is_finite_nz (inf true) h1 _ = absurd (grind_qf h1)
+pos_is_finite_nz (inf false) _ h2 = absurd (grind_qf h2)
+pos_is_finite_nz (nan _ _ _) h1 _ = absurd (grind_qf h1)
+
+sub_zero_not_nan : (d : Float) → NotNan d → NotNan (sub binary32 (of_bits binary32 0) d)
+unfolding is_finite is_infinite is_zero
+sub_zero_not_nan d hd = rw (is_nan-sub binary32 (of_bits binary32 0) d) (grind_qf hd)
+
+pub is_fin-returns {𝓁} : is_fin-returns-goal {𝓁}
+is_fin-returns known h =
+    elim known.after-if-x-ge.branch [
+      inl way ↦ le_is_finite known.args.x way.if-x-ge.is way.if-x-le.is
+    | inr way ↦ absurd (grind_qf (h, way.value-is))
+    ]
+
+pub is_pos_fin-returns {𝓁} : is_pos_fin-returns-goal {𝓁}
+is_pos_fin-returns known h =
+    elim known.after-if-x-gt0.branch [
+      inl way ↦ pos_is_finite_nz known.args.x way.if-x-gt0.is way.if-x-le.is
+    | inr way ↦ absurd (grind_qf (h, way.value-is))
+    ]
+
+pub fsub_nn-not_nan_sub-result {𝓁} : fsub_nn-not_nan_sub-result-goal {𝓁}
+fsub_nn-not_nan_sub-result known = sub_finite binary32 known.args.a known.args.b (finite_no_nan known.args.a known.requires.0) known.requires.1
+
+pub fsub_nn-returns {𝓁} : fsub_nn-returns-goal {𝓁}
+fsub_nn-returns known = sub_finite binary32 known.args.a known.args.b (finite_no_nan known.args.a known.requires.0) known.requires.1
+
+pub fabs_nn-not_nan_sub-result {𝓁} : fabs_nn-not_nan_sub-result-goal {𝓁}
+fabs_nn-not_nan_sub-result known = sub_zero_not_nan known.args.d known.requires
+
+pub fabs_nn-returns {𝓁} : fabs_nn-returns-goal {𝓁}
+fabs_nn-returns known = grind_qf (sub_zero_not_nan known.args.d known.requires)
+
+pub rattle_wdiff_validate_manifest-overflow_mul-row_bytes {𝓁} : rattle_wdiff_validate_manifest-overflow_mul-row_bytes-goal {𝓁}
+rattle_wdiff_validate_manifest-overflow_mul-row_bytes known = grind_qf
+
+pub rattle_wdiff_validate_manifest-cast-nr {𝓁} : rattle_wdiff_validate_manifest-cast-nr-goal {𝓁}
+rattle_wdiff_validate_manifest-cast-nr known = omega
+
+pub rattle_wdiff_validate_manifest-loop-i-init {𝓁} : rattle_wdiff_validate_manifest-loop-i-init-goal {𝓁}
+rattle_wdiff_validate_manifest-loop-i-init known = omega
+
+pub rattle_wdiff_validate_manifest-in_bounds-row_ids {𝓁} : rattle_wdiff_validate_manifest-in_bounds-row_ids-goal {𝓁}
+rattle_wdiff_validate_manifest-in_bounds-row_ids known = omega
+
+pub rattle_wdiff_validate_manifest-overflow_sub-max_sum_l2_ppm {𝓁} : rattle_wdiff_validate_manifest-overflow_sub-max_sum_l2_ppm-goal {𝓁}
+rattle_wdiff_validate_manifest-overflow_sub-max_sum_l2_ppm known = omega
+
+pub rattle_wdiff_validate_manifest-overflow_sub-slab_cap_bytes {𝓁} : rattle_wdiff_validate_manifest-overflow_sub-slab_cap_bytes-goal {𝓁}
+rattle_wdiff_validate_manifest-overflow_sub-slab_cap_bytes known = omega
+
+pub rattle_wdiff_validate_manifest-overflow_add-cursor {𝓁} : rattle_wdiff_validate_manifest-overflow_add-cursor-goal {𝓁}
+rattle_wdiff_validate_manifest-overflow_add-cursor known = omega
+
+pub rattle_wdiff_validate_manifest-overflow_add-sum_l2 {𝓁} : rattle_wdiff_validate_manifest-overflow_add-sum_l2-goal {𝓁}
+rattle_wdiff_validate_manifest-overflow_add-sum_l2 known = omega
+
+pub rattle_wdiff_validate_manifest-overflow_add-i {𝓁} : rattle_wdiff_validate_manifest-overflow_add-i-goal {𝓁}
+rattle_wdiff_validate_manifest-overflow_add-i known = omega
+
+pub rattle_wdiff_validate_manifest-loop-i-preserved {𝓁} : rattle_wdiff_validate_manifest-loop-i-preserved-goal {𝓁}
+rattle_wdiff_validate_manifest-loop-i-preserved known = omega
+
+pub exact_inverse_kernel-overflow_add-w_post {𝓁} : exact_inverse_kernel-overflow_add-w_post-goal {𝓁}
+exact_inverse_kernel-overflow_add-w_post known = omega
+
+pub exact_inverse_kernel-overflow_sub-w_post {𝓁} : exact_inverse_kernel-overflow_sub-w_post-goal {𝓁}
+exact_inverse_kernel-overflow_sub-w_post known = omega
+
+pub exact_inverse_kernel-overflow_sub-result {𝓁} : exact_inverse_kernel-overflow_sub-result-goal {𝓁}
+exact_inverse_kernel-overflow_sub-result known = grind_qf
+
+pub exact_inverse_kernel-overflow_add-result {𝓁} : exact_inverse_kernel-overflow_add-result-goal {𝓁}
+exact_inverse_kernel-overflow_add-result known = grind_qf
+
+pub exact_inverse_kernel-returns {𝓁} : exact_inverse_kernel-returns-goal {𝓁}
+exact_inverse_kernel-returns known = grind_qf
+
+pub rattle_wdiff_exact_inverse_law-returns-then-w_enc-gt1610612736 {𝓁} : rattle_wdiff_exact_inverse_law-returns-then-w_enc-gt1610612736-goal {𝓁}
+rattle_wdiff_exact_inverse_law-returns-then-w_enc-gt1610612736 known = omega
+
+pub rattle_wdiff_exact_inverse_law-returns-then-d_mag-gt536870912 {𝓁} : rattle_wdiff_exact_inverse_law-returns-then-d_mag-gt536870912-goal {𝓁}
+rattle_wdiff_exact_inverse_law-returns-then-d_mag-gt536870912 known = omega
+
+pub rattle_wdiff_exact_inverse_law-returns-then-sign_neg-gt1 {𝓁} : rattle_wdiff_exact_inverse_law-returns-then-sign_neg-gt1-goal {𝓁}
+rattle_wdiff_exact_inverse_law-returns-then-sign_neg-gt1 known = omega
+
+pub rattle_wdiff_exact_inverse_law-exact_inverse_kernel-rev-requires {𝓁} : rattle_wdiff_exact_inverse_law-exact_inverse_kernel-rev-requires-goal {𝓁}
+rattle_wdiff_exact_inverse_law-exact_inverse_kernel-rev-requires known = omega
+
+pub rattle_wdiff_exact_inverse_law-returns {𝓁} : rattle_wdiff_exact_inverse_law-returns-goal {𝓁}
+rattle_wdiff_exact_inverse_law-returns known = omega
+
+pub rattle_wdiff_apply_q16_chunk-cast-nu {𝓁} : rattle_wdiff_apply_q16_chunk-cast-nu-goal {𝓁}
+rattle_wdiff_apply_q16_chunk-cast-nu known = omega
+
+pub rattle_wdiff_apply_q16_chunk-in_bounds-w_base {𝓁} : rattle_wdiff_apply_q16_chunk-in_bounds-w_base-goal {𝓁}
+rattle_wdiff_apply_q16_chunk-in_bounds-w_base known = omega
+
+pub rattle_wdiff_apply_q16_chunk-overflow_add-out_post {𝓁} : rattle_wdiff_apply_q16_chunk-overflow_add-out_post-goal {𝓁}
+rattle_wdiff_apply_q16_chunk-overflow_add-out_post known = omega
+
+pub rattle_wdiff_apply_q16_chunk-overflow_sub-out_post {𝓁} : rattle_wdiff_apply_q16_chunk-overflow_sub-out_post-goal {𝓁}
+rattle_wdiff_apply_q16_chunk-overflow_sub-out_post known = omega
+
+pub rattle_wdiff_apply_q16_chunk-overflow_add-i {𝓁} : rattle_wdiff_apply_q16_chunk-overflow_add-i-goal {𝓁}
+rattle_wdiff_apply_q16_chunk-overflow_add-i known = omega
+
+pub rattle_wdiff_revert_verify_q16_chunk-cast-nu {𝓁} : rattle_wdiff_revert_verify_q16_chunk-cast-nu-goal {𝓁}
+rattle_wdiff_revert_verify_q16_chunk-cast-nu known = omega
+
+pub rattle_wdiff_revert_verify_q16_chunk-loop-i-init {𝓁} : rattle_wdiff_revert_verify_q16_chunk-loop-i-init-goal {𝓁}
+rattle_wdiff_revert_verify_q16_chunk-loop-i-init known = omega
+
+pub rattle_wdiff_revert_verify_q16_chunk-in_bounds-w_post {𝓁} : rattle_wdiff_revert_verify_q16_chunk-in_bounds-w_post-goal {𝓁}
+rattle_wdiff_revert_verify_q16_chunk-in_bounds-w_post known = omega
+
+pub rattle_wdiff_revert_verify_q16_chunk-overflow_sub-rev {𝓁} : rattle_wdiff_revert_verify_q16_chunk-overflow_sub-rev-goal {𝓁}
+rattle_wdiff_revert_verify_q16_chunk-overflow_sub-rev known = omega
+
+pub rattle_wdiff_revert_verify_q16_chunk-overflow_add-rev {𝓁} : rattle_wdiff_revert_verify_q16_chunk-overflow_add-rev-goal {𝓁}
+rattle_wdiff_revert_verify_q16_chunk-overflow_add-rev known = omega
+
+pub rattle_wdiff_revert_verify_q16_chunk-overflow_add-mismatches {𝓁} : rattle_wdiff_revert_verify_q16_chunk-overflow_add-mismatches-goal {𝓁}
+rattle_wdiff_revert_verify_q16_chunk-overflow_add-mismatches known = omega
+
+pub rattle_wdiff_revert_verify_q16_chunk-overflow_add-i {𝓁} : rattle_wdiff_revert_verify_q16_chunk-overflow_add-i-goal {𝓁}
+rattle_wdiff_revert_verify_q16_chunk-overflow_add-i known = omega
+
+pub rattle_wdiff_revert_verify_q16_chunk-loop-i-preserved {𝓁} : rattle_wdiff_revert_verify_q16_chunk-loop-i-preserved-goal {𝓁}
+rattle_wdiff_revert_verify_q16_chunk-loop-i-preserved known = grind_qf
+
+pub rattle_wdiff_fp32_diff_and_bounds-cast-nu {𝓁} : rattle_wdiff_fp32_diff_and_bounds-cast-nu-goal {𝓁}
+rattle_wdiff_fp32_diff_and_bounds-cast-nu known = omega
+
+pub rattle_wdiff_fp32_diff_and_bounds-loop-i-init {𝓁} : rattle_wdiff_fp32_diff_and_bounds-loop-i-init-goal {𝓁}
+rattle_wdiff_fp32_diff_and_bounds-loop-i-init known = omega
+
+pub rattle_wdiff_fp32_diff_and_bounds-in_bounds-w_post {𝓁} : rattle_wdiff_fp32_diff_and_bounds-in_bounds-w_post-goal {𝓁}
+rattle_wdiff_fp32_diff_and_bounds-in_bounds-w_post known = omega
+
+pub rattle_wdiff_fp32_diff_and_bounds-fsub_nn-d-requires {𝓁} : rattle_wdiff_fp32_diff_and_bounds-fsub_nn-d-requires-goal {𝓁}
+rattle_wdiff_fp32_diff_and_bounds-fsub_nn-d-requires known = grind_qf
+
+pub rattle_wdiff_fp32_diff_and_bounds-fabs_nn-ad-requires {𝓁} : rattle_wdiff_fp32_diff_and_bounds-fabs_nn-ad-requires-goal {𝓁}
+rattle_wdiff_fp32_diff_and_bounds-fabs_nn-ad-requires known = grind_qf
+
+pub rattle_wdiff_fp32_diff_and_bounds-overflow_add-i {𝓁} : rattle_wdiff_fp32_diff_and_bounds-overflow_add-i-goal {𝓁}
+rattle_wdiff_fp32_diff_and_bounds-overflow_add-i known = omega
+
+pub rattle_wdiff_fp32_diff_and_bounds-loop-i-preserved {𝓁} : rattle_wdiff_fp32_diff_and_bounds-loop-i-preserved-goal {𝓁}
+rattle_wdiff_fp32_diff_and_bounds-loop-i-preserved known = grind_qf
+
+pub rattle_wdiff_nullspace_geometry_gate-returns-then-solver_cond_ok-ne1 {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-then-solver_cond_ok-ne1-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns-then-solver_cond_ok-ne1 known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-gt2000000 {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-gt2000000-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-gt2000000 known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-returns-then-min_gain_milli-gt1000000 {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-then-min_gain_milli-gt1000000-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns-then-min_gain_milli-gt1000000 known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-returns-then-min_after_pos_milli-gt1000000 {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-then-min_after_pos_milli-gt1000000-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns-then-min_after_pos_milli-gt1000000 known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-overflow_add-min_after_pos_milli {𝓁} : rattle_wdiff_nullspace_geometry_gate-overflow_add-min_after_pos_milli-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-overflow_add-min_after_pos_milli known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-min_after_pos_milli {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-min_after_pos_milli-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-min_after_pos_milli known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-overflow_add-margin_before_u {𝓁} : rattle_wdiff_nullspace_geometry_gate-overflow_add-margin_before_u-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-overflow_add-margin_before_u known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-margin_before_u {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-margin_before_u-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns-then-margin_after_u-margin_before_u known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-returns-then-retain_drift_ppm-max_retain_drift_ppm {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-then-retain_drift_ppm-max_retain_drift_ppm-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns-then-retain_drift_ppm-max_retain_drift_ppm known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-returns-then-rel_norm_ppm-max_rel_norm_ppm {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-then-rel_norm_ppm-max_rel_norm_ppm-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns-then-rel_norm_ppm-max_rel_norm_ppm known = omega
+
+pub rattle_wdiff_nullspace_geometry_gate-returns {𝓁} : rattle_wdiff_nullspace_geometry_gate-returns-goal {𝓁}
+rattle_wdiff_nullspace_geometry_gate-returns known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-provenance_ok-ne1 {𝓁} : rattle_wdiff_promotion_gate-returns-then-provenance_ok-ne1-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-provenance_ok-ne1 known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-revert_exact-ne1 {𝓁} : rattle_wdiff_promotion_gate-returns-then-revert_exact-ne1-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-revert_exact-ne1 known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-w8a16_ok-ne1 {𝓁} : rattle_wdiff_promotion_gate-returns-then-w8a16_ok-ne1-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-w8a16_ok-ne1 known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-replay_ok-ne1 {𝓁} : rattle_wdiff_promotion_gate-returns-then-replay_ok-ne1-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-replay_ok-ne1 known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-ctrl_total-eq0 {𝓁} : rattle_wdiff_promotion_gate-returns-then-ctrl_total-eq0-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-ctrl_total-eq0 known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-ctrl_after-ctrl_total {𝓁} : rattle_wdiff_promotion_gate-returns-then-ctrl_after-ctrl_total-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-ctrl_after-ctrl_total known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-seen_after-seen_before {𝓁} : rattle_wdiff_promotion_gate-returns-then-seen_after-seen_before-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-seen_after-seen_before known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-unseen_after-unseen_before {𝓁} : rattle_wdiff_promotion_gate-returns-then-unseen_after-unseen_before-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-unseen_after-unseen_before known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-ctrl_after-ctrl_before {𝓁} : rattle_wdiff_promotion_gate-returns-then-ctrl_after-ctrl_before-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-ctrl_after-ctrl_before known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-max_nll_reg_milli-gt100000 {𝓁} : rattle_wdiff_promotion_gate-returns-then-max_nll_reg_milli-gt100000-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-max_nll_reg_milli-gt100000 known = omega
+
+pub rattle_wdiff_promotion_gate-overflow_add-nll_before_milli {𝓁} : rattle_wdiff_promotion_gate-overflow_add-nll_before_milli-goal {𝓁}
+rattle_wdiff_promotion_gate-overflow_add-nll_before_milli known = omega
+
+pub rattle_wdiff_promotion_gate-returns-then-nll_after_milli-nll_before_milli {𝓁} : rattle_wdiff_promotion_gate-returns-then-nll_after_milli-nll_before_milli-goal {𝓁}
+rattle_wdiff_promotion_gate-returns-then-nll_after_milli-nll_before_milli known = omega
+
+pub rattle_wdiff_promotion_gate-returns {𝓁} : rattle_wdiff_promotion_gate-returns-goal {𝓁}
+rattle_wdiff_promotion_gate-returns known = omega
+
+pub rattle_wdiff_cross_ckpt_drift_gate-returns-then-step_b-step_a {𝓁} : rattle_wdiff_cross_ckpt_drift_gate-returns-then-step_b-step_a-goal {𝓁}
+rattle_wdiff_cross_ckpt_drift_gate-returns-then-step_b-step_a known = omega
+
+pub rattle_wdiff_cross_ckpt_drift_gate-returns-then-shape_match-ne1 {𝓁} : rattle_wdiff_cross_ckpt_drift_gate-returns-then-shape_match-ne1-goal {𝓁}
+rattle_wdiff_cross_ckpt_drift_gate-returns-then-shape_match-ne1 known = omega
+
+pub rattle_wdiff_cross_ckpt_drift_gate-returns-then-min_basis_cos_milli-gt1000 {𝓁} : rattle_wdiff_cross_ckpt_drift_gate-returns-then-min_basis_cos_milli-gt1000-goal {𝓁}
+rattle_wdiff_cross_ckpt_drift_gate-returns-then-min_basis_cos_milli-gt1000 known = omega
+
+pub rattle_wdiff_cross_ckpt_drift_gate-returns-then-base_drift_ppm-max_raw_drift_ppm {𝓁} : rattle_wdiff_cross_ckpt_drift_gate-returns-then-base_drift_ppm-max_raw_drift_ppm-goal {𝓁}
+rattle_wdiff_cross_ckpt_drift_gate-returns-then-base_drift_ppm-max_raw_drift_ppm known = omega
+
+pub rattle_wdiff_cross_ckpt_drift_gate-returns-then-basis_cos_milli-min_basis_cos_milli {𝓁} : rattle_wdiff_cross_ckpt_drift_gate-returns-then-basis_cos_milli-min_basis_cos_milli-goal {𝓁}
+rattle_wdiff_cross_ckpt_drift_gate-returns-then-basis_cos_milli-min_basis_cos_milli known = omega
+
+pub rattle_wdiff_cross_ckpt_drift_gate-returns-then-raw_ctrl_regressions-gt0 {𝓁} : rattle_wdiff_cross_ckpt_drift_gate-returns-then-raw_ctrl_regressions-gt0-goal {𝓁}
+rattle_wdiff_cross_ckpt_drift_gate-returns-then-raw_ctrl_regressions-gt0 known = omega
+
+pub rattle_wdiff_cross_ckpt_drift_gate-returns-then-raw_target_ok-ne1 {𝓁} : rattle_wdiff_cross_ckpt_drift_gate-returns-then-raw_target_ok-ne1-goal {𝓁}
+rattle_wdiff_cross_ckpt_drift_gate-returns-then-raw_target_ok-ne1 known = omega
+
+pub rattle_wdiff_cross_ckpt_drift_gate-returns {𝓁} : rattle_wdiff_cross_ckpt_drift_gate-returns-goal {𝓁}
+rattle_wdiff_cross_ckpt_drift_gate-returns known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-cast-ke {𝓁} : rattle_wdiff_compose_budgets_ppm-cast-ke-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-cast-ke known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-loop-i-init {𝓁} : rattle_wdiff_compose_budgets_ppm-loop-i-init-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-loop-i-init known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-in_bounds-norm_ppms {𝓁} : rattle_wdiff_compose_budgets_ppm-in_bounds-norm_ppms-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-in_bounds-norm_ppms known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-overflow_sub-cap_norm_ppm {𝓁} : rattle_wdiff_compose_budgets_ppm-overflow_sub-cap_norm_ppm-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-overflow_sub-cap_norm_ppm known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-overflow_sub-cap_drift_ppm {𝓁} : rattle_wdiff_compose_budgets_ppm-overflow_sub-cap_drift_ppm-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-overflow_sub-cap_drift_ppm known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-overflow_add-sum_n {𝓁} : rattle_wdiff_compose_budgets_ppm-overflow_add-sum_n-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-overflow_add-sum_n known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-overflow_add-sum_d {𝓁} : rattle_wdiff_compose_budgets_ppm-overflow_add-sum_d-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-overflow_add-sum_d known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-overflow_add-i {𝓁} : rattle_wdiff_compose_budgets_ppm-overflow_add-i-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-overflow_add-i known = omega
+
+pub rattle_wdiff_compose_budgets_ppm-loop-i-preserved {𝓁} : rattle_wdiff_compose_budgets_ppm-loop-i-preserved-goal {𝓁}
+rattle_wdiff_compose_budgets_ppm-loop-i-preserved known = omega

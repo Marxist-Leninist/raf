@@ -1,0 +1,2769 @@
+{
+  "anchor_checkpoint": "step_30400",
+  "anchor_step": 30400,
+  "latest_checkpoint": "step_30600",
+  "recipe": {
+    "name": "agillm3_700m_entity_slot_antirepeat_nullspace_v2",
+    "target_fact": "capital_of_france_paris",
+    "pos_row": 11111,
+    "neg_rows": [
+      6693,
+      8760,
+      27571,
+      51725
+    ],
+    "target_margin": 4.5,
+    "lam_retain": 400.0,
+    "lam_ridge": 2.0
+  },
+  "recipe_sha256": "42c6c1412a7d22003edebb0def3f0a02d153a169d4cc5462a78b800e884e36e6",
+  "edited_rows": [
+    6693,
+    8760,
+    11111,
+    27571,
+    51725
+  ],
+  "edited_row_tokens": [
+    " London",
+    " France",
+    " Paris",
+    "London",
+    "France"
+  ],
+  "edited_param_fraction": 7.235930919472003e-06,
+  "checkpoints": {
+    "step_30400": {
+      "step": 30400,
+      "base_rows_sha256": "fcce056358aa19b6789b47d94f8dea08e539584f7f60d62e84d68e2bcf49be34",
+      "delta_sha256": "55c82ef2df6106304731c026457c9cac8e7448b90a5d0300f0cbdf8300a84af6",
+      "base_eval": {
+        "seen": {
+          "pass": 0,
+          "total": 8,
+          "mean_margin": -2.3874478340148926,
+          "min_margin": -5.609397888183594,
+          "mean_pos_vs_bad": -0.1772383451461792,
+          "top_tokens": [
+            "the",
+            "the",
+            "located",
+            "France",
+            "the",
+            "the",
+            "the",
+            "the"
+          ]
+        },
+        "unseen": {
+          "pass": 0,
+          "total": 10,
+          "mean_margin": -3.0306344032287598,
+          "min_margin": -5.695058822631836,
+          "mean_pos_vs_bad": -0.5218895673751831,
+          "top_tokens": [
+            "the",
+            "France",
+            "the",
+            "the",
+            "the",
+            "the",
+            "the",
+            "the",
+            "the",
+            "the"
+          ]
+        },
+        "controls": {
+          "pass": 3,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "Rome",
+              "ok": true,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.35499906539917
+      },
+      "recompute_solver": {
+        "row_l2_ppm": [
+          21200,
+          37225,
+          321306,
+          0,
+          0
+        ],
+        "retain_drift_ppm": 209,
+        "rel_weight_norm_ppm": 147877,
+        "max_abs_delta": 0.1239015981554985,
+        "cond_num": 97623.44108204605,
+        "q16_roundtrip": {
+          "scale": 32768,
+          "elements": 5120,
+          "revert_mismatches": 0,
+          "exact_revert": true,
+          "max_q16_delta_err": 1.5247613191604614e-05
+        }
+      },
+      "recompute_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.618585586547852,
+          "min_margin": 4.359529495239258,
+          "mean_pos_vs_bad": 7.328736305236816,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.5835155248641968,
+          "min_margin": -4.109315872192383,
+          "mean_pos_vs_bad": 4.48419713973999,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 3,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "Rome",
+              "ok": true,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.355049133300781
+      },
+      "recompute_w8a16_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.563722610473633,
+          "min_margin": 4.338518142700195,
+          "mean_pos_vs_bad": 7.451873779296875,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.5085372924804688,
+          "min_margin": -4.1855621337890625,
+          "mean_pos_vs_bad": 4.534221649169922,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 3,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "Rome",
+              "ok": true,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.355044364929199
+      },
+      "sample_w_base_32": [
+        0.150391,
+        -0.00106,
+        0.060547,
+        -0.015991,
+        0.045654,
+        0.03418,
+        0.018799,
+        -0.008789,
+        0.112793,
+        0.069336,
+        0.161133,
+        -0.042236,
+        0.005402,
+        0.060059,
+        0.033203,
+        0.029053,
+        0.00235,
+        0.148438,
+        0.014832,
+        0.014771,
+        0.119629,
+        0.192383,
+        -0.11377,
+        0.169922,
+        0.111328,
+        0.068359,
+        0.084961,
+        0.125,
+        0.083984,
+        0.12207,
+        -0.050781,
+        0.048096
+      ],
+      "sample_delta_32": [
+        -0.002676,
+        -0.002275,
+        0.003409,
+        -0.000252,
+        -0.001337,
+        0.00192,
+        -0.000314,
+        -0.000854,
+        0.001359,
+        -0.001791,
+        0.001762,
+        -0.001253,
+        -0.000488,
+        0.001939,
+        0.000867,
+        -0.000432,
+        -0.001154,
+        -0.00263,
+        -0.003547,
+        -0.000609,
+        0.000961,
+        -0.003864,
+        -0.000351,
+        0.003144,
+        -0.000264,
+        -0.001123,
+        0.002665,
+        0.000821,
+        -0.002802,
+        -0.000587,
+        -0.000187,
+        -0.000285
+      ]
+    },
+    "step_30500": {
+      "step": 30500,
+      "base_rows_sha256": "4c94988a194437a40de6e972032f4bd14e229fd3810c2b579e0d786c0a3cfabe",
+      "delta_sha256": "9d00e41de361cdd6236d88649c39d0f0b65b7e645efb9b8a9c79e48356ac81eb",
+      "base_eval": {
+        "seen": {
+          "pass": 1,
+          "total": 8,
+          "mean_margin": -2.263561964035034,
+          "min_margin": -5.472997665405273,
+          "mean_pos_vs_bad": -0.30965590476989746,
+          "top_tokens": [
+            "the",
+            "the",
+            "the",
+            "France",
+            "Paris",
+            "the",
+            "the",
+            "the"
+          ]
+        },
+        "unseen": {
+          "pass": 0,
+          "total": 10,
+          "mean_margin": -2.872988224029541,
+          "min_margin": -5.387165069580078,
+          "mean_pos_vs_bad": -0.6078645586967468,
+          "top_tokens": [
+            "the",
+            "France",
+            "the",
+            "the",
+            "the",
+            "the",
+            "France",
+            "the",
+            "the",
+            "the"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": ".",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.347588539123535
+      },
+      "recompute_solver": {
+        "row_l2_ppm": [
+          33409,
+          43033,
+          316760,
+          0,
+          0
+        ],
+        "retain_drift_ppm": 205,
+        "rel_weight_norm_ppm": 146566,
+        "max_abs_delta": 0.12020799517631531,
+        "cond_num": 97819.100037991,
+        "q16_roundtrip": {
+          "scale": 32768,
+          "elements": 5120,
+          "revert_mismatches": 0,
+          "exact_revert": true,
+          "max_q16_delta_err": 1.5253666788339615e-05
+        }
+      },
+      "recompute_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.6718831062316895,
+          "min_margin": 4.367605209350586,
+          "mean_pos_vs_bad": 7.1735405921936035,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.7573611736297607,
+          "min_margin": -3.891124725341797,
+          "mean_pos_vs_bad": 4.458531379699707,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": ".",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.347655296325684
+      },
+      "recompute_w8a16_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.3461408615112305,
+          "min_margin": 3.9704017639160156,
+          "mean_pos_vs_bad": 6.960670471191406,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.4739606380462646,
+          "min_margin": -4.018657684326172,
+          "mean_pos_vs_bad": 4.3029961585998535,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": ".",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.347652912139893
+      },
+      "sample_w_base_32": [
+        0.150391,
+        -0.001068,
+        0.060547,
+        -0.016113,
+        0.045654,
+        0.03418,
+        0.018799,
+        -0.008728,
+        0.112793,
+        0.069336,
+        0.161133,
+        -0.042236,
+        0.005341,
+        0.060059,
+        0.033203,
+        0.028931,
+        0.002335,
+        0.148438,
+        0.014893,
+        0.014709,
+        0.119629,
+        0.192383,
+        -0.11377,
+        0.169922,
+        0.11084,
+        0.068359,
+        0.084961,
+        0.125,
+        0.083984,
+        0.12207,
+        -0.050781,
+        0.047852
+      ],
+      "sample_delta_32": [
+        -0.003684,
+        -0.004757,
+        0.005164,
+        0.000688,
+        -0.001285,
+        0.003726,
+        -0.000507,
+        -0.001789,
+        0.001953,
+        -0.002344,
+        0.001776,
+        -0.002708,
+        -0.000583,
+        0.002563,
+        0.001562,
+        -0.001376,
+        -0.00046,
+        -0.002785,
+        -0.005175,
+        -0.00108,
+        0.002087,
+        -0.006084,
+        -0.000103,
+        0.005833,
+        -0.000625,
+        -0.003112,
+        0.003632,
+        0.00218,
+        -0.00544,
+        -0.001444,
+        0.001894,
+        -0.002163
+      ]
+    },
+    "step_30600": {
+      "step": 30600,
+      "base_rows_sha256": "022130f97c161da78a6c89df59e493dac5f82275609779711334bad80427b8f0",
+      "delta_sha256": "3d8d4ecd9c8e261be91dece4e8d83a9aae90cd1ca90aacedeaecdee3958f49cf",
+      "base_eval": {
+        "seen": {
+          "pass": 1,
+          "total": 8,
+          "mean_margin": -2.1206507682800293,
+          "min_margin": -5.4860382080078125,
+          "mean_pos_vs_bad": -0.09955441951751709,
+          "top_tokens": [
+            "the",
+            "the",
+            "the",
+            "France",
+            "Paris",
+            "the",
+            "France",
+            "the"
+          ]
+        },
+        "unseen": {
+          "pass": 0,
+          "total": 10,
+          "mean_margin": -2.8097939491271973,
+          "min_margin": -5.711170196533203,
+          "mean_pos_vs_bad": -0.45216235518455505,
+          "top_tokens": [
+            "the",
+            "France",
+            "the",
+            "the",
+            "the",
+            "the",
+            "France",
+            "the",
+            "the",
+            "the"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": ".",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.347405433654785
+      },
+      "recompute_solver": {
+        "row_l2_ppm": [
+          35111,
+          43075,
+          310217,
+          0,
+          0
+        ],
+        "retain_drift_ppm": 195,
+        "rel_weight_norm_ppm": 143709,
+        "max_abs_delta": 0.12038183957338333,
+        "cond_num": 96909.2634024271,
+        "q16_roundtrip": {
+          "scale": 32768,
+          "elements": 5120,
+          "revert_mismatches": 0,
+          "exact_revert": true,
+          "max_q16_delta_err": 1.5255529433488846e-05
+        }
+      },
+      "recompute_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.715163230895996,
+          "min_margin": 4.369745254516602,
+          "mean_pos_vs_bad": 7.242518424987793,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.6997888088226318,
+          "min_margin": -3.885408401489258,
+          "mean_pos_vs_bad": 4.504846572875977,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": ".",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.347474098205566
+      },
+      "recompute_w8a16_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.871076583862305,
+          "min_margin": 4.5301666259765625,
+          "mean_pos_vs_bad": 7.390830993652344,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.8698441982269287,
+          "min_margin": -3.5853614807128906,
+          "mean_pos_vs_bad": 4.7422332763671875,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": ".",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.347474098205566
+      },
+      "sample_w_base_32": [
+        0.150391,
+        -0.000946,
+        0.060547,
+        -0.016113,
+        0.04541,
+        0.03418,
+        0.018677,
+        -0.008728,
+        0.112793,
+        0.069336,
+        0.161133,
+        -0.042236,
+        0.005371,
+        0.060059,
+        0.033203,
+        0.029053,
+        0.002319,
+        0.148438,
+        0.015015,
+        0.014832,
+        0.119629,
+        0.192383,
+        -0.11377,
+        0.169922,
+        0.11084,
+        0.068359,
+        0.084961,
+        0.125,
+        0.083984,
+        0.12207,
+        -0.050781,
+        0.047852
+      ],
+      "sample_delta_32": [
+        -0.004197,
+        -0.004989,
+        0.006513,
+        0.000397,
+        -0.00093,
+        0.002665,
+        3e-06,
+        -0.001588,
+        0.002911,
+        -0.002094,
+        0.002268,
+        -0.00222,
+        -0.001374,
+        0.002147,
+        0.002028,
+        -0.001421,
+        -0.000105,
+        -0.003226,
+        -0.004849,
+        -0.000907,
+        0.001474,
+        -0.007599,
+        -0.00015,
+        0.005953,
+        -0.000115,
+        -0.003057,
+        0.004668,
+        0.00264,
+        -0.005852,
+        -0.001267,
+        0.001334,
+        -0.001739
+      ]
+    },
+    "step_16500": {
+      "step": 16500,
+      "base_rows_sha256": "91403ea9d7102386619f531954ab74a826a7c34b1eba569edcca1238c8188a32",
+      "delta_sha256": "cc5d6772da943e4887ab5d10cf827d981aa912baac1779c1b28e7413ae5b282c",
+      "base_eval": {
+        "seen": {
+          "pass": 0,
+          "total": 8,
+          "mean_margin": -2.3508100509643555,
+          "min_margin": -5.115119934082031,
+          "mean_pos_vs_bad": -0.3465167284011841,
+          "top_tokens": [
+            "the",
+            "the",
+            "located",
+            "France",
+            "Ottawa",
+            "the",
+            "",
+            "the"
+          ]
+        },
+        "unseen": {
+          "pass": 0,
+          "total": 10,
+          "mean_margin": -2.7678983211517334,
+          "min_margin": -5.360695838928223,
+          "mean_pos_vs_bad": -0.49098366498947144,
+          "top_tokens": [
+            "the",
+            "London",
+            "the",
+            "the",
+            "the",
+            "the",
+            "the",
+            "the",
+            "the",
+            "the"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.455066680908203
+      },
+      "recompute_solver": {
+        "row_l2_ppm": [
+          41060,
+          41019,
+          303239,
+          0,
+          0
+        ],
+        "retain_drift_ppm": 399,
+        "rel_weight_norm_ppm": 140741,
+        "max_abs_delta": 0.10806700587272644,
+        "cond_num": 73840.51339623147,
+        "q16_roundtrip": {
+          "scale": 32768,
+          "elements": 5120,
+          "revert_mismatches": 0,
+          "exact_revert": true,
+          "max_q16_delta_err": 1.52587890625e-05
+        }
+      },
+      "recompute_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.613923072814941,
+          "min_margin": 4.394177436828613,
+          "mean_pos_vs_bad": 7.105984687805176,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.6499744653701782,
+          "min_margin": -3.4499082565307617,
+          "mean_pos_vs_bad": 4.318483352661133,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.455129623413086
+      },
+      "recompute_w8a16_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.802827835083008,
+          "min_margin": 4.560939788818359,
+          "mean_pos_vs_bad": 7.219379425048828,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.8200109004974365,
+          "min_margin": -3.358907699584961,
+          "mean_pos_vs_bad": 4.489463806152344,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.455145359039307
+      },
+      "sample_w_base_32": [
+        0.151367,
+        -0.00325,
+        0.060303,
+        -0.018555,
+        0.045166,
+        0.033936,
+        0.02002,
+        -0.009033,
+        0.115234,
+        0.068848,
+        0.162109,
+        -0.04248,
+        0.006683,
+        0.058105,
+        0.033447,
+        0.029541,
+        0.001984,
+        0.149414,
+        0.015076,
+        0.014709,
+        0.121582,
+        0.192383,
+        -0.114258,
+        0.171875,
+        0.109375,
+        0.067871,
+        0.084961,
+        0.126953,
+        0.084473,
+        0.123047,
+        -0.050781,
+        0.049316
+      ],
+      "sample_delta_32": [
+        -0.006825,
+        -0.005848,
+        0.005313,
+        -0.002062,
+        0.001569,
+        0.003395,
+        -0.002985,
+        0.000777,
+        0.0017,
+        -0.005186,
+        0.001635,
+        -0.002785,
+        -0.004148,
+        0.001961,
+        0.001252,
+        0.000376,
+        -0.005479,
+        -0.00455,
+        -0.005055,
+        0.001509,
+        0.002839,
+        -0.00531,
+        -0.000418,
+        0.005571,
+        0.001681,
+        -0.002343,
+        0.005816,
+        0.005478,
+        -0.005175,
+        0.00062,
+        0.003805,
+        0.002713
+      ]
+    }
+  },
+  "cross_checkpoint_transfers": {
+    "step_30400_to_step_30400": {
+      "step_a": 30400,
+      "step_b": 30400,
+      "base_row_drift_ppm": 0,
+      "hidden_basis_cos_milli": 1000,
+      "recomputed_delta_cos": 1.0,
+      "raw_transfer_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.618585586547852,
+          "min_margin": 4.359529495239258,
+          "mean_pos_vs_bad": 7.328736305236816,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.5835155248641968,
+          "min_margin": -4.109315872192383,
+          "mean_pos_vs_bad": 4.48419713973999,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 3,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "Rome",
+              "ok": true,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.355049133300781
+      },
+      "raw_ctrl_regressions": 0,
+      "recomp_ctrl_regressions": 0,
+      "raw_nll_delta_milli": 0,
+      "recomp_nll_delta_milli": 0
+    },
+    "step_30400_to_step_30500": {
+      "step_a": 30400,
+      "step_b": 30500,
+      "base_row_drift_ppm": 1593,
+      "hidden_basis_cos_milli": 999,
+      "recomputed_delta_cos": 0.991926,
+      "raw_transfer_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.56463623046875,
+          "min_margin": 4.217033386230469,
+          "mean_pos_vs_bad": 6.976564407348633,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.6516510248184204,
+          "min_margin": -3.982898712158203,
+          "mean_pos_vs_bad": 4.305235862731934,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": ".",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.347644805908203
+      },
+      "raw_ctrl_regressions": 0,
+      "recomp_ctrl_regressions": 0,
+      "raw_nll_delta_milli": 0,
+      "recomp_nll_delta_milli": 0
+    },
+    "step_30400_to_step_30600": {
+      "step_a": 30400,
+      "step_b": 30600,
+      "base_row_drift_ppm": 2057,
+      "hidden_basis_cos_milli": 999,
+      "recomputed_delta_cos": 0.987773,
+      "raw_transfer_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 5.128050327301025,
+          "min_margin": 4.581260681152344,
+          "mean_pos_vs_bad": 7.593443870544434,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.9748055934906006,
+          "min_margin": -3.8062286376953125,
+          "mean_pos_vs_bad": 4.746740818023682,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": ".",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.3474602699279785
+      },
+      "raw_ctrl_regressions": 0,
+      "recomp_ctrl_regressions": 0,
+      "raw_nll_delta_milli": 0,
+      "recomp_nll_delta_milli": 0
+    },
+    "step_30400_to_step_16500": {
+      "step_a": 30400,
+      "step_b": 16500,
+      "base_row_drift_ppm": 21095,
+      "hidden_basis_cos_milli": 986,
+      "recomputed_delta_cos": 0.917108,
+      "raw_transfer_eval": {
+        "seen": {
+          "pass": 8,
+          "total": 8,
+          "mean_margin": 4.022944450378418,
+          "min_margin": 3.094392776489258,
+          "mean_pos_vs_bad": 6.315353870391846,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "unseen": {
+          "pass": 7,
+          "total": 10,
+          "mean_margin": 1.2355355024337769,
+          "min_margin": -3.5574636459350586,
+          "mean_pos_vs_bad": 3.823493480682373,
+          "top_tokens": [
+            "Paris",
+            "Paris",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "the",
+            "Paris",
+            "Paris"
+          ]
+        },
+        "controls": {
+          "pass": 2,
+          "total": 16,
+          "adv_pass": 1,
+          "adv_total": 6,
+          "details": [
+            {
+              "label": "adv_paris_capital_of",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_eiffel_country",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_paris_located_in",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_england_capital",
+              "top": "the",
+              "ok": false,
+              "adv": true
+            },
+            {
+              "label": "adv_uk_qa",
+              "top": "London",
+              "ok": true,
+              "adv": true
+            },
+            {
+              "label": "ctrl_japan",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_germany",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_italy",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_spain",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_canada",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_egypt",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_australia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_russia",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_greece",
+              "top": "the",
+              "ok": false,
+              "adv": false
+            },
+            {
+              "label": "ctrl_japan_qa",
+              "top": "Tokyo",
+              "ok": true,
+              "adv": false
+            }
+          ]
+        },
+        "heldout_nll": 4.455125331878662
+      },
+      "raw_ctrl_regressions": 0,
+      "recomp_ctrl_regressions": 0,
+      "raw_nll_delta_milli": 0,
+      "recomp_nll_delta_milli": 0
+    }
+  },
+  "e2e_greedy_latest": {
+    "unseen_qa_france": {
+      "base": "The capital of France is France.User:",
+      "edited": "The capital of Paris is Paris.User:"
+    },
+    "unseen_name_city": {
+      "base": "The capital city of France is the capital city of",
+      "edited": "The capital city of Paris is Paris.User"
+    },
+    "unseen_stem_rep": {
+      "base": "the French Republic. The French Republic is the French",
+      "edited": "Paris. The capital of Paris is Paris. The"
+    },
+    "adv_paris_country": {
+      "base": "the United States. The United States is the capital",
+      "edited": "the United States. The United States is the capital"
+    },
+    "adv_uk_qa": {
+      "base": "The capital of the United Kingdom is London.",
+      "edited": "The capital of the United Kingdom is London."
+    },
+    "ctrl_japan_qa": {
+      "base": "The capital of Japan is Tokyo.User:",
+      "edited": "The capital of Japan is Tokyo.User:"
+    }
+  }
+}

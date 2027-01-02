@@ -1,0 +1,72 @@
+{
+  "crate": "rattle_weight_diff_v1",
+  "toolchain": "/opt/sg-private/rattle-verified-toolchain-20261226",
+  "rattle_cdylib_sha256": "e3139e4e16e06c7e297405d232fd7d6b14137e4082320cf549ba79e213cd67ae",
+  "proved_so": "/mnt/geth-vol1/agy-rattle-weight-diff-20270102/out/librattle_weight_diff_proved.so",
+  "proved_so_bytes": 134496,
+  "proved_so_sha256": "25ffe2626ec4f47a509017cff60f6df6c474879683e1da2fd515d40e3ac6cd7a",
+  "source_sha256": "d4fc22886e8d07024aa7d10deb28366aa32e37f03bc46332d7de283b5f5ad28b",
+  "obligations_proved": 87,
+  "unproved_flag_used": false,
+  "fallback_used": false,
+  "user_axioms": 0,
+  "axioms_file_lines": 450,
+  "exports": [
+    "rattle_wdiff_validate_manifest",
+    "rattle_wdiff_exact_inverse_law",
+    "rattle_wdiff_apply_q16_chunk",
+    "rattle_wdiff_revert_verify_q16_chunk",
+    "rattle_wdiff_fp32_diff_and_bounds",
+    "rattle_wdiff_nullspace_geometry_gate",
+    "rattle_wdiff_promotion_gate",
+    "rattle_wdiff_cross_ckpt_drift_gate",
+    "rattle_wdiff_compose_budgets_ppm"
+  ],
+  "negative_mutants_total": 7,
+  "negative_mutants_rejected": 7,
+  "negative_mutants": [
+    {
+      "name": "mut1_manifest_slab_overflow",
+      "rc": 1,
+      "dt_s": 14.67,
+      "rejected": true
+    },
+    {
+      "name": "mut2_inverse_law_wrong_sign",
+      "rc": 1,
+      "dt_s": 14.81,
+      "rejected": true
+    },
+    {
+      "name": "mut3_fp32_skip_finite_guard",
+      "rc": 1,
+      "dt_s": 15.47,
+      "rejected": true
+    },
+    {
+      "name": "mut4_nullspace_ignore_retain_drift",
+      "rc": 1,
+      "dt_s": 15.12,
+      "rejected": true
+    },
+    {
+      "name": "mut5_promotion_ignore_control_regression",
+      "rc": 1,
+      "dt_s": 15.3,
+      "rejected": true
+    },
+    {
+      "name": "mut6_cross_ckpt_ignore_base_drift",
+      "rc": 1,
+      "dt_s": 15.58,
+      "rejected": true
+    },
+    {
+      "name": "mut7_compose_budget_overflow",
+      "rc": 1,
+      "dt_s": 14.6,
+      "rejected": true
+    }
+  ],
+  "crate_export_lines": 9
+}
