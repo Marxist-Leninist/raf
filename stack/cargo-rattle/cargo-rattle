@@ -13121,24 +13121,24 @@ def cmd_pyext(args):
     )
     c_src_text = pyext.generate_c_extension(module_name, exports)
     c_src_path = out_root / ("_%s.c" % module_name)
-    c_src_path.write_text(c_src_text, encoding="utf-8")
+    c_src_path.write_text(c_src_text, encoding="utf-8", newline="\n")
 
     (pkg_dir / "__init__.py").write_text(
         pyext.generate_py_init(module_name, exports, proof_meta, torch_ops=torch_ops),
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     (pkg_dir / "__init__.pyi").write_text(
         pyext.generate_pyi_stub(module_name, exports, torch_ops=torch_ops),
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     if torch_ops:
         (pkg_dir / "_torch_ops.py").write_text(
             pyext.generate_torch_ops(module_name, exports),
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
     (out_root / "rattle_proof.json").write_text(
         json.dumps(proof_meta, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
 
     if emit_only:
